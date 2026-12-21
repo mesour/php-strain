@@ -19,9 +19,12 @@
 #   INFECTION_ARGS  extra Infection options (default: --with-uncovered, so both tools report the same mutants)
 #   STRAIN_ARGS     extra php-strain options
 #   PHP_ARGS        options for the PHP binary of both tools, e.g. "-d memory_limit=-1"
-#   INFECTION_XDEBUG_MODE  XDEBUG_MODE for Infection (default: coverage; its mutant processes run without
-#                   Xdebug either way, see bench/README.md). With PCOV: BENCH_IMAGE=<image built with PCOV=1>,
-#                   INFECTION_XDEBUG_MODE=off, INFECTION_ARGS="--with-uncovered --initial-tests-php-options='-d pcov.enabled=1'"
+#   INFECTION_XDEBUG_MODE  XDEBUG_MODE for Infection (default: coverage, which makes Infection restart
+#                   without Xdebug, so its mutant processes run without it; with off, Infection does not
+#                   restart and Xdebug stays loaded everywhere). With PCOV and no Xdebug at all:
+#                   BENCH_IMAGE=<image built with PCOV=1 XDEBUG=0>,
+#                   INFECTION_ARGS="--with-uncovered --initial-tests-php-options='-d pcov.enabled=1'".
+#                   See bench/README.md.
 #
 set -euo pipefail
 export LC_ALL=C

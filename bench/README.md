@@ -28,11 +28,17 @@ and compares their results mutant by mutant. Results for klivo-cms are in
   --logger-json=… --with-uncovered`. Its time includes the initial test run with coverage.
   `--with-uncovered` makes Infection list the mutants no test covers instead of not generating them,
   so both tools report the same set of mutants (php-strain always reports them).
-  Xdebug slows only the initial run: Infection restarts itself through XdebugHandler with a temporary
-  `php.ini` that comments Xdebug out (`PHPRC`, empty `PHP_INI_SCAN_DIR`) and hands that environment to
-  its mutant processes, so they run without Xdebug even though they inherit `XDEBUG_MODE=coverage`.
-  For coverage through PCOV instead, build the image with `--build-arg PCOV=1` and run with
-  `INFECTION_XDEBUG_MODE=off INFECTION_ARGS="--with-uncovered --initial-tests-php-options='-d pcov.enabled=1'"`.
+  With `XDEBUG_MODE=coverage` (the default), Infection restarts itself through XdebugHandler with a
+  temporary `php.ini` that comments Xdebug out (`PHPRC`, empty `PHP_INI_SCAN_DIR`) and hands that
+  environment to its mutant processes, so they run without Xdebug even though they inherit
+  `XDEBUG_MODE=coverage`. With `XDEBUG_MODE=off` and Xdebug installed, Infection does not restart
+  ("You are running Infection with Xdebug enabled"), and Xdebug stays loaded, idle, in every process.
+  For coverage through PCOV with no Xdebug anywhere, build an image without Xdebug:
+
+      docker build -t strain-bench-pcov --build-arg BASE=<project php image> --build-arg PCOV=1 --build-arg XDEBUG=0 bench
+      BENCH_IMAGE=strain-bench-pcov INFECTION_ARGS="--with-uncovered --initial-tests-php-options='-d pcov.enabled=1'" bench/run.sh …
+
+  PCOV stays loaded but disabled (`pcov.enabled=0`) in the mutant processes.
 - php-strain: `php bin/strain --threads=N --tmp-dir=/work/strain --log-json=… --no-progress`. Its time
   includes compiling with an empty cache, the record run and the mutation run.
 - Times are wall times measured inside the container around the tool's command.
@@ -76,6 +82,13 @@ prints how many pairs each step made:
 
 In steps 2 and 3 two mutants pair only when each is the other's only match among the mutants of the
 site still unpaired.
+
+Limit of steps 2 and 3: contexts are compared only as far as the shorter one reaches (php-strain's
+diff often shows just the mutated node). Uniqueness rules out ambiguity, not a wrong identity: where
+the tools' generation diverged at a site, so that each produced a different single mutant making the
+same change of tokens (the same `&&` → `||` on different operators of one line, say), the two pair as
+one common mutant. Step 1 does not have this limit, and the comparison prints how many pairs each
+step made.
 
 Each report lists killed, escaped, timed out, errored and uncovered mutants, but neither lists the
 mutants it skipped. php-strain's manifest (`<tmp-dir>/cache/manifest.json`, copied next to the reports
