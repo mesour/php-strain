@@ -26,10 +26,14 @@ final class SourceInterceptorTest extends TestCase
     protected function tearDown(): void
     {
         SourceInterceptor::disable();
-        foreach (glob($this->dir . '/{,*/}*', GLOB_BRACE) ?: [] as $f) {
-            is_file($f) ? unlink($f) : @rmdir($f);
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($this->dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($files as $f) {
+            $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());
         }
-        @rmdir($this->dir);
+        rmdir($this->dir);
     }
 
     public function testIncludeGetsReplacementButKeepsOriginalPath(): void
@@ -73,7 +77,6 @@ final class SourceInterceptorTest extends TestCase
         self::assertSame('other', include $other);
         self::assertTrue(is_file($other));
         self::assertFalse(is_file($this->dir . '/missing.php'));
-        self::assertSame(filemtime($other), filemtime($other));
         self::assertGreaterThan(0, filemtime($other));
 
         self::assertTrue(mkdir($this->dir . '/sub/deep', 0777, true));
@@ -115,5 +118,55 @@ final class SourceInterceptorTest extends TestCase
         SourceInterceptor::enable([]);
 
         self::assertSame('orig', (include $this->orig)[1]);
+    }
+
+    public function testSuppressedOpenFailureKeepsNativeMessage(): void
+    {
+        SourceInterceptor::enable([$this->orig => $this->repl]);
+
+        self::assertFalse(@file_get_contents($this->dir . '/missing.txt'));
+        self::assertStringContainsString('No such file or directory', error_get_last()['message']);
+    }
+
+    public function testOpenFailureRaisesExactlyOneNativeWarning(): void
+    {
+        SourceInterceptor::enable([$this->orig => $this->repl]);
+
+        $warnings = [];
+        set_error_handler(static function (int $no, string $msg) use (&$warnings): bool {
+            $warnings[] = $msg;
+
+            return true;
+        });
+        try {
+            self::assertFalse(fopen($this->dir . '/missing.txt', 'r'));
+            self::assertFalse(opendir($this->dir . '/missing-dir'));
+        } finally {
+            restore_error_handler();
+        }
+
+        self::assertCount(2, $warnings);
+        self::assertStringContainsString('No such file or directory', $warnings[0]);
+        self::assertStringContainsString('No such file or directory', $warnings[1]);
+        self::assertStringNotContainsString('call failed', implode("\n", $warnings));
+    }
+
+    public function testOpenedFileCanBeHandedToProcessAndSelect(): void
+    {
+        file_put_contents($this->dir . '/data.txt', 'payload');
+        SourceInterceptor::enable([]);
+
+        $in = fopen($this->dir . '/data.txt', 'rb');
+        $proc = proc_open(['cat'], [0 => $in, 1 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($proc);
+        self::assertSame('payload', stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+        proc_close($proc);
+        fclose($in);
+
+        $r = [fopen($this->dir . '/data.txt', 'rb')];
+        $w = $e = null;
+        self::assertSame(1, stream_select($r, $w, $e, 0));
+        fclose($r[0]);
     }
 }

@@ -62,12 +62,24 @@ final class SourceInterceptor
      */
     private static function native(callable $operation): mixed
     {
-        stream_wrapper_restore('file');
+        self::useNative();
         try {
             return $operation();
         } finally {
-            stream_wrapper_unregister('file');
-            stream_wrapper_register('file', self::class);
+            self::useInterceptor();
+        }
+    }
+
+    private static function useNative(): void
+    {
+        stream_wrapper_restore('file');
+    }
+
+    private static function useInterceptor(): void
+    {
+        stream_wrapper_unregister('file');
+        if (!stream_wrapper_register('file', self::class)) {
+            throw new \RuntimeException('Could not re-register the source interceptor for the file protocol.');
         }
     }
 
@@ -82,18 +94,46 @@ final class SourceInterceptor
         return in_array($frames[2]['function'] ?? '', ['include', 'include_once', 'require', 'require_once'], true);
     }
 
+    /**
+     * When a user-space wrapper open fails, PHP adds its own generic "call failed" warning on top of
+     * the native one raised inside the wrapper. This one-shot handler swallows that generic warning so
+     * callers see exactly the native one; every other error is forwarded to the previous handler.
+     */
+    private static function swallowGenericOpenFailure(): void
+    {
+        $previous = set_error_handler(static function (int $no, string $message, string $file, int $line) use (&$previous): bool {
+            if (str_contains($message, '" call failed')) {
+                restore_error_handler();
+
+                return true;
+            }
+
+            return $previous !== null && $previous($no, $message, $file, $line) !== false;
+        }, E_WARNING);
+    }
+
     public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
     {
         $target = $path;
-        if (($options & self::STREAM_OPEN_FOR_INCLUDE) !== 0 && self::openedByIncludeConstruct()) {
+        if (($options & self::STREAM_OPEN_FOR_INCLUDE) !== 0 && self::$map !== []) {
             $key = str_starts_with($path, 'file://') ? substr($path, 7) : $path;
-            $target = self::$map[$key] ?? $path;
+            if (isset(self::$map[$key]) && self::openedByIncludeConstruct()) {
+                $target = self::$map[$key];
+            }
         }
 
-        $handle = self::native(fn() => $this->context !== null
-            ? @fopen($target, $mode, false, $this->context)
-            : @fopen($target, $mode));
+        // PHP strips STREAM_REPORT_ERRORS before calling user wrappers, so the native warning is always
+        // raised here and the caller's `@` / error_reporting decide whether it is shown.
+        self::useNative();
+        try {
+            $handle = $this->context !== null ? fopen($target, $mode, false, $this->context) : fopen($target, $mode);
+        } finally {
+            self::useInterceptor();
+        }
+
         if ($handle === false) {
+            self::swallowGenericOpenFailure();
+
             return false;
         }
 
@@ -156,6 +196,12 @@ final class SourceInterceptor
         return ftruncate($this->handle, $size);
     }
 
+    /** @return resource|false */
+    public function stream_cast(int $castAs)
+    {
+        return $this->handle ?? false;
+    }
+
     public function stream_set_option(int $option, int $arg1, ?int $arg2): bool
     {
         return match ($option) {
@@ -169,13 +215,10 @@ final class SourceInterceptor
     /** @return array<int|string, int>|false */
     public function url_stat(string $path, int $flags): array|false
     {
-        return self::native(static function () use ($path, $flags) {
-            if (($flags & STREAM_URL_STAT_LINK) !== 0) {
-                return ($flags & STREAM_URL_STAT_QUIET) !== 0 ? @lstat($path) : lstat($path);
-            }
+        // PHP itself reports "stat failed" when the caller wants that, so the wrapper stays silent.
+        $link = ($flags & STREAM_URL_STAT_LINK) !== 0;
 
-            return ($flags & STREAM_URL_STAT_QUIET) !== 0 ? @stat($path) : stat($path);
-        });
+        return self::native(static fn() => $link ? @lstat($path) : @stat($path));
     }
 
     public function unlink(string $path): bool
@@ -204,8 +247,16 @@ final class SourceInterceptor
 
     public function dir_opendir(string $path, int $options): bool
     {
-        $handle = self::native(fn() => $this->context !== null ? @opendir($path, $this->context) : @opendir($path));
+        self::useNative();
+        try {
+            $handle = $this->context !== null ? opendir($path, $this->context) : opendir($path);
+        } finally {
+            self::useInterceptor();
+        }
+
         if ($handle === false) {
+            self::swallowGenericOpenFailure();
+
             return false;
         }
 
