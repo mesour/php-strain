@@ -1,0 +1,451 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Runtime;
+
+use Closure;
+use InvalidArgumentException;
+use LogicException;
+use PHPUnit\Event\Code\Test as TestValue;
+use PHPUnit\Event\Facade as EventFacade;
+use PHPUnit\Event\Test\BeforeFirstTestMethodErrored;
+use PHPUnit\Event\Test\BeforeFirstTestMethodErroredSubscriber;
+use PHPUnit\Event\Test\Errored;
+use PHPUnit\Event\Test\ErroredSubscriber;
+use PHPUnit\Event\Test\Failed;
+use PHPUnit\Event\Test\FailedSubscriber;
+use PHPUnit\Event\Test\Finished;
+use PHPUnit\Event\Test\FinishedSubscriber;
+use PHPUnit\Event\Test\MarkedIncomplete;
+use PHPUnit\Event\Test\MarkedIncompleteSubscriber;
+use PHPUnit\Event\Test\PhpWarningTriggered;
+use PHPUnit\Event\Test\PhpWarningTriggeredSubscriber;
+use PHPUnit\Event\Test\PreparationStarted;
+use PHPUnit\Event\Test\PreparationStartedSubscriber;
+use PHPUnit\Event\Test\Skipped;
+use PHPUnit\Event\Test\SkippedSubscriber;
+use PHPUnit\Event\TestSuite\Skipped as SuiteSkipped;
+use PHPUnit\Event\TestSuite\SkippedSubscriber as SuiteSkippedSubscriber;
+use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\TestSuite;
+use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
+use PHPUnit\Runner\ResultCache\NullResultCache;
+use PHPUnit\Runner\TestSuiteSorter;
+use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
+use PHPUnit\TextUI\Configuration\Builder;
+use PHPUnit\TextUI\Configuration\Configuration;
+use PHPUnit\TextUI\Configuration\PhpHandler;
+use PHPUnit\TextUI\Configuration\TestSuiteBuilder;
+use PHPUnit\TextUI\TestSuiteFilterProcessor;
+
+/**
+ * Builds the project's PHPUnit 11 suite inside the current process and runs chosen tests of one
+ * class (with its class-level fixtures), reporting each test through callbacks.
+ *
+ * This is the only file that touches PHPUnit's internal API. It prints nothing: output of tests,
+ * hooks, data providers and the bootstrap is discarded. It holds no open resources, so a process
+ * forked after build() can call runClass() on its own copy.
+ */
+final class PhpUnitAdapter
+{
+    private static bool $booted = false;
+
+    /** @var array<class-string, TestSuite> class suites from the last build() not run yet */
+    private array $classSuites = [];
+
+    /** @var array<string, list<string>> */
+    private array $dependencies = [];
+
+    /** @var ?array{class: string, ids: array<string, string>, onStart: Closure, onEnd: Closure} state of the running runClass() */
+    private ?array $run = null;
+
+    private ?string $current = null;
+    private float $currentStartedAt = 0.0;
+    private bool $currentFailed = false;
+    private bool $currentSkipped = false;
+    private bool $currentWarned = false;
+
+    /** @var array<string, true> tests reported by the running runClass() */
+    private array $reported = [];
+
+    /** Outcome for tests a class-level failure or skip kept from running. */
+    private ?Outcome $classOutcome = null;
+
+    private function __construct(private readonly Configuration $configuration)
+    {
+    }
+
+    /** Loads the configuration and bootstrap and seals PHPUnit's event system; once per process. */
+    public static function boot(string $phpunitXmlPath): self
+    {
+        if (self::$booted) {
+            throw new LogicException('PhpUnitAdapter can be booted only once per process.');
+        }
+        self::$booted = true;
+
+        $configuration = (new Builder())->build(['phpunit', '--configuration', $phpunitXmlPath, '--do-not-cache-result']);
+        $adapter = new self($configuration);
+
+        self::silently(static function () use ($configuration): void {
+            (new PhpHandler())->handle($configuration->php());
+
+            if ($configuration->hasBootstrap()) {
+                (static function (string $file): void {
+                    require_once $file;
+                })($configuration->bootstrap());
+            }
+        });
+
+        // Both register their own subscribers, which is impossible once the facade is sealed.
+        TestResultFacade::init();
+        DeprecationCollector::init();
+        $adapter->subscribe();
+        EventFacade::instance()->seal();
+
+        return $adapter;
+    }
+
+    /**
+     * Builds fresh test objects from the configuration, ordered and filtered as PHPUnit would.
+     *
+     * @return array<class-string, list<string>> class => test ids in PHPUnit order
+     */
+    public function build(): array
+    {
+        return self::silently(function (): array {
+            $configuration = $this->configuration;
+            $suite = (new TestSuiteBuilder())->build($configuration);
+
+            if ($configuration->executionOrder() === TestSuiteSorter::ORDER_RANDOMIZED) {
+                mt_srand($configuration->randomOrderSeed());
+            }
+
+            if ($configuration->executionOrder() !== TestSuiteSorter::ORDER_DEFAULT
+                || $configuration->resolveDependencies()) {
+                (new TestSuiteSorter(new NullResultCache()))->reorderTestsInSuite(
+                    $suite,
+                    $configuration->executionOrder(),
+                    $configuration->resolveDependencies(),
+                    TestSuiteSorter::ORDER_DEFAULT,
+                );
+            }
+
+            (new TestSuiteFilterProcessor())->process($configuration, $suite);
+
+            $this->classSuites = [];
+            $tests = [];
+            $this->collectClassSuites($suite, $tests);
+
+            $this->dependencies = $this->resolveDependencies($tests);
+
+            return array_map(
+                static fn (array $cases): array => array_keys($cases),
+                $tests,
+            );
+        });
+    }
+
+    /**
+     * Tests with at least one dependency, as of the last build().
+     *
+     * @return array<string, list<string>> test id => ids it depends on (transitively), in PHPUnit order
+     */
+    public function dependencies(): array
+    {
+        return $this->dependencies;
+    }
+
+    /**
+     * Runs tests of one class including its class-level hooks. Every selected test gets exactly
+     * one $onStart and one $onEnd call; tests a failing setUpBeforeClass kept from running end as Fail.
+     * A class can run once per build().
+     *
+     * @param list<string>|null $only null = all
+     * @param callable(string $testId): void $onStart
+     * @param callable(string $testId, Outcome $o, float $ms): void $onEnd
+     */
+    public function runClass(string $class, ?array $only, callable $onStart, callable $onEnd): void
+    {
+        $suite = $this->classSuites[$class] ?? throw new InvalidArgumentException(sprintf(
+            'Class %s is not in the last build() or has already run; call build() again.',
+            $class,
+        ));
+        unset($this->classSuites[$class]);
+
+        $selected = [];
+        foreach (self::testCasesOf($suite) as $id => $test) {
+            if ($only === null || in_array($id, $only, true)) {
+                $selected[$test->valueObjectForEvents()->id()] = $id;
+            }
+        }
+
+        $unknown = array_diff($only ?? [], $selected);
+        if ($unknown !== []) {
+            throw new InvalidArgumentException(sprintf('Unknown tests of %s: %s', $class, implode(', ', $unknown)));
+        }
+
+        if ($only !== null) {
+            self::narrow($suite, array_flip($selected));
+        }
+
+        $this->run = ['class' => $class, 'ids' => $selected, 'onStart' => $onStart(...), 'onEnd' => $onEnd(...)];
+        $this->reported = [];
+        $this->classOutcome = null;
+
+        try {
+            self::silently(function () use ($suite, $selected): void {
+                $suite->run();
+                $this->endCurrent();
+
+                foreach ($selected as $id) {
+                    if (!isset($this->reported[$id])) {
+                        ($this->run['onStart'])($id);
+                        ($this->run['onEnd'])($id, $this->classOutcome ?? Outcome::Skipped, 0.0);
+                    }
+                }
+            });
+        } finally {
+            $this->run = null;
+            $this->current = null;
+        }
+    }
+
+    private function subscribe(): void
+    {
+        $on = $this->onTestEvent(...);
+        $facade = EventFacade::instance();
+
+        $facade->registerSubscriber(new class ($on) implements PreparationStartedSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(PreparationStarted $event): void { ($this->on)('start', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($on) implements FailedSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(Failed $event): void { ($this->on)('fail', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($on) implements ErroredSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(Errored $event): void { ($this->on)('fail', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($on) implements SkippedSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(Skipped $event): void { ($this->on)('skip', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($on) implements MarkedIncompleteSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(MarkedIncomplete $event): void { ($this->on)('skip', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($on) implements PhpWarningTriggeredSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(PhpWarningTriggered $event): void { ($this->on)('warn', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($on) implements FinishedSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(Finished $event): void { ($this->on)('finish', $event->test()); }
+        });
+
+        $onClass = $this->onClassEvent(...);
+        $facade->registerSubscriber(new class ($onClass) implements BeforeFirstTestMethodErroredSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(BeforeFirstTestMethodErrored $event): void { ($this->on)($event->testClassName(), Outcome::Fail); }
+        });
+        $facade->registerSubscriber(new class ($onClass) implements SuiteSkippedSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(SuiteSkipped $event): void { ($this->on)($event->testSuite()->name(), Outcome::Skipped); }
+        });
+    }
+
+    /** @param 'start'|'fail'|'skip'|'warn'|'finish' $kind */
+    private function onTestEvent(string $kind, TestValue $test): void
+    {
+        $id = $this->run['ids'][$test->id()] ?? null;
+        if ($id === null || isset($this->reported[$id])) {
+            return;
+        }
+
+        // Tests skipped for a missing dependency or failing in setUp() never emit Finished,
+        // so a test ends when the next one shows up or when the class is done.
+        if ($id !== $this->current) {
+            $this->endCurrent();
+            $this->current = $id;
+            $this->currentStartedAt = hrtime(true) / 1e6;
+            $this->currentFailed = $this->currentSkipped = $this->currentWarned = false;
+            ($this->run['onStart'])($id);
+        }
+
+        match ($kind) {
+            'start' => null,
+            'fail' => $this->currentFailed = true,
+            'skip' => $this->currentSkipped = true,
+            'warn' => $this->currentWarned = true,
+            'finish' => $this->endCurrent(),
+        };
+    }
+
+    private function onClassEvent(string $class, Outcome $outcome): void
+    {
+        if ($this->run !== null && $class === $this->run['class'] && $this->current === null) {
+            $this->classOutcome = $outcome;
+        }
+    }
+
+    private function endCurrent(): void
+    {
+        if ($this->current === null) {
+            return;
+        }
+
+        $id = $this->current;
+        $this->current = null;
+        $this->reported[$id] = true;
+
+        $outcome = match (true) {
+            $this->currentFailed => Outcome::Fail,
+            $this->currentSkipped => Outcome::Skipped,
+            $this->currentWarned => Outcome::Warned,
+            default => Outcome::Pass,
+        };
+
+        ($this->run['onEnd'])($id, $outcome, hrtime(true) / 1e6 - $this->currentStartedAt);
+    }
+
+    /** @param array<class-string, array<string, TestCase>> $tests */
+    private function collectClassSuites(TestSuite $suite, array &$tests): void
+    {
+        foreach ($suite as $test) {
+            if (!$test instanceof TestSuite) {
+                continue; // .phpt tests are not supported
+            }
+
+            if (!$test->isForTestClass()) {
+                $this->collectClassSuites($test, $tests);
+                continue;
+            }
+
+            $class = $test->name();
+            if (isset($this->classSuites[$class])) {
+                continue; // the class is listed by more than one <testsuite>
+            }
+
+            $this->classSuites[$class] = $test;
+            $tests[$class] = self::testCasesOf($test);
+        }
+    }
+
+    /** @return array<string, TestCase> test id => test, in run order */
+    private static function testCasesOf(TestSuite $suite): array
+    {
+        $cases = [];
+        foreach ($suite as $test) {
+            if ($test instanceof TestSuite) {
+                $cases += self::testCasesOf($test);
+            } elseif ($test instanceof TestCase) {
+                $cases[self::idOf($test)] = $test;
+            }
+        }
+
+        return $cases;
+    }
+
+    private static function idOf(TestCase $test): string
+    {
+        return $test::class . '::' . $test->nameWithDataSet();
+    }
+
+    /** Keeps only the wanted tests, in their original order, dropping emptied data-provider suites. */
+    private static function narrow(TestSuite $suite, array $wanted): void
+    {
+        $kept = [];
+        foreach ($suite as $test) {
+            if ($test instanceof TestSuite) {
+                self::narrow($test, $wanted);
+                if (!$test->isEmpty()) {
+                    $kept[] = $test;
+                }
+            } elseif ($test instanceof TestCase && isset($wanted[self::idOf($test)])) {
+                $kept[] = $test;
+            }
+        }
+
+        $suite->setTests($kept);
+    }
+
+    /**
+     * @param array<class-string, array<string, TestCase>> $tests
+     * @return array<string, list<string>>
+     */
+    private function resolveDependencies(array $tests): array
+    {
+        $position = [];
+        $byMethod = [];
+        $direct = [];
+
+        foreach ($tests as $class => $cases) {
+            foreach ($cases as $id => $test) {
+                $position[$id] = count($position);
+                $byMethod[$class . '::' . $test->name()][] = $id;
+            }
+        }
+
+        foreach ($tests as $cases) {
+            foreach ($cases as $id => $test) {
+                foreach ($test->requires() as $dependency) {
+                    if (!$dependency->isValid()) {
+                        continue;
+                    }
+
+                    $targets = $dependency->targetIsClass()
+                        ? array_keys($tests[$dependency->getTargetClassName()] ?? [])
+                        : $byMethod[$dependency->getTarget()] ?? [];
+
+                    foreach ($targets as $target) {
+                        $direct[$id][$target] = true;
+                    }
+                }
+            }
+        }
+
+        $resolved = [];
+        foreach (array_keys($direct) as $id) {
+            $seen = [];
+            $stack = array_keys($direct[$id]);
+            while ($stack !== []) {
+                $target = array_pop($stack);
+                if ($target === $id || isset($seen[$target])) {
+                    continue;
+                }
+                $seen[$target] = true;
+                array_push($stack, ...array_keys($direct[$target] ?? []));
+            }
+
+            $ids = array_keys($seen);
+            usort($ids, static fn (string $a, string $b): int => $position[$a] <=> $position[$b]);
+            $resolved[$id] = $ids;
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * Runs $fn with everything it prints discarded, including buffers it leaves open
+     * and output flushed if the process exits midway.
+     *
+     * @template T
+     * @param callable(): T $fn
+     * @return T
+     */
+    private static function silently(callable $fn): mixed
+    {
+        ob_start(static fn (): string => '');
+        $level = ob_get_level();
+
+        try {
+            return $fn();
+        } finally {
+            while (ob_get_level() >= $level) {
+                ob_end_clean();
+            }
+        }
+    }
+}

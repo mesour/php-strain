@@ -1,0 +1,263 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Tests\Runtime;
+
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The adapter changes PHPUnit's global state (configuration registry, sealed event facade),
+ * so every scenario runs in a fresh PHP process that loads the fixture project like the worker will.
+ */
+final class PhpUnitAdapterTest extends TestCase
+{
+    private const CALC = 'Fixture\Tests\CalcTest';
+    private const HOOKS = 'Fixture\Tests\ClassHooksTest';
+    private const DEPENDS = 'Fixture\Tests\DependsTest';
+    private const OUTCOMES = 'Fixture\TestsOutcomes\OutcomesTest';
+    private const BROKEN = 'Fixture\TestsOutcomes\BrokenClassSetUpTest';
+
+    /** Scenario helper: runs one class and records [testId, outcome] in the order of onEnd calls. */
+    private const RUN = <<<'PHP'
+        $run = static function (string $class, ?array $only = null) use ($adapter): array {
+            $events = [];
+            $adapter->runClass(
+                $class,
+                $only,
+                static function (string $id) use (&$events): void { $events[] = ['start', $id]; },
+                static function (string $id, \Strain\Runtime\Outcome $o, float $ms) use (&$events): void {
+                    if ($ms < 0) { throw new \LogicException('negative duration'); }
+                    $events[] = ['end', $id, $o->value];
+                },
+            );
+            return $events;
+        };
+        PHP;
+
+    public function testBuildListsTestsFromPhpunitXmlInOrder(): void
+    {
+        $tests = $this->scenario('phpunit.xml', 'return $adapter->build();');
+
+        self::assertSame([
+            self::CALC => [
+                self::CALC . '::testAdd',
+                self::CALC . '::testAddWithProvider with data set "zeros"',
+                self::CALC . '::testAddWithProvider with data set "positive"',
+                self::CALC . '::testAddWithProvider with data set "negative"',
+                self::CALC . '::testMax',
+                self::CALC . '::testBothIsFalseWhenFirstIsFalse',
+                self::CALC . '::testEchoingTest',
+            ],
+            self::HOOKS => [
+                self::HOOKS . '::testFirstUsesSharedFixture',
+                self::HOOKS . '::testSecondUsesSharedFixture',
+            ],
+            self::DEPENDS => [
+                self::DEPENDS . '::testProducer',
+                self::DEPENDS . '::testConsumer',
+                self::DEPENDS . '::testSecondConsumer',
+                self::DEPENDS . '::testIndependent',
+            ],
+        ], $tests);
+    }
+
+    public function testRunClassReportsOutcomes(): void
+    {
+        $events = $this->scenario('phpunit.outcomes.xml', '$adapter->build(); return $run(\'' . self::OUTCOMES . '\');');
+
+        $o = self::OUTCOMES;
+        self::assertSame([
+            ['start', "$o::testPasses"], ['end', "$o::testPasses", 'pass'],
+            ['start', "$o::testFails"], ['end', "$o::testFails", 'fail'],
+            ['start', "$o::testThrows"], ['end', "$o::testThrows", 'fail'],
+            ['start', "$o::testTriggersWarning"], ['end', "$o::testTriggersWarning", 'warned'],
+            ['start', "$o::testIsSkipped"], ['end', "$o::testIsSkipped", 'skipped'],
+        ], $events);
+    }
+
+    public function testFailingClassSetUpFailsEverySelectedTest(): void
+    {
+        $events = $this->scenario('phpunit.outcomes.xml', '$adapter->build(); return $run(\'' . self::BROKEN . '\');');
+
+        self::assertSame([
+            ['start', self::BROKEN . '::testNeverReached'],
+            ['end', self::BROKEN . '::testNeverReached', 'fail'],
+        ], $events);
+    }
+
+    public function testClassLevelHooksRunOncePerRunClass(): void
+    {
+        $h = self::HOOKS;
+        $result = $this->scenario('phpunit.xml', <<<PHP
+            \$adapter->build();
+            \$events = \$run('$h', ['$h::testSecondUsesSharedFixture']);
+            return [\$events, \\$h::\$setUpBeforeClassCalls, \\$h::\$tearDownAfterClassCalls];
+            PHP);
+
+        self::assertSame([
+            [['start', "$h::testSecondUsesSharedFixture"], ['end', "$h::testSecondUsesSharedFixture", 'pass']],
+            1,
+            1,
+        ], $result);
+    }
+
+    public function testOnlyNarrowsToGivenTestsAndKeepsOriginalOrder(): void
+    {
+        $c = self::CALC;
+        $events = $this->scenario('phpunit.xml', <<<PHP
+            \$adapter->build();
+            return \$run('$c', [
+                '$c::testEchoingTest',
+                '$c::testAddWithProvider with data set "positive"',
+                '$c::testAdd',
+            ]);
+            PHP);
+
+        self::assertSame([
+            ['start', "$c::testAdd"],
+            ['end', "$c::testAdd", 'pass'],
+            ['start', "$c::testAddWithProvider with data set \"positive\""],
+            ['end', "$c::testAddWithProvider with data set \"positive\"", 'pass'],
+            ['start', "$c::testEchoingTest"],
+            ['end', "$c::testEchoingTest", 'pass'],
+        ], $events);
+    }
+
+    public function testUnknownTestInOnlyIsRejected(): void
+    {
+        $c = self::CALC;
+        $message = $this->scenario('phpunit.xml', <<<PHP
+            \$adapter->build();
+            try {
+                \$run('$c', ['$c::testNope']);
+            } catch (\\InvalidArgumentException \$e) {
+                return \$e->getMessage();
+            }
+            return 'no exception';
+            PHP);
+
+        self::assertStringContainsString("$c::testNope", $message);
+    }
+
+    public function testDependenciesAreReported(): void
+    {
+        $d = self::DEPENDS;
+        $deps = $this->scenario('phpunit.xml', '$adapter->build(); return $adapter->dependencies();');
+
+        self::assertSame([
+            "$d::testConsumer" => ["$d::testProducer"],
+            "$d::testSecondConsumer" => ["$d::testProducer", "$d::testConsumer"],
+        ], $deps);
+    }
+
+    public function testDependentTestRunsWhenItsDependencyIsIncluded(): void
+    {
+        $d = self::DEPENDS;
+
+        $withDependency = $this->scenario('phpunit.xml', <<<PHP
+            \$adapter->build();
+            return \$run('$d', ['$d::testConsumer', '$d::testProducer']);
+            PHP);
+        $alone = $this->scenario('phpunit.xml', <<<PHP
+            \$adapter->build();
+            return \$run('$d', ['$d::testConsumer']);
+            PHP);
+
+        self::assertSame([
+            ['start', "$d::testProducer"], ['end', "$d::testProducer", 'pass'],
+            ['start', "$d::testConsumer"], ['end', "$d::testConsumer", 'pass'],
+        ], $withDependency);
+        self::assertSame([
+            ['start', "$d::testConsumer"], ['end', "$d::testConsumer", 'skipped'],
+        ], $alone);
+    }
+
+    public function testSecondBuildGivesFreshObjects(): void
+    {
+        $h = self::HOOKS;
+        $result = $this->scenario('phpunit.xml', <<<PHP
+            \$first = \$adapter->build();
+            \$firstRun = \$run('$h');
+            \$second = \$adapter->build();
+            \$secondRun = \$run('$h');
+            return [\$first === \$second, \$firstRun === \$secondRun, \$secondRun, \\$h::\$setUpBeforeClassCalls];
+            PHP);
+
+        self::assertTrue($result[0], 'second build lists the same tests');
+        self::assertTrue($result[1], 'second run reports the same outcomes');
+        self::assertSame([
+            ['start', "$h::testFirstUsesSharedFixture"], ['end', "$h::testFirstUsesSharedFixture", 'pass'],
+            ['start', "$h::testSecondUsesSharedFixture"], ['end', "$h::testSecondUsesSharedFixture", 'pass'],
+        ], $result[2]);
+        self::assertSame(2, $result[3]);
+    }
+
+    public function testTestOutputDoesNotLeak(): void
+    {
+        $c = self::CALC;
+        $o = self::OUTCOMES;
+
+        // scenario() itself fails when the process prints anything.
+        $calc = $this->scenario('phpunit.xml', "\$adapter->build(); return \$run('$c', ['$c::testEchoingTest']);");
+        $outcomes = $this->scenario('phpunit.outcomes.xml', "\$adapter->build(); \$run('$o'); return 'done';");
+
+        self::assertSame([['start', "$c::testEchoingTest"], ['end', "$c::testEchoingTest", 'pass']], $calc);
+        self::assertSame('done', $outcomes);
+    }
+
+    /**
+     * Boots the adapter over a fixture config in a fresh PHP process, runs $body and returns its result.
+     * Fails when the process prints anything or exits abnormally.
+     */
+    private function scenario(string $config, string $body): mixed
+    {
+        $root = dirname(__DIR__, 2);
+        $project = $root . '/tests/fixtures/project';
+        $dir = sys_get_temp_dir() . '/strain-adapter-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $script = $dir . '/scenario.php';
+        $resultFile = $dir . '/result.json';
+
+        file_put_contents($script, sprintf(
+            <<<'PHP'
+                <?php
+                declare(strict_types=1);
+                require %s;
+                require %s;
+                $adapter = \Strain\Runtime\PhpUnitAdapter::boot(%s);
+                %s
+                $result = (static function () use ($adapter, $run) {
+                %s
+                })();
+                file_put_contents(%s, json_encode($result, JSON_THROW_ON_ERROR));
+                PHP,
+            var_export($project . '/vendor/autoload.php', true),
+            var_export($root . '/src/Runtime/autoload.php', true),
+            var_export($project . '/' . $config, true),
+            self::RUN,
+            $body,
+            var_export($resultFile, true),
+        ));
+
+        $process = proc_open([PHP_BINARY, $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $project);
+        self::assertIsResource($process);
+        $stdout = stream_get_contents($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+
+        $result = is_file($resultFile) ? file_get_contents($resultFile) : null;
+        @unlink($resultFile);
+        unlink($script);
+        rmdir($dir);
+
+        self::assertSame(0, $exitCode, "scenario failed:\n$stdout\n$stderr");
+        self::assertSame('', $stdout, 'nothing may reach stdout');
+        self::assertSame('', $stderr, 'nothing may reach stderr');
+        self::assertIsString($result);
+
+        return json_decode($result, true, flags: JSON_THROW_ON_ERROR);
+    }
+}
