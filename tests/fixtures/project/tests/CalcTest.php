@@ -19,7 +19,7 @@ final class CalcTest extends TestCase
     public static function sums(): array
     {
         return [
-            'zeros' => [0, 0, 0],
+            'zeros' => [0, (new Calc())->add(0, 0), 0],
             'positive' => [1, 2, 3],
             'negative' => [-1, (new Calc())->double(-1), -3],
         ];

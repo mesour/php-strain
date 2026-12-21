@@ -31,10 +31,20 @@ if (RecordRun::opcacheEnabledForCli()) {
 }
 
 [, , $projectDir, $phpunitXml, $cacheDir] = $argv;
-$projectDir = realpath($projectDir) ?: null;
+
+// Everything is made absolute before chdir(), so nothing is ever written into the target project by accident.
+$projectDir = realpath($projectDir);
+$cacheDir = realpath($cacheDir);
+// A relative configuration path is taken relative to the project, then to the current directory.
+$phpunitXml = ($projectDir !== false && !str_starts_with($phpunitXml, '/') ? realpath($projectDir . '/' . $phpunitXml) : false) ?: realpath($phpunitXml);
+if ($projectDir === false || $cacheDir === false || $phpunitXml === false) {
+    fwrite(STDERR, "Cannot resolve the project directory, the phpunit configuration or the cache directory.\n");
+    exit(2);
+}
+
 $manifest = is_file($cacheDir . '/manifest.json') ? json_decode((string) file_get_contents($cacheDir . '/manifest.json'), true) : null;
-if ($projectDir === null || !is_array($manifest) || !is_array($manifest['files'] ?? null)) {
-    fwrite(STDERR, "Cannot read the project directory or <cacheDir>/manifest.json.\n");
+if (!is_array($manifest) || !is_array($manifest['files'] ?? null)) {
+    fwrite(STDERR, "Cannot read <cacheDir>/manifest.json.\n");
     exit(2);
 }
 chdir($projectDir);
@@ -45,6 +55,10 @@ require $runtime . 'autoload.php';
 // PHP resolves include paths before calling the stream wrapper, so keys must be canonical.
 $map = [];
 foreach ($manifest['files'] as $source => $variants) {
+    if (!is_array($variants) || !is_string($variants['record'] ?? null)) {
+        fwrite(STDERR, "Malformed manifest entry for $source.\n");
+        exit(2);
+    }
     $real = realpath($source);
     if ($real !== false) {
         $map[$real] = $variants['record'];
@@ -59,6 +73,9 @@ try {
     foreach ($e->failures as $failure) {
         fwrite(STDERR, "  $failure\n");
     }
+    exit(2);
+} catch (\Throwable $e) {
+    fwrite(STDERR, 'Recording run failed: ' . get_class($e) . ': ' . strtok($e->getMessage(), "\n") . "\n");
     exit(2);
 }
 

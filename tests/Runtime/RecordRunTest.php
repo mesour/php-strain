@@ -90,8 +90,6 @@ final class RecordRunTest extends TestCase
         foreach ($recording['tests'] as $id => $test) {
             self::assertSame([], array_intersect($outside, $test['points']), $id);
         }
-        // Points that tests reach are not outside points.
-        self::assertSame([], array_intersect($recording['outsidePoints'], $recording['tests'][self::CALC . '::testAdd']['points']));
     }
 
     public function testFailingBaselineExitsWithCode2AndNamesTheTests(): void
@@ -104,6 +102,57 @@ final class RecordRunTest extends TestCase
         self::assertStringContainsString('OutcomesTest::testTriggersWarning', $err);
         self::assertStringNotContainsString('OutcomesTest::testPasses', $err);
         self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
+    public function testPointReachedByProviderAndTestIsStillAttributedToTheTest(): void
+    {
+        $recording = $this->record('phpunit.xml');
+
+        $add = $this->idsOnLine('return $a + $b;');
+        self::assertSame($add, array_values(array_intersect($recording['outsidePoints'], $add)), 'the provider reaches add()');
+        self::assertSame($add, $recording['tests'][self::CALC . '::testAdd']['points']);
+    }
+
+    public function testRelativeCacheDirDoesNotWriteIntoTheProject(): void
+    {
+        $project = self::root() . '/tests/fixtures/project';
+        [$code, $out, $err] = self::php([
+            self::root() . '/bin/strain-worker', 'record', $project, 'phpunit.xml', 'cache',
+        ], ['-d', 'opcache.enable_cli=0'], $this->cache);
+
+        self::assertSame(0, $code, "$out\n$err");
+        self::assertFileExists($this->cache . '/cache/recording.json');
+        self::assertFileDoesNotExist($project . '/cache/recording.json');
+        self::assertSame([], glob($project . '/*.tmp'));
+    }
+
+    public function testUnreadablePhpunitConfigurationExitsWithCode2(): void
+    {
+        [$code, , $err] = $this->worker('does-not-exist.xml');
+
+        self::assertSame(2, $code);
+        self::assertStringContainsString('phpunit configuration', $err);
+    }
+
+    public function testBrokenPhpunitConfigurationExitsWithCode2NotAFatal(): void
+    {
+        file_put_contents($this->cache . '/broken.xml', '<phpunit><nope');
+        [$code, , $err] = $this->worker($this->cache . '/broken.xml');
+
+        self::assertSame(2, $code);
+        self::assertStringContainsString('Recording run failed', $err);
+    }
+
+    public function testMalformedManifestEntryExitsWithCode2(): void
+    {
+        $file = $this->cache . '/cache/manifest.json';
+        $manifest = json_decode((string) file_get_contents($file), true);
+        $manifest['files'][array_key_first($manifest['files'])] = ['mutate' => 'x'];
+        file_put_contents($file, json_encode($manifest));
+        [$code, , $err] = $this->worker('phpunit.xml');
+
+        self::assertSame(2, $code);
+        self::assertStringContainsString('Malformed manifest entry', $err);
     }
 
     public function testMissingExtensionsAreDetected(): void
@@ -173,11 +222,12 @@ final class RecordRunTest extends TestCase
     /**
      * @param list<string> $args script and its arguments
      * @param list<string> $phpArgs
+     * @param string|null $cwd working directory of the process
      * @return array{int, string, string} exit code, stdout, stderr
      */
-    private static function php(array $args, array $phpArgs = []): array
+    private static function php(array $args, array $phpArgs = [], ?string $cwd = null): array
     {
-        $process = proc_open([PHP_BINARY, ...$phpArgs, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $process = proc_open([PHP_BINARY, ...$phpArgs, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd);
         self::assertIsResource($process);
         $out = stream_get_contents($pipes[1]);
         $err = stream_get_contents($pipes[2]);
