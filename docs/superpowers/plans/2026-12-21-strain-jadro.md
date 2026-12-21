@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Repozitář: `/Users/maya/maya-system/pstan`. Zatím není git; Task 1 dělá `git init`.
+- Repozitář: `/Users/maya/maya-system/php-strain`. Zatím není git; Task 1 dělá `git init`.
 - Na hostu není PHP. Každý příkaz jde přes `./dev <příkaz>` (Task 1), který ho pustí v kontejneru.
 - Jmenný prostor `Strain\`. Běhová část je `Strain\Runtime\` a nesmí použít nic mimo PHP, `pcntl`, `posix` a PHPUnit projektu. Nenačítá se přes Composer, ale přes `src/Runtime/autoload.php` (ruční `require` seznam).
 - Přepínací třída je `\Strain\Runtime\M`. V přepsaném kódu se vždy píše plně kvalifikovaně.

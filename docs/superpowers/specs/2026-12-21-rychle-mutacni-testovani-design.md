@@ -284,7 +284,7 @@ jmennými prostory, nebo jen jako samostatný proces s vlastním autoloadem, je 
 - Jméno dodavatele v Composer balíčku (`<dodavatel>/strain`) a licence, pod kterou
   nástroj vyjde. Dostupnost jména `php-strain` na GitHubu a `strain` na Packagistu
   je potřeba ověřit před zveřejněním.
-- Staví se ve složce `/Users/maya/maya-system/pstan`; přejmenování složky na
+- Staví se ve složce `/Users/maya/maya-system/php-strain`; přejmenování složky na
   `php-strain` je na uživateli.
 - Kdy a jestli přidat pomalou cestu pro mutace, které nejdou zapsat přepínačem.
 - Podpora Pestu (stojí na PHPUnit, mělo by to být levné rozšíření).
