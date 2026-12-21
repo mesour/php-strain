@@ -1,0 +1,373 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Cli;
+
+use InvalidArgumentException;
+use Strain\Config\InfectionConfig;
+use Strain\Report\ConsoleReport;
+use Strain\Report\InfectionJsonReport;
+use Strain\Report\Scores;
+use Strain\Runtime\MutationPlan;
+
+/**
+ * `strain`: reads the Infection configuration, runs compile, record and mutate as subprocesses and reports.
+ * Exit codes: 0 ok, 1 score below the minimum (or --check-warm found differences),
+ * 2 baseline tests failed or an engine step failed, 3 missing extension or invalid configuration/usage.
+ */
+final class RunCommand
+{
+    private const VALUE_OPTIONS = ['configuration', 'threads', 'min-msi', 'min-covered-msi', 'filter', 'tmp-dir', 'log-json'];
+    private const FLAG_OPTIONS = ['show-mutations', 'no-progress', 'precise', 'no-warm', 'check-warm'];
+
+    /** @var callable(string, bool): void */
+    private $write;
+
+    /**
+     * @param list<string>|null $loadedExtensions names of the loaded PHP extensions, null = this process's
+     * @param (callable(string, bool): void)|null $write receives the text and whether it is an error message, null = stdout/stderr
+     * @param string|null $workingDir where the default configuration file is looked for, null = the current directory
+     */
+    public function __construct(
+        private readonly ?array $loadedExtensions = null,
+        ?callable $write = null,
+        private readonly ?string $workingDir = null,
+    ) {
+        $this->write = $write ?? static function (string $text, bool $error): void {
+            fwrite($error ? STDERR : STDOUT, $text);
+        };
+    }
+
+    /**
+     * @param list<string> $args command line arguments without the script name
+     */
+    public function run(array $args): int
+    {
+        try {
+            [$options, $flags] = $this->parseArguments($args);
+        } catch (InvalidArgumentException $e) {
+            return $this->fail($e->getMessage() . "\n" . $this->usage(), 3);
+        }
+
+        $missing = \Strain\Runtime\RecordRun::missingExtensions($this->loadedExtensions ?? get_loaded_extensions());
+        if ($missing !== []) {
+            return $this->fail(
+                'Missing PHP extension(s): ' . implode(', ', $missing)
+                . "\nInstall them, e.g. in Docker: docker-php-ext-install " . implode(' ', $missing) . "\n",
+                3,
+            );
+        }
+
+        try {
+            $cwd = $this->workingDir ?? (string) getcwd();
+            $explicit = $options['configuration'] ?? null;
+            if ($explicit !== null && !str_starts_with($explicit, '/')) {
+                $explicit = $cwd . '/' . $explicit;
+            }
+            $config = InfectionConfig::load($cwd, $explicit);
+            $threads = $this->threads($options['threads'] ?? $config->threads);
+            $minMsi = $this->percentage($options, 'min-msi', $config->minMsi);
+            $minCoveredMsi = $this->percentage($options, 'min-covered-msi', $config->minCoveredMsi);
+        } catch (InvalidArgumentException $e) {
+            return $this->fail($e->getMessage() . "\n", 3);
+        }
+        foreach ($config->warnings as $warning) {
+            ($this->write)("Warning: $warning\n", true);
+        }
+        if (!is_file($config->phpunitXml)) {
+            return $this->fail("PHPUnit configuration not found: {$config->phpunitXml}\n", 3);
+        }
+
+        $sources = $config->sourceFiles;
+        if (isset($options['filter'])) {
+            $needles = array_filter(array_map('trim', explode(',', $options['filter'])), static fn (string $n): bool => $n !== '');
+            $sources = array_values(array_filter($sources, static function (string $file) use ($needles): bool {
+                foreach ($needles as $needle) {
+                    if (str_contains($file, $needle)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }));
+        }
+        if ($sources === []) {
+            return $this->fail("No source files to mutate.\n", 3);
+        }
+
+        $tmpDir = rtrim($options['tmp-dir'] ?? $config->tmpDir, '/');
+        $cacheDir = $tmpDir . '/cache';
+        if (!is_dir($cacheDir) && !@mkdir($cacheDir, 0777, true) && !is_dir($cacheDir)) {
+            return $this->fail("Cannot create the directory $cacheDir\n", 3);
+        }
+        foreach (['recording.json', 'results.json'] as $stale) {
+            @unlink("$cacheDir/$stale");
+        }
+        file_put_contents($tmpDir . '/sources.txt', implode("\n", $sources) . "\n");
+        file_put_contents($tmpDir . '/settings.json', json_encode($config->mutators, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_FORCE_OBJECT));
+
+        $bin = dirname(__DIR__, 2) . '/bin';
+        [$code] = $this->exec([$bin . '/strain-compile', $cacheDir, $tmpDir . '/sources.txt', $tmpDir . '/settings.json'], false);
+        if ($code !== 0) {
+            return $this->fail("Compilation failed.\n", 2);
+        }
+        $manifest = $this->readJson($cacheDir . '/manifest.json');
+        if ($manifest === null) {
+            return $this->fail("Compilation produced no manifest.\n", 2);
+        }
+
+        $worker = [$bin . '/strain-worker'];
+        $common = [$config->projectDir, $config->phpunitXml, $cacheDir];
+        [$code] = $this->exec([...$worker, 'record', ...$common], false);
+        if ($code !== 0) {
+            return $code === 3 ? 3 : 2;
+        }
+
+        $precise = isset($flags['precise']);
+        $mutateArgs = [...$worker, 'mutate', ...$common, '--jobs=' . $threads, '--timeout=' . $config->timeout];
+        if ($precise) {
+            $mutateArgs[] = '--precise';
+        }
+        if (isset($flags['no-progress'])) {
+            $mutateArgs[] = '--no-progress';
+        }
+        $states = $this->mutate([...$mutateArgs, ...(isset($flags['no-warm']) ? ['--no-warm'] : [])], $cacheDir, true, $code);
+        if ($states === null) {
+            return $code === 3 ? 3 : 2;
+        }
+
+        $mutants = $manifest['mutants'];
+        $scores = Scores::from($states);
+        $preciseScores = $precise ? null : Scores::from($this->preciseStates($mutants, $states, $cacheDir, $config->timeout));
+        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations'])), false);
+
+        $jsonPath = isset($options['log-json']) ? $this->absolute($cwd, $options['log-json']) : $config->jsonLogPath;
+        if ($jsonPath !== null) {
+            try {
+                InfectionJsonReport::write($jsonPath, InfectionJsonReport::build($mutants, $states));
+            } catch (\RuntimeException $e) {
+                return $this->fail($e->getMessage() . "\n", 3);
+            }
+        }
+
+        $exit = 0;
+        if ($minMsi !== null && $scores->msi < $minMsi) {
+            ($this->write)(sprintf("The MSI %.2f%% is below the required %.2f%%.\n", $scores->msi, $minMsi), true);
+            $exit = 1;
+        }
+        if ($minCoveredMsi !== null && $scores->coveredMsi < $minCoveredMsi) {
+            ($this->write)(sprintf("The covered code MSI %.2f%% is below the required %.2f%%.\n", $scores->coveredMsi, $minCoveredMsi), true);
+            $exit = 1;
+        }
+
+        if (isset($flags['check-warm'])) {
+            $cold = $this->mutate([...$mutateArgs, '--no-warm', '--no-progress'], $cacheDir, false, $code);
+            if ($cold === null) {
+                return $code === 3 ? 3 : 2;
+            }
+            $different = array_keys(array_filter($states, static fn (string $state, int $id): bool => ($cold[$id] ?? null) !== $state, ARRAY_FILTER_USE_BOTH));
+            if ($different === []) {
+                ($this->write)("Warm and cold runs agree on every mutant.\n", false);
+            } else {
+                $byId = array_column($mutants, null, 'id');
+                ($this->write)(sprintf("%d mutant(s) differ between the warm and the cold run:\n", count($different)), true);
+                foreach ($different as $id) {
+                    ($this->write)(sprintf("  #%d %s:%d [%s]: warm %s, cold %s\n", $id, $byId[$id]['file'], $byId[$id]['line'], $byId[$id]['mutator'], $states[$id], $cold[$id] ?? 'missing'), true);
+                }
+                $exit = 1;
+            }
+        }
+
+        return $exit;
+    }
+
+    /**
+     * Runs the mutate mode and returns the states, or null when it failed ($code then holds the exit code).
+     *
+     * @param list<string> $command
+     * @return array<int, string>|null
+     */
+    private function mutate(array $command, string $cacheDir, bool $showStderr, ?int &$code): ?array
+    {
+        @unlink($cacheDir . '/results.json');
+        [$code] = $this->exec($command, $showStderr);
+        $results = $code === 0 ? $this->readJson($cacheDir . '/results.json') : null;
+        if ($results === null) {
+            return null;
+        }
+        $states = [];
+        foreach ($results as $id => $state) {
+            $states[(int) $id] = $state;
+        }
+        ksort($states);
+
+        return $states;
+    }
+
+    /**
+     * The states of the precise counting derived from the comparison run: the mutants the comparison mode
+     * decides as escaped without running them are `uncovered` in the precise mode, and the worker's results
+     * hold their precise state.
+     *
+     * @param list<array<string, mixed>> $mutants
+     * @param array<int, string> $states
+     * @return array<int, string>
+     */
+    private function preciseStates(array $mutants, array $states, string $cacheDir, float $timeout): array
+    {
+        $recording = $this->readJson($cacheDir . '/recording.json') ?? [];
+        $plan = MutationPlan::build($mutants, $recording, true, $timeout);
+        foreach ($plan['decided'] as $id => $state) {
+            if ($state === 'uncovered') {
+                $states[$id] = 'uncovered';
+            }
+        }
+
+        return $states;
+    }
+
+    /**
+     * Runs a PHP script as a subprocess with the same binary, forwarding what it writes to stderr.
+     *
+     * @param list<string> $command script and its arguments
+     * @return array{int, string} exit code and stdout
+     */
+    private function exec(array $command, bool $showStderr): array
+    {
+        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', ...$command], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (!is_resource($process)) {
+            ($this->write)("Cannot start a subprocess.\n", true);
+
+            return [2, ''];
+        }
+        stream_set_blocking($pipes[1], false);
+        stream_set_blocking($pipes[2], false);
+        $out = '';
+        $err = '';
+        $open = [1 => $pipes[1], 2 => $pipes[2]];
+        while ($open !== []) {
+            $read = array_values($open);
+            $write = $except = null;
+            if (stream_select($read, $write, $except, 1) === false) {
+                break;
+            }
+            foreach ($read as $stream) {
+                $chunk = (string) fread($stream, 65536);
+                $which = $stream === $pipes[1] ? 1 : 2;
+                if ($chunk === '' && feof($stream)) {
+                    unset($open[$which]);
+                } elseif ($which === 1) {
+                    $out .= $chunk;
+                } else {
+                    $err .= $chunk;
+                    // Progress characters are shown as they come, other messages always are.
+                    $showStderr && ($this->write)($chunk, true);
+                }
+            }
+        }
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($process);
+        if (!$showStderr && $err !== '' && $code !== 0) {
+            ($this->write)($err, true);
+        }
+
+        return [$code, $out];
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{array<string, string>, array<string, true>}
+     */
+    private function parseArguments(array $args): array
+    {
+        $options = [];
+        $flags = [];
+        foreach ($args as $arg) {
+            if (!str_starts_with($arg, '--')) {
+                throw new InvalidArgumentException("Unexpected argument $arg");
+            }
+            [$name, $value] = array_pad(explode('=', substr($arg, 2), 2), 2, null);
+            if (in_array($name, self::VALUE_OPTIONS, true) && $value !== null && $value !== '') {
+                $options[$name] = $value;
+            } elseif (in_array($name, self::FLAG_OPTIONS, true) && $value === null) {
+                $flags[$name] = true;
+            } else {
+                throw new InvalidArgumentException("Unknown or malformed option $arg");
+            }
+        }
+
+        return [$options, $flags];
+    }
+
+    private function usage(): string
+    {
+        return 'Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS]'
+            . " [--show-mutations] [--no-progress] [--precise] [--no-warm] [--check-warm]\n";
+    }
+
+    private function threads(int|string $value): int
+    {
+        if ($value === 'max') {
+            return $this->cpuCount();
+        }
+        $threads = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($threads === false) {
+            throw new InvalidArgumentException('--threads must be a positive integer or "max"');
+        }
+
+        return $threads;
+    }
+
+    /**
+     * @param array<string, string> $options
+     */
+    private function percentage(array $options, string $name, ?float $default): ?float
+    {
+        if (!isset($options[$name])) {
+            return $default;
+        }
+        $value = filter_var($options[$name], FILTER_VALIDATE_FLOAT);
+        if ($value === false || $value < 0 || $value > 100) {
+            throw new InvalidArgumentException("--$name must be a number between 0 and 100");
+        }
+
+        return (float) $value;
+    }
+
+    private function cpuCount(): int
+    {
+        if (is_readable('/proc/cpuinfo')) {
+            $count = preg_match_all('/^processor\s*:/m', (string) file_get_contents('/proc/cpuinfo'));
+            if ($count > 0) {
+                return $count;
+            }
+        }
+        $count = (int) trim((string) @shell_exec(PHP_OS_FAMILY === 'Darwin' ? 'sysctl -n hw.ncpu 2>/dev/null' : 'nproc 2>/dev/null'));
+
+        return max(1, $count);
+    }
+
+    private function absolute(string $base, string $path): string
+    {
+        return str_starts_with($path, '/') ? $path : $base . '/' . $path;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function readJson(string $file): ?array
+    {
+        $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+
+        return is_array($data) ? $data : null;
+    }
+
+    private function fail(string $message, int $code): int
+    {
+        ($this->write)($message, true);
+
+        return $code;
+    }
+}

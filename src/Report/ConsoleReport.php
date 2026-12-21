@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Report;
+
+/**
+ * The summary printed to the console.
+ */
+final class ConsoleReport
+{
+    /**
+     * @param list<array<string, mixed>> $mutants manifest['mutants']
+     * @param array<int, string> $states mutant id => state of the mode that was run
+     * @param Scores|null $precise scores of the precise counting, shown next to the comparison ones (default mode only)
+     */
+    public static function render(array $mutants, array $states, Scores $scores, ?Scores $precise, bool $showMutations): string
+    {
+        $out = '';
+        if ($showMutations) {
+            foreach ($mutants as $mutant) {
+                if (($states[$mutant['id']] ?? null) === 'escaped') {
+                    $out .= sprintf("\nEscaped mutant: %s:%d [%s]\n%s\n", $mutant['file'], $mutant['line'], $mutant['mutator'], rtrim($mutant['diff']));
+                }
+            }
+        }
+
+        $reasons = [];
+        foreach ($mutants as $mutant) {
+            if (($states[$mutant['id']] ?? null) === 'unsupported') {
+                $reasons[$mutant['reason'] ?? 'unknown reason'] = ($reasons[$mutant['reason'] ?? 'unknown reason'] ?? 0) + 1;
+            }
+        }
+        ksort($reasons);
+
+        $out .= "\n";
+        $out .= sprintf("%d mutants counted\n", $scores->total);
+        $out .= sprintf("  %d killed, %d escaped, %d timed out, %d errors, %d not covered\n", $scores->killed, $scores->escaped, $scores->timedOut, $scores->errored, $scores->notCovered);
+        $out .= sprintf("  %d unsupported", $scores->unsupported) . ($reasons === [] ? '' : ':') . "\n";
+        foreach ($reasons as $reason => $count) {
+            $out .= sprintf("    %d x %s\n", $count, $reason);
+        }
+        $out .= sprintf("  %d out-of-reach\n", $scores->outOfReach);
+
+        $out .= "\n";
+        $out .= self::line('Mutation Score Indicator (MSI)', $scores->msi, $precise?->msi);
+        $out .= self::line('Mutation Code Coverage', $scores->mutationCodeCoverage, $precise?->mutationCodeCoverage);
+        $out .= self::line('Covered Code MSI', $scores->coveredMsi, $precise?->coveredMsi);
+        if ($precise !== null) {
+            $out .= "(precise counting in parentheses)\n";
+        }
+
+        return $out;
+    }
+
+    private static function line(string $label, float $value, ?float $precise): string
+    {
+        return sprintf("%-32s %6.2f%%%s\n", $label . ':', $value, $precise === null ? '' : sprintf(' (precise %.2f%%)', $precise));
+    }
+}

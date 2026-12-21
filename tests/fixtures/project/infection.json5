@@ -1,0 +1,8 @@
+{
+    // Used by the CLI tests; they override tmpDir and the log path.
+    "source": {
+        "directories": ["src"],
+    },
+    "phpUnit": {"configDir": "."},
+    "timeout": 5,
+}

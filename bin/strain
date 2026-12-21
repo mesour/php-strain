@@ -1,0 +1,12 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS]
+//               [--show-mutations] [--no-progress] [--precise] [--no-warm] [--check-warm]
+// Exit codes: 0 ok, 1 score below the minimum, 2 baseline tests failed, 3 missing extension or invalid configuration.
+
+require __DIR__ . '/../vendor/autoload.php';
+
+exit((new Strain\Cli\RunCommand())->run(array_slice($argv, 1)));
