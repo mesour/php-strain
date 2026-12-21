@@ -118,6 +118,18 @@ final class MutationPlanTest extends TestCase
         self::assertEqualsWithDelta(5 * 30 / 1000 + 1.0, $plan['toRun'][0]['timeout'], 1e-9);
     }
 
+    public function testClassOverheadOfEverySelectedClassIsAddedToTheTimeout(): void
+    {
+        $recording = [
+            'tests' => ['A::t' => self::test('A', 10.0, [1]), 'B::t' => self::test('B', 20.0, [1]), 'C::t' => self::test('C', 5.0, [2])],
+            'classes' => ['A' => ['overheadMs' => 300.0], 'B' => ['overheadMs' => 100.0], 'C' => ['overheadMs' => 2000.0]],
+            'outsidePoints' => [],
+        ];
+        $plan = MutationPlan::build([self::mutant(1)], $recording, false, 10.0);
+
+        self::assertEqualsWithDelta(5 * (10 + 20 + 300 + 100) / 1000 + 1.0, $plan['toRun'][0]['timeout'], 1e-9);
+    }
+
     public function testTimeoutIsCappedByMax(): void
     {
         $recording = ['tests' => ['A::t' => self::test('A', 10000.0, [1])], 'outsidePoints' => []];

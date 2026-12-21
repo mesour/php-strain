@@ -11,6 +11,9 @@ namespace Strain\Runtime;
 final class MutationPlan
 {
     /**
+     * A mutant's timeout is five times what its tests and the overhead of their classes took in the
+     * recording, plus a fixed reserve of one second, at most $maxTimeout.
+     *
      * @param list<array<string, mixed>> $mutants manifest['mutants']
      * @param array<string, mixed> $recording recording.json
      * @return array{
@@ -89,6 +92,8 @@ final class MutationPlan
             $classes = [];
             foreach ($names as $name) {
                 $classes[] = ['class' => (string) $name, 'tests' => $groups[$name]];
+                // The child runs the class-level hooks of every class it selects.
+                $total += (float) ($recording['classes'][$name]['overheadMs'] ?? 0.0);
             }
 
             $toRun[] = [

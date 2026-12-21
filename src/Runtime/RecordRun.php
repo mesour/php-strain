@@ -34,7 +34,10 @@ final class RecordRun
     }
 
     /**
-     * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>}>, outsidePoints: list<int>}
+     * `classes` holds, per class, the time its run took beyond its tests (class-level hooks, building
+     * and tearing down test objects), which a child pays for every class it selects.
+     *
+     * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>}>, classes: array<string, array{overheadMs: float}>, outsidePoints: list<int>}
      * @throws BaselineFailed when a test failed or warned or a class-level hook errored
      */
     public function run(): array
@@ -53,13 +56,17 @@ final class RecordRun
         $takeOutside();
 
         $tests = [];
+        $overheads = [];
         $failures = [];
         foreach ($classes as $class => $_ids) {
+            $testsMs = 0.0;
+            $started = hrtime(true);
             $ok = $this->adapter->runClass(
                 $class,
                 null,
                 $takeOutside,
-                static function (string $id, Outcome $outcome, float $ms) use ($class, $dependencies, &$tests, &$failures): void {
+                static function (string $id, Outcome $outcome, float $ms) use ($class, $dependencies, &$tests, &$failures, &$testsMs): void {
+                    $testsMs += $ms;
                     $hits = M::takeHits();
                     $probes = M::takeProbes();
                     if ($outcome === Outcome::Fail || $outcome === Outcome::Warned) {
@@ -74,6 +81,7 @@ final class RecordRun
                     ];
                 },
             );
+            $overheads[$class] = ['overheadMs' => max(0.0, (hrtime(true) - $started) / 1e6 - $testsMs)];
             $takeOutside();
             if (!$ok) {
                 $failures[] = sprintf('%s (class-level hook errored)', $class);
@@ -84,6 +92,6 @@ final class RecordRun
             throw new BaselineFailed($failures);
         }
 
-        return ['tests' => $tests, 'outsidePoints' => array_keys($outside)];
+        return ['tests' => $tests, 'classes' => $overheads, 'outsidePoints' => array_keys($outside)];
     }
 }

@@ -181,6 +181,22 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
+    /**
+     * A child runs the class-level hooks of every class it selects, so their time is part of the timeout:
+     * the recording keeps each class's overhead and the plan adds it with the same factor as the tests.
+     */
+    public function testClassLevelHookTimeIsPartOfTheTimeout(): void
+    {
+        $config = 'phpunit.slow-hook.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        $results = $this->mutate(['--no-warm'], config: $config);
+
+        self::assertSame('escaped', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+        self::assertGreaterThanOrEqual(2100.0, $this->recording()['classes']['Fixture\TestsSlowHook\SlowHookTest']['overheadMs']);
+    }
+
     public function testSigchldIgnoredByTheWarmUpDoesNotChangeResults(): void
     {
         $normal = $this->mutate(['--timeout=1']);
