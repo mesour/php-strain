@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Strain\Runtime;
 
 /**
- * Test stand-in for the runtime switch (the real one arrives with the runtime).
+ * Runtime switch of the rewritten code: `M::$id` is the active mutant (0 = none),
+ * `hit()` records which mutants' code was reached, `probe()` records reached probes.
  */
 final class M
 {
@@ -17,6 +18,7 @@ final class M
     /** @var array<int, true> */
     private static array $probes = [];
 
+    /** Records the ids as reached; always false so it can sit in a condition. */
     public static function hit(int ...$ids): bool
     {
         foreach ($ids as $id) {

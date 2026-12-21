@@ -17,8 +17,6 @@ use Strain\Compiler\MutationSite;
 use Strain\Compiler\SchemataRewriter;
 use Strain\Runtime\M;
 
-require_once __DIR__ . '/FakeM.php';
-
 // Infection only mutates class methods and closures, so every fixture is a
 // class "F" with a static method f(); each evaluated variant gets a unique name.
 final class SchemataRewriterTest extends TestCase
