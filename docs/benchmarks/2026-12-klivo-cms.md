@@ -47,7 +47,14 @@ dolů.
 
 Hlavní čísla: Infection v nejvýhodnějším nastavení – obraz `strain-bench-pcov-noxdebug`, pokrytí
 přes PCOV jen v úvodním běhu (`--initial-tests-php-options="-d pcov.enabled=1"`), v procesech
-s mutanty ani Xdebug, ani zapnutý PCOV. Oba nástroje měřené střídavě hned po sobě:
+s mutanty ani Xdebug, ani zapnutý PCOV. Měřeno s `INFECTION_XDEBUG_MODE=off`; bez nainstalovaného
+Xdebugu na režimu nezáleží: proměnnou `XDEBUG_MODE` čte jen Xdebug a XdebugHandler Infection
+restartuje jen při načteném Xdebugu – ověřovací běh na živém procesu (viz Podmínky) byl spuštěný
+bez `XDEBUG_MODE` vůbec a proces s mutantem měl totéž: žádný `PHPRC`, Xdebug nenačtený, PCOV vypnutý.
+Oba nástroje měřené střídavě hned po sobě. U 1 procesu doběhly všechny tři dvojice běhů, ale
+závěrečný krok `run.sh` (medián a srovnání) selhal („line 95: status): command not found“), protože
+jsem skript upravil za běhu; medián je proto spočítaný ze uložených souborů `.times` a `compare.php`
+spuštěný ručně na uložených reportech; běh s 9 procesy proběhl celý normálně:
 
 | procesů | Infection (běhy) | Infection medián | php-strain (běhy) | php-strain medián | zrychlení |
 |---|---|---|---|---|---|

@@ -25,7 +25,7 @@ RUN set -eux; \
         if ! php -m | grep -qix xdebug; then pecl install xdebug && docker-php-ext-enable xdebug; fi; \
     else \
         for ini in $(grep -l -E '^[[:space:]]*zend_extension[[:space:]]*=.*xdebug' "$PHP_INI_DIR"/conf.d/*.ini || true); do rm "$ini"; done; \
-        ! php -m | grep -qix xdebug; \
+        if php -m | grep -qix xdebug; then exit 1; fi; \
     fi; \
     if [ "$PCOV" = 1 ]; then \
         if ! php -m | grep -qix pcov; then pecl install pcov && docker-php-ext-enable pcov; fi; \
