@@ -11,8 +11,9 @@ declare(strict_types=1);
 // (unsupported, with the reason), because its JSON report, like Infection's, lists no skipped mutants.
 //
 // A mutant's identity is its file (relative to the project, whatever the mount point), its line, its
-// mutator and its normalised diff (the removed and added lines, whitespace collapsed). Mutants of one
-// mutator on one line whose diffs do not match exactly are paired in report order. See bench/README.md.
+// mutator and its diff: two mutants pair when their diffs are equal after normalisation (the removed and
+// added lines, whitespace collapsed) or make the same change of code tokens (change(), PAIRING_STEPS).
+// Nothing is paired by position. See bench/README.md.
 
 const STATE_BY_LIST = [
     'killed' => 'killed',
@@ -43,6 +44,8 @@ function readReport(string $path): array
                 'line' => (int) $entry['mutator']['originalStartLine'],
                 'mutator' => (string) $entry['mutator']['mutatorName'],
                 'diff' => normaliseDiff((string) ($entry['diff'] ?? '')),
+                'change' => change((string) ($entry['diff'] ?? ''), false),
+                'canonical' => change((string) ($entry['diff'] ?? ''), true),
                 'state' => $state,
                 'reason' => null,
             ];
@@ -72,6 +75,8 @@ function readSkipped(string $manifestPath): array
                 'line' => (int) $mutant['line'],
                 'mutator' => (string) $mutant['mutator'],
                 'diff' => normaliseDiff((string) $mutant['diff']),
+                'change' => change((string) $mutant['diff'], false),
+                'canonical' => change((string) $mutant['diff'], true),
                 'state' => 'unsupported',
                 'reason' => $mutant['reason'] ?? null,
             ];
@@ -95,6 +100,148 @@ function normaliseDiff(string $diff): string
     }
 
     return implode("\n", $lines);
+}
+
+/**
+ * What a diff changes, as code tokens without whitespace, comments and trailing commas: the code before
+ * and after the mutation (context and removed lines, context and added lines) with the tokens both start
+ * and end with cut off, plus those cut-off tokens of the code before (the context of the change).
+ * Hunks that change no token (Infection's reprint drops blank lines) are left out.
+ *
+ * The tools print diffs differently: Infection a pretty-printed file with context lines, php-strain the
+ * original source of the mutated node against the printed mutated node. The change itself stays the same:
+ * `if ($a) {` → `if (!$a) {` and the whole statement with the same negation both change `` to `!`. The
+ * context tells apart two changes that look alike, like the two `&&` of `a && b && c`.
+ *
+ * A pure removal or insertion next to equal code (`f(x); f(y);`) can be read at several places, so the
+ * result lists each reading.
+ *
+ * $canonical also drops parentheses and writes number and constant string literals by their value, since
+ * a printer drops redundant parentheses and writes `1_000_000` as `1000000` and `"\0"` as `"\x00"`.
+ *
+ * @return list<array{key: string, before: list<string>, after: list<string>}>
+ *         each reading: the change as text, and the context before and after it
+ */
+function change(string $diff, bool $canonical): array
+{
+    $hunks = [];
+    foreach (preg_split('/^@@.*$/m', $diff) as $hunk) {
+        $old = [];
+        $new = [];
+        foreach (preg_split('/\R/', $hunk) as $line) {
+            if (str_starts_with($line, '---') || str_starts_with($line, '+++')) {
+                continue;
+            }
+            $mark = $line === '' ? ' ' : $line[0];
+            if ($mark !== '+') {
+                $old[] = substr($line, 1);
+            }
+            if ($mark !== '-') {
+                $new[] = substr($line, 1);
+            }
+        }
+        $old = codeTokens(implode("\n", $old), $canonical);
+        $new = codeTokens(implode("\n", $new), $canonical);
+        if ($old !== $new) {
+            $hunks[] = [$old, $new];
+        }
+    }
+    $old = array_merge(...array_column($hunks, 0));
+    $new = array_merge(...array_column($hunks, 1));
+
+    $start = 0;
+    while ($start < count($old) && $start < count($new) && $old[$start] === $new[$start]) {
+        $start++;
+    }
+    $end = 0;
+    while ($end < count($old) - $start && $end < count($new) - $start
+        && $old[count($old) - 1 - $end] === $new[count($new) - 1 - $end]) {
+        $end++;
+    }
+    $readings = [[$start, $end]];
+    $longer = count($old) >= count($new) ? $old : $new;
+    $length = count($longer) - $start - $end;
+    if ($length > 0 && min(count($old), count($new)) - $start - $end === 0) {
+        for ($at = $start; $at > 0 && $longer[$at - 1] === $longer[$at + $length - 1]; $at--) {
+            $readings[] = [$at - 1, count($longer) - $at + 1 - $length];
+        }
+        for ($at = $start; $at + $length < count($longer) && $longer[$at] === $longer[$at + $length]; $at++) {
+            $readings[] = [$at + 1, count($longer) - $at - 1 - $length];
+        }
+    }
+
+    $changes = [];
+    foreach ($readings as [$from, $to]) {
+        $changes[] = [
+            'key' => implode(' ', array_slice($old, $from, count($old) - $from - $to)) . ' → '
+                . implode(' ', array_slice($new, $from, count($new) - $from - $to)),
+            'before' => array_slice($old, 0, $from),
+            'after' => array_slice($old, count($old) - $to),
+        ];
+    }
+
+    return $changes;
+}
+
+/**
+ * Whether two diffs can be the same mutant: a reading of each with the same change, in contexts of which
+ * the shorter one is where the longer one meets the change (each diff shows its own amount of the
+ * surrounding code). Commas are left out of the contexts, as a hunk can end at the trailing comma of a list
+ * whose end it does not show.
+ *
+ * @param list<array{key: string, before: list<string>, after: list<string>}> $a
+ * @param list<array{key: string, before: list<string>, after: list<string>}> $b
+ */
+function sameChange(array $a, array $b): bool
+{
+    $withoutCommas = static fn (array $tokens): array => array_values(array_filter($tokens, static fn (string $t): bool => $t !== ','));
+    foreach ($a as $x) {
+        foreach ($b as $y) {
+            if ($x['key'] !== $y['key']) {
+                continue;
+            }
+            [$xBefore, $yBefore] = [$withoutCommas($x['before']), $withoutCommas($y['before'])];
+            [$xAfter, $yAfter] = [$withoutCommas($x['after']), $withoutCommas($y['after'])];
+            $before = min(count($xBefore), count($yBefore));
+            $after = min(count($xAfter), count($yAfter));
+            if (array_slice($xBefore, count($xBefore) - $before) === array_slice($yBefore, count($yBefore) - $before)
+                && array_slice($xAfter, 0, $after) === array_slice($yAfter, 0, $after)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/** @return list<string> */
+function codeTokens(string $code, bool $canonical): array
+{
+    $tokens = array_values(array_filter(
+        PhpToken::tokenize('<?php ' . $code),
+        static fn (PhpToken $token): bool => !$token->isIgnorable(),
+    ));
+    $code = [];
+    foreach ($tokens as $i => $token) {
+        $text = $token->text;
+        if ($text === ',' && in_array($tokens[$i + 1]->text ?? null, [')', ']'], true)) {
+            continue;
+        }
+        if ($canonical && ($text === '(' || $text === ')')) {
+            continue;
+        }
+        if ($canonical && $token->id === T_LNUMBER) {
+            $text = (string) intval(str_replace('_', '', $text), 0);
+        } elseif ($canonical && $token->id === T_DNUMBER) {
+            $text = var_export((float) str_replace('_', '', $text), true);
+        } elseif ($canonical && $token->id === T_CONSTANT_ENCAPSED_STRING) {
+            $body = substr($text, 1, -1);
+            $text = var_export($text[0] === "'" ? str_replace(['\\\\', "\\'"], ['\\', "'"], $body) : stripcslashes($body), true);
+        }
+        $code[] = $text;
+    }
+
+    return $code;
 }
 
 /**
@@ -156,33 +303,59 @@ function bySite(array $mutants, string $root): array
     return $sites;
 }
 
+/** How the mutants of a pair were matched, from the strictest to the loosest. */
+const PAIRING_STEPS = [
+    'diff' => 'equal diff',
+    'change' => 'the same change of tokens',
+    'canonical' => 'the same change of tokens without parentheses, literals by value',
+];
+
 /**
- * Pairs the mutants of one site: equal diffs first, then the rest in report order.
+ * Pairs the mutants of one site step by step (PAIRING_STEPS): first those whose normalised diffs are equal,
+ * then those that make the same change in compatible contexts (sameChange()). A change pairs only when each
+ * of the two mutants is the other's only candidate among those still unpaired. Anything else stays
+ * unpaired; pairing by position could count two different mutants as one.
  *
  * @param list<array<string, mixed>> $left
  * @param list<array<string, mixed>> $right
- * @return array{list<array{array<string, mixed>, array<string, mixed>}>, list<array<string, mixed>>, list<array<string, mixed>>}
+ * @return array{list<array{array<string, mixed>, array<string, mixed>}>, list<array<string, mixed>>, list<array<string, mixed>>, array<string, int>}
+ *         pairs, unpaired left, unpaired right, pairs per step
  */
 function pairSite(array $left, array $right): array
 {
     $pairs = [];
+    $bySteps = array_fill_keys(array_keys(PAIRING_STEPS), 0);
     foreach ($left as $i => $mutant) {
         foreach ($right as $j => $other) {
             if ($mutant['diff'] === $other['diff']) {
                 $pairs[] = [$mutant, $other];
+                $bySteps['diff']++;
                 unset($left[$i], $right[$j]);
                 break;
             }
         }
     }
-    $left = array_values($left);
-    $right = array_values($right);
-    $paired = min(count($left), count($right));
-    for ($i = 0; $i < $paired; $i++) {
-        $pairs[] = [$left[$i], $right[$i]];
+    foreach (['change', 'canonical'] as $step) {
+        $candidates = [];
+        foreach ($left as $i => $mutant) {
+            foreach ($right as $j => $other) {
+                if (sameChange($mutant[$step], $other[$step])) {
+                    $candidates[] = [$i, $j];
+                }
+            }
+        }
+        $leftCounts = array_count_values(array_column($candidates, 0));
+        $rightCounts = array_count_values(array_column($candidates, 1));
+        foreach ($candidates as [$i, $j]) {
+            if ($leftCounts[$i] === 1 && $rightCounts[$j] === 1) {
+                $pairs[] = [$left[$i], $right[$j]];
+                $bySteps[$step]++;
+                unset($left[$i], $right[$j]);
+            }
+        }
     }
 
-    return [$pairs, array_slice($left, $paired), array_slice($right, $paired)];
+    return [$pairs, array_values($left), array_values($right), $bySteps];
 }
 
 function main(array $argv): int
@@ -211,8 +384,12 @@ function main(array $argv): int
     $common = [];
     $onlyInfection = [];
     $onlyStrain = [];
+    $bySteps = array_fill_keys(array_keys(PAIRING_STEPS), 0);
     foreach ($left + $right as $site => $_) {
-        [$pairs, $restLeft, $restRight] = pairSite($left[$site] ?? [], $right[$site] ?? []);
+        [$pairs, $restLeft, $restRight, $siteBySteps] = pairSite($left[$site] ?? [], $right[$site] ?? []);
+        foreach ($siteBySteps as $step => $count) {
+            $bySteps[$step] += $count;
+        }
         array_push($common, ...$pairs);
         array_push($onlyInfection, ...$restLeft);
         array_push($onlyStrain, ...$restRight);
@@ -228,6 +405,9 @@ function main(array $argv): int
     $out = sprintf("Mutants only in Infection: %d\n", count($onlyInfection));
     $out .= sprintf("Mutants only in php-strain: %d\n", count($onlyStrain));
     $out .= sprintf("Common mutants: %d\n", count($compared));
+    foreach (PAIRING_STEPS as $step => $label) {
+        $out .= sprintf("Pairs (unsupported included) by %s: %d\n", $label, $bySteps[$step]);
+    }
     if ($argv[3] ?? null) {
         $out .= sprintf("Infection's mutants php-strain skipped as unsupported: %d\n", count($skipped));
         $out .= sprintf("Generated by php-strain: %.2f%% of Infection's mutants that are not unsupported\n", $generated);

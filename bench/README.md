@@ -28,6 +28,11 @@ and compares their results mutant by mutant. Results for klivo-cms are in
   --logger-json=… --with-uncovered`. Its time includes the initial test run with coverage.
   `--with-uncovered` makes Infection list the mutants no test covers instead of not generating them,
   so both tools report the same set of mutants (php-strain always reports them).
+  Xdebug slows only the initial run: Infection restarts itself through XdebugHandler with a temporary
+  `php.ini` that comments Xdebug out (`PHPRC`, empty `PHP_INI_SCAN_DIR`) and hands that environment to
+  its mutant processes, so they run without Xdebug even though they inherit `XDEBUG_MODE=coverage`.
+  For coverage through PCOV instead, build the image with `--build-arg PCOV=1` and run with
+  `INFECTION_XDEBUG_MODE=off INFECTION_ARGS="--with-uncovered --initial-tests-php-options='-d pcov.enabled=1'"`.
 - php-strain: `php bin/strain --threads=N --tmp-dir=/work/strain --log-json=… --no-progress`. Its time
   includes compiling with an empty cache, the record run and the mutation run.
 - Times are wall times measured inside the container around the tool's command.
@@ -45,11 +50,32 @@ A mutant is identified by:
    paths of both reports, so `/project/src/A.php` and `/var/www/html/src/A.php` are the same file;
 2. its line (`originalStartLine`);
 3. its mutator (`mutatorName`);
-4. its normalised diff: only the removed and added lines, each with whitespace collapsed. Infection's
-   diff carries context lines and php-strain's carries `---`/`+++` headers; neither counts.
+4. its diff.
 
-Mutants of the same file, line and mutator are paired by equal normalised diff first; those left over
-(a mutation spanning several lines can be printed differently) are paired in report order.
+Mutants of the same file, line and mutator pair only when their diffs show the same mutation; nothing
+is paired by position, and whatever does not pair counts as only in Infection or only in php-strain.
+The tools print diffs differently: Infection diffs its reprint of the whole file and shows context
+lines, php-strain diffs the original source of the mutated node against the printed mutated node (so
+a multi-line node comes out reformatted). Pairing therefore goes in three steps, and the comparison
+prints how many pairs each step made:
+
+1. **equal diff** – the removed and added lines are equal, each with whitespace collapsed (context
+   lines and `---`/`+++` headers do not count);
+2. **the same change of tokens** – each diff is read as PHP tokens without whitespace, comments and
+   trailing commas, as the code before (context and removed lines) and after (context and added lines)
+   the mutation; the tokens both start and end with are cut off, and what is left is the change, e.g.
+   `` → `!` for an `if` negation however much of the statement the diff shows. The cut-off tokens of the
+   code before are the change's context: two changes match when they are equal and, of the two contexts,
+   the shorter is where the longer meets the change (commas aside, as a hunk can end at a list's
+   trailing comma). This keeps apart changes that look alike, like the two `&&` of `a && b && c`.
+   Hunks that change no token (blank lines dropped by Infection's reprint) are left out, and a pure
+   removal or insertion next to equal code (`f(1); f(2); f(3);`) is tried at every place it can be read;
+3. **the same change of tokens without parentheses, literals by value** – as step 2, but without `(`
+   and `)` and with number and constant string literals written by their value, as a printer drops
+   redundant parentheses and writes `1_000_000` as `1000000` and `"\0"` as `"\x00"`.
+
+In steps 2 and 3 two mutants pair only when each is the other's only match among the mutants of the
+site still unpaired.
 
 Each report lists killed, escaped, timed out, errored and uncovered mutants, but neither lists the
 mutants it skipped. php-strain's manifest (`<tmp-dir>/cache/manifest.json`, copied next to the reports

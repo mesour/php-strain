@@ -1,0 +1,76 @@
+{
+  "stats": {
+    "totalMutantsCount": 6
+  },
+  "escaped": [
+    {
+      "id": "cast",
+      "mutator": {
+        "mutatorName": "CastInt",
+        "originalFilePath": "/var/www/html/src/Cast.php",
+        "originalStartLine": 9
+      },
+      "diff": "--- Original\n+++ New\n@@ @@\n-(int) (($x ?? 1_000))\n+($x ?? 1000)\n",
+      "processOutput": ""
+    },
+    {
+      "id": "and1",
+      "mutator": {
+        "mutatorName": "LogicalAnd",
+        "originalFilePath": "/var/www/html/src/Cond.php",
+        "originalStartLine": 3
+      },
+      "diff": "--- Original\n+++ New\n@@ @@\n-            $a\n-            && $b\n+            $a || $b\n",
+      "processOutput": ""
+    },
+    {
+      "id": "plus",
+      "mutator": {
+        "mutatorName": "Plus",
+        "originalFilePath": "/var/www/html/src/Other.php",
+        "originalStartLine": 4
+      },
+      "diff": "--- Original\n+++ New\n@@ @@\n-        return $c + $d;\n+        return $c - $d;\n",
+      "processOutput": ""
+    }
+  ],
+  "timeouted": [],
+  "killed": [
+    {
+      "id": "if",
+      "mutator": {
+        "mutatorName": "IfNegation",
+        "originalFilePath": "/var/www/html/src/Gate.php",
+        "originalStartLine": 5
+      },
+      "diff": "--- Original\n+++ New\n@@ @@\n-        if ($r) {\n-            return 1;\n-        }\n+        if (!$r) {\n+    return 1;\n+}\n",
+      "processOutput": ""
+    },
+    {
+      "id": "and2",
+      "mutator": {
+        "mutatorName": "LogicalAnd",
+        "originalFilePath": "/var/www/html/src/Cond.php",
+        "originalStartLine": 3
+      },
+      "diff": "--- Original\n+++ New\n@@ @@\n-            $a\n-            && $b\n-            && $c\n+            $a && $b || $c\n",
+      "processOutput": ""
+    }
+  ],
+  "killedByStaticAnalysis": [],
+  "errored": [],
+  "syntaxErrors": [],
+  "uncovered": [
+    {
+      "id": "call",
+      "mutator": {
+        "mutatorName": "FunctionCallRemoval",
+        "originalFilePath": "/var/www/html/src/Curl.php",
+        "originalStartLine": 10
+      },
+      "diff": "--- Original\n+++ New\n@@ @@\n-        f($ch, 2);\n",
+      "processOutput": ""
+    }
+  ],
+  "ignored": []
+}

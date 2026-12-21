@@ -1,0 +1,76 @@
+{
+  "stats": {
+    "totalMutantsCount": 6
+  },
+  "escaped": [
+    {
+      "id": "cast",
+      "mutator": {
+        "mutatorName": "CastInt",
+        "originalFilePath": "/project/src/Cast.php",
+        "originalStartLine": 9
+      },
+      "diff": "@@ @@\n-        return (int) (($x ?? 1_000));\n+        return ($x ?? 1_000);\n",
+      "processOutput": ""
+    },
+    {
+      "id": "and1",
+      "mutator": {
+        "mutatorName": "LogicalAnd",
+        "originalFilePath": "/project/src/Cond.php",
+        "originalStartLine": 3
+      },
+      "diff": "@@ @@\n         if (\n-            $a\n-            && $b\n+            ($a || $b)\n             && $c\n         ) {\n@@ @@\n         }\n-\n         return 0;\n",
+      "processOutput": ""
+    }
+  ],
+  "timeouted": [],
+  "killed": [
+    {
+      "id": "if",
+      "mutator": {
+        "mutatorName": "IfNegation",
+        "originalFilePath": "/project/src/Gate.php",
+        "originalStartLine": 5
+      },
+      "diff": "@@ @@\n         $r = f();\n-        if ($r) {\n+        if (!$r) {\n             return 1;\n         }\n",
+      "processOutput": ""
+    },
+    {
+      "id": "and2",
+      "mutator": {
+        "mutatorName": "LogicalAnd",
+        "originalFilePath": "/project/src/Cond.php",
+        "originalStartLine": 3
+      },
+      "diff": "@@ @@\n         if (\n             $a\n-            && $b\n-            && $c\n+            && $b || $c\n         ) {\n",
+      "processOutput": ""
+    },
+    {
+      "id": "plus",
+      "mutator": {
+        "mutatorName": "Plus",
+        "originalFilePath": "/project/src/Other.php",
+        "originalStartLine": 4
+      },
+      "diff": "@@ @@\n-        return $a + $b;\n+        return $a - $b;\n",
+      "processOutput": ""
+    }
+  ],
+  "killedByStaticAnalysis": [],
+  "errored": [],
+  "syntaxErrors": [],
+  "uncovered": [
+    {
+      "id": "call",
+      "mutator": {
+        "mutatorName": "FunctionCallRemoval",
+        "originalFilePath": "/project/src/Curl.php",
+        "originalStartLine": 10
+      },
+      "diff": "@@ @@\n         f($ch, 1);\n-        f($ch, 2);\n         f($ch, 3);\n",
+      "processOutput": ""
+    }
+  ],
+  "ignored": []
+}
