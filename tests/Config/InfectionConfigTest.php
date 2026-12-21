@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Strain\Tests\Config;
 
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Strain\Config\InfectionConfig;
 
@@ -111,6 +112,45 @@ final class InfectionConfigTest extends TestCase
         self::assertSame($this->dir . '/conf', $config->projectDir);
         unlink($this->dir . '/conf/my.json5');
         rmdir($this->dir . '/conf');
+    }
+
+    /**
+     * Infection collects sources with Symfony Finder: exclude() drops directories by name at any depth
+     * (or by a path containing a slash), notPath() drops files whose path relative to the source
+     * directory contains the string or matches the delimited regex; dot files are never collected.
+     *
+     * @param list<string> $excludes
+     * @param list<string> $expected relative to src
+     */
+    #[DataProvider('excludes')]
+    public function testExcludesSelectTheFilesInfectionSelects(array $excludes, array $expected): void
+    {
+        foreach (['Service/LegacyImporter.php', 'Service/Mailer.php', 'Deep/Generated/D.php', 'Entity/User.php', 'Entity/UserRepository.php', '.hidden/H.php', 'Sub/.dot.php'] as $file) {
+            @mkdir(dirname($this->dir . '/src/' . $file), 0777, true);
+            file_put_contents($this->dir . '/src/' . $file, '<?php');
+        }
+        file_put_contents($this->dir . '/infection.json5', json_encode(['source' => ['directories' => ['src'], 'excludes' => $excludes]]));
+
+        $files = InfectionConfig::load($this->dir, null)->sourceFiles;
+
+        self::assertSame($expected, array_map(fn (string $f): string => substr($f, strlen($this->dir . '/src/')), $files));
+    }
+
+    /** @return iterable<string, array{list<string>, list<string>}> */
+    public static function excludes(): iterable
+    {
+        $all = ['A.php', 'Deep/Generated/D.php', 'Entity/User.php', 'Entity/UserRepository.php', 'Generated/C.php', 'Service/LegacyImporter.php', 'Service/Mailer.php', 'Sub/B.php'];
+        $without = static fn (string ...$files): array => array_values(array_diff($all, $files));
+
+        yield 'nothing' => [[], $all];
+        yield 'a substring of a file path' => [['Legacy'], $without('Service/LegacyImporter.php')];
+        yield 'a delimited regex' => [['/Entity\/User\.php$/'], $without('Entity/User.php')];
+        yield 'a regex with other delimiters and a modifier' => [['#^entity/#i'], $without('Entity/User.php', 'Entity/UserRepository.php')];
+        yield 'a directory name at any depth' => [['Generated'], $without('Generated/C.php', 'Deep/Generated/D.php')];
+        yield 'a directory path' => [['Deep/Generated'], $without('Deep/Generated/D.php')];
+        yield 'a directory with a trailing slash' => [['Sub/'], $without('Sub/B.php')];
+        yield 'a file path' => [['Service/Mailer.php'], $without('Service/Mailer.php')];
+        yield 'a glob is a literal string' => [['Ent*', '*.php'], $all];
     }
 
     public function testInvalidJsonThrows(): void

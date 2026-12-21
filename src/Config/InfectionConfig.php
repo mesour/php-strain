@@ -6,6 +6,7 @@ namespace Strain\Config;
 
 use ColinODell\Json5\Json5Decoder;
 use InvalidArgumentException;
+use Symfony\Component\Finder\Finder;
 
 /**
  * The subset of Infection's configuration file that php-strain understands.
@@ -176,31 +177,27 @@ final class InfectionConfig
     }
 
     /**
-     * @param list<string> $excludes paths or globs relative to the directory, or a name of any of its subdirectories
+     * The PHP files Infection 0.35.16 collects from a source directory: its BasicSourceCollector runs Symfony
+     * Finder with exclude() and notPath() given the same list. exclude() drops directories by name at any
+     * depth, or by a path when the entry contains a slash; notPath() drops files whose path relative to the
+     * directory contains the entry, or matches it when it is a delimited regex. Finder also skips dot files
+     * and version-control directories and does not follow symlinked directories.
+     *
+     * @param list<string> $excludes
      * @return list<string>
      */
     private static function phpFiles(string $directory, array $excludes): array
     {
+        $finder = Finder::create()
+            ->in($directory)
+            ->exclude($excludes)
+            ->notPath($excludes)
+            ->files()
+            ->name('*.php');
+
         $files = [];
-        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS | \FilesystemIterator::FOLLOW_SYMLINKS));
-        foreach ($iterator as $entry) {
-            if ($entry->getExtension() !== 'php') {
-                continue;
-            }
-            $relative = substr($entry->getPathname(), strlen($directory) + 1);
-            foreach ($excludes as $exclude) {
-                $exclude = trim($exclude, '/');
-                if ($exclude === '') {
-                    continue;
-                }
-                if (
-                    $relative === $exclude || str_starts_with($relative, $exclude . '/') || fnmatch($exclude, $relative)
-                    || in_array($exclude, explode('/', $relative), true)
-                ) {
-                    continue 2;
-                }
-            }
-            $files[] = (string) realpath($entry->getPathname());
+        foreach ($finder as $file) {
+            $files[] = (string) realpath($file->getPathname());
         }
 
         return $files;
