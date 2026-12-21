@@ -94,6 +94,9 @@ final class SchemataRewriter
     /** @var list<Token> tokens of the file being rewritten */
     private array $tokens = [];
 
+    /** @var array<string, Stmt\Function_> functions the file declares, by lower-case short name */
+    private array $functions = [];
+
     public function __construct()
     {
         $this->parser = (new ParserFactory())->createForHostVersion();
@@ -151,6 +154,10 @@ final class SchemataRewriter
 
         $stmts = $this->parser->parse($code) ?? [];
         $this->tokens = $this->parser->getTokens();
+        $this->functions = [];
+        foreach ((new NodeFinder())->findInstanceOf($stmts, Stmt\Function_::class) as $function) {
+            $this->functions[$function->name->toLowerString()] ??= $function;
+        }
         $this->markLines($stmts);
         $stmts = $this->walkBlock($stmts);
 
@@ -371,13 +378,80 @@ final class SchemataRewriter
             $parent instanceof Expr\Isset_, $parent instanceof Stmt\Unset_,
             $parent instanceof Stmt\Global_ => true,
             $parent instanceof Stmt\Foreach_ => $parent->expr !== $node || $parent->byRef,
-            $parent instanceof Arg => $parent->byRef,
+            $parent instanceof Arg => $parent->byRef || $this->mayBindByReference($node, $parent, $this->path[$depth - 2][0] ?? null),
             $parent instanceof ArrayItem => $parent->byRef || ($parent->value === $node && $this->needsVariable($depth - 2)),
             $parent instanceof Expr\ArrayDimFetch, $parent instanceof Expr\PropertyFetch,
             $parent instanceof Expr\NullsafePropertyFetch => $parent->var === $node && $this->needsVariable($depth - 1),
             $parent instanceof Expr\StaticPropertyFetch => $parent->class === $node && $this->needsVariable($depth - 1),
             default => false,
         };
+    }
+
+    /**
+     * Whether $node, passed as $arg of $call, may be bound to a by-reference parameter. A switch around it
+     * is a temporary value, which PHP refuses for such a parameter even when the original was accepted
+     * (a call result is, with a notice), and a variable would lose its binding. Expressions PHP never
+     * accepts there fail either way, so they are safe to wrap whatever the callee; for the others the
+     * parameter must be known to be by value: a parameter of an internal function (by reflection) or of
+     * a function the file declares. Methods, constructors and other functions are not known when the
+     * file is compiled, so call results and variables passed to them stay unwrapped.
+     */
+    private function mayBindByReference(Expr $node, Arg $arg, ?Node $call): bool
+    {
+        $referenceable = $node instanceof Expr\Variable || $node instanceof Expr\ArrayDimFetch
+            || $node instanceof Expr\PropertyFetch || $node instanceof Expr\StaticPropertyFetch
+            || $node instanceof Expr\FuncCall || $node instanceof Expr\MethodCall
+            || $node instanceof Expr\NullsafeMethodCall || $node instanceof Expr\StaticCall
+            || $node instanceof Expr\New_;
+
+        return $referenceable && $this->parameterByReference($arg, $call) !== false;
+    }
+
+    /**
+     * Whether the parameter that receives $arg is by reference; null when the callee is not known.
+     */
+    private function parameterByReference(Arg $arg, ?Node $call): ?bool
+    {
+        if (!$call instanceof Expr\FuncCall || !$call->name instanceof Name || $arg->unpack) {
+            return null;
+        }
+
+        $position = array_search($arg, $call->args, true);
+        if ($position === false) {
+            return null;
+        }
+
+        // A plain name or a global one; a function of the file wins over an internal one of the same name,
+        // as it does at run time in its namespace.
+        $global = $call->name->isUnqualified() || ($call->name->isFullyQualified() && count($call->name->getParts()) === 1);
+        $declared = $call->name->isUnqualified() ? $this->functions[strtolower($call->name->getLast())] ?? null : null;
+        if ($declared !== null) {
+            $parameters = array_map(
+                static fn (Param $p): array => ['name' => $p->var instanceof Expr\Variable ? $p->var->name : null, 'byRef' => $p->byRef, 'variadic' => $p->variadic],
+                $declared->params,
+            );
+        } elseif ($global && function_exists($call->name->getLast())
+            && ($function = new \ReflectionFunction($call->name->getLast()))->isInternal()) {
+            $parameters = array_map(
+                static fn (\ReflectionParameter $p): array => ['name' => $p->getName(), 'byRef' => $p->isPassedByReference(), 'variadic' => $p->isVariadic()],
+                $function->getParameters(),
+            );
+        } else {
+            return null;
+        }
+
+        if ($arg->name !== null) {
+            foreach ($parameters as $parameter) {
+                if ($parameter['name'] === $arg->name->toString()) {
+                    return $parameter['byRef'];
+                }
+            }
+
+            return null;
+        }
+        $last = end($parameters);
+
+        return $parameters[$position]['byRef'] ?? ($last !== false && $last['variadic'] ? $last['byRef'] : false);
     }
 
     /**

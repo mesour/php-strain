@@ -25,6 +25,29 @@ final class SchemataRewriterTest extends TestCase
 
     private const LOOP = "<?php\nclass F {\n    public static function f(\$a, \$b, \$c) {\n        \$s = 0;\n        foreach (range(1, \$a) as \$i) {\n            if (\$i === \$b) {\n                continue;\n            }\n            \$s += \$i * 2;\n        }\n        return \$s - \$c;\n    }\n}\n";
 
+    /**
+     * Arguments of by-reference parameters: a call result may be passed by reference (with a notice),
+     * a switch around it may not, so wrapping one would throw on the unmutated path.
+     */
+    private const BY_REF = <<<'PHP'
+        <?php
+        class F {
+            private static function take(array &$list): int { return count($list); }
+            public function grow(array &$list): void { $list[] = 1; }
+            public static function f($a, $b, $c) {
+                $list = range(0, $a);
+                $last = @end(array_filter($list));
+                $pop = @array_pop(explode(',', "$a,$b"));
+                $taken = @self::take(array_map(fn ($x) => $x + $c, $list));
+                $grown = array_values($list);
+                (new self())->grow($grown);
+                $sorted = [$b, $a, $c];
+                sort($sorted);
+                return [$last, $pop, $taken, $grown, $sorted, strlen(trim(" $a "))];
+            }
+        }
+        PHP;
+
     private const INPUTS = [[5, 5, 0], [0, 5, 0], [5, 0, 0], [0, 0, 3], [5, 5, 3], [2, 3, 4]];
 
     private static int $classCounter = 0;
@@ -253,6 +276,31 @@ final class SchemataRewriterTest extends TestCase
     }
 
     /**
+     * A call result passed to a by-reference parameter stays unwrapped: of an internal function (by
+     * reflection), of a function of the file, and of any method, whose parameters are not known.
+     */
+    public function testCallResultsBoundToByReferenceParametersAreUnsupportedShape(): void
+    {
+        $code = self::BY_REF . <<<'PHP'
+            function local(array &$x, $y) { return $y; }
+            class G { public function g($a) { return [local(array_filter($a), array_filter($a)), \end(array_filter($a))]; } }
+            PHP;
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+
+        $state = [];
+        foreach ($r->mutants as $m) {
+            preg_match('/^-(?!--)\s*(.*)$/m', $m->diff, $line);
+            $state[$m->mutator . ' ' . trim($line[1])][] = $m->reason ?? 'ok';
+        }
+
+        self::assertSame(['shape'], $state['UnwrapArrayFilter $last = @end(array_filter($list));']);
+        self::assertSame(['shape'], $state['UnwrapArrayMap $taken = @self::take(array_map(fn ($x) => $x + $c, $list));']);
+        self::assertSame(['ok'], $state['UnwrapTrim return [$last, $pop, $taken, $grown, $sorted, strlen(trim(" $a "))];']);
+        // local() takes its first argument by reference and its second by value; \end() is the internal one.
+        self::assertSame(['shape', 'ok', 'shape'], $state['UnwrapArrayFilter class G { public function g($a) { return [local(array_filter($a), array_filter($a)), \end(array_filter($a))]; } }']);
+    }
+
+    /**
      * `?->` skips the rest of the chain when its object is null; wrapping a part of the chain in a switch
      * would end the chain at the parentheses and call the next link on null.
      */
@@ -339,6 +387,7 @@ final class SchemataRewriterTest extends TestCase
     {
         yield 'boolean expression' => [self::BOOLEAN];
         yield 'loop with statements' => [self::LOOP];
+        yield 'by-reference arguments' => [self::BY_REF];
     }
 
     /** @return list<MutationSite> */
