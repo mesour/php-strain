@@ -106,8 +106,12 @@ require $projectDir . '/vendor/autoload.php';
 
 $writeJson = static function (string $target, array $data, int $flags = 0): void {
     $tmp = $target . '.' . getmypid() . '.tmp';
-    file_put_contents($tmp, json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | $flags));
-    rename($tmp, $target);
+    $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | $flags);
+    if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $target)) {
+        @unlink($tmp);
+        fwrite(STDERR, "Cannot write $target.\n");
+        exit(2);
+    }
 };
 
 if ($mode === 'record') {

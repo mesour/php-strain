@@ -49,6 +49,9 @@ final class RunCommand
         } catch (InvalidArgumentException $e) {
             return $this->fail($e->getMessage() . "\n" . $this->usage(), 3);
         }
+        if (isset($flags['check-warm'], $flags['no-warm'])) {
+            return $this->fail("--check-warm compares a warm and a cold run, so it cannot be combined with --no-warm\n" . $this->usage(), 3);
+        }
 
         $missing = \Strain\Runtime\RecordRun::missingExtensions($this->loadedExtensions ?? get_loaded_extensions());
         if ($missing !== []) {
@@ -101,11 +104,21 @@ final class RunCommand
         if (!is_dir($cacheDir) && !@mkdir($cacheDir, 0777, true) && !is_dir($cacheDir)) {
             return $this->fail("Cannot create the directory $cacheDir\n", 3);
         }
-        foreach (['recording.json', 'results.json'] as $stale) {
-            @unlink("$cacheDir/$stale");
+        // Nothing of an earlier run may be taken for this run's.
+        foreach (['manifest.json', 'recording.json', 'results.json'] as $stale) {
+            if (!@unlink("$cacheDir/$stale") && file_exists("$cacheDir/$stale")) {
+                return $this->fail("Cannot remove $cacheDir/$stale of an earlier run\n", 3);
+            }
         }
-        file_put_contents($tmpDir . '/sources.txt', implode("\n", $sources) . "\n");
-        file_put_contents($tmpDir . '/settings.json', json_encode($config->mutators, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_FORCE_OBJECT));
+        $inputs = [
+            $tmpDir . '/sources.txt' => implode("\n", $sources) . "\n",
+            $tmpDir . '/settings.json' => json_encode($config->mutators, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_FORCE_OBJECT),
+        ];
+        foreach ($inputs as $file => $content) {
+            if (@file_put_contents($file, $content) !== strlen($content)) {
+                return $this->fail("Cannot write $file\n", 3);
+            }
+        }
 
         $bin = dirname(__DIR__, 2) . '/bin';
         [$code] = $this->exec([$bin . '/strain-compile', $cacheDir, $tmpDir . '/sources.txt', $tmpDir . '/settings.json'], false);
@@ -139,7 +152,11 @@ final class RunCommand
 
         $mutants = $manifest['mutants'];
         $scores = Scores::from($states);
-        $preciseScores = $precise ? null : Scores::from($this->preciseStates($mutants, $states, $cacheDir, $config->timeout));
+        try {
+            $preciseScores = $precise ? null : Scores::from($this->preciseStates($mutants, $states, $cacheDir, $config->timeout));
+        } catch (\RuntimeException $e) {
+            return $this->fail($e->getMessage() . "\n", 2);
+        }
         $ignored = (int) ($manifest['ignored'] ?? 0);
         $skippedFiles = is_array($manifest['skippedFiles'] ?? null) ? $manifest['skippedFiles'] : [];
         ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations']), $ignored, $skippedFiles), false);
@@ -215,10 +232,14 @@ final class RunCommand
      * @param list<array<string, mixed>> $mutants
      * @param array<int, string> $states
      * @return array<int, string>
+     * @throws \RuntimeException when the recording is missing or unreadable
      */
     private function preciseStates(array $mutants, array $states, string $cacheDir, float $timeout): array
     {
-        $recording = $this->readJson($cacheDir . '/recording.json') ?? [];
+        $recording = $this->readJson($cacheDir . '/recording.json');
+        if (!is_array($recording['tests'] ?? null)) {
+            throw new \RuntimeException("Cannot read $cacheDir/recording.json for the precise scores.");
+        }
         $plan = MutationPlan::build($mutants, $recording, true, $timeout);
         foreach ($plan['decided'] as $id => $state) {
             if ($state === 'uncovered') {

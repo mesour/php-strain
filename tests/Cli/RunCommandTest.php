@@ -127,6 +127,49 @@ final class RunCommandTest extends TestCase
         self::assertMatchesRegularExpression('~  \S*/src/Broken\.php: cannot parse: Syntax error~', $this->stdout);
     }
 
+    public function testCheckWarmTogetherWithNoWarmIsRejected(): void
+    {
+        self::assertSame(3, $this->runCli(['--no-progress', '--check-warm', '--no-warm']));
+        self::assertStringContainsString('--check-warm', $this->stderr);
+        self::assertDirectoryDoesNotExist($this->tmp . '/work');
+    }
+
+    /** The compiler's inputs and output are never taken from an earlier run. */
+    public function testInputsThatCannotBeWrittenAndAnOldManifestAreNeverUsed(): void
+    {
+        mkdir($this->tmp . '/work/sources.txt', 0777, true);
+        self::assertSame(3, $this->runCli(['--no-progress']));
+        self::assertStringContainsString($this->tmp . '/work/sources.txt', $this->stderr);
+        rmdir($this->tmp . '/work/sources.txt');
+
+        // An old manifest, and a compilation that fails (it cannot create its variants directory).
+        file_put_contents($this->tmp . '/work/cache/manifest.json', '{"files": {}, "mutants": [], "skippedFiles": {}}');
+        touch($this->tmp . '/work/cache/variants');
+        self::assertSame(2, $this->runCli(['--no-progress']));
+        self::assertFileDoesNotExist($this->tmp . '/work/cache/manifest.json');
+    }
+
+    /** The precise scores come from the recording; without a readable one there are none to show. */
+    public function testPreciseScoresNeedARecording(): void
+    {
+        $command = new RunCommand(null, $this->capture(...), self::fixture());
+        $precise = new \ReflectionMethod($command, 'preciseStates');
+        mkdir($this->tmp . '/cache');
+
+        foreach ([null, '{"tests": ', '[]'] as $content) {
+            if ($content !== null) {
+                file_put_contents($this->tmp . '/cache/recording.json', $content);
+            }
+            $thrown = null;
+            try {
+                $precise->invoke($command, [], [], $this->tmp . '/cache', 10.0);
+            } catch (\RuntimeException $e) {
+                $thrown = $e;
+            }
+            self::assertStringContainsString('recording.json', $thrown?->getMessage() ?? 'nothing thrown for ' . var_export($content, true));
+        }
+    }
+
     public function testMissingPcntlIsReportedBeforeAnyWork(): void
     {
         $tmpDir = $this->tmp . '/never';

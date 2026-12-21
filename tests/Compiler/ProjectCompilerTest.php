@@ -184,6 +184,32 @@ final class ProjectCompilerTest extends TestCase
         }
     }
 
+    /** A manifest or variant that cannot be written must fail the compilation, not leave an old one in place. */
+    public function testWritesThatFailThrow(): void
+    {
+        $file = $this->source('A.php', self::A);
+        $variants = $this->compiler()->compile([$file])['files'][$file];
+
+        // A directory where the file must go makes the rename fail, even for root.
+        unlink($variants['mutate']);
+        mkdir($variants['mutate']);
+        unlink($this->dir . '/cache/variants/' . basename(dirname($variants['mutate'])) . '/meta.json');
+        $thrown = null;
+        try {
+            $this->compiler()->compile([$file]);
+        } catch (\RuntimeException $e) {
+            $thrown = $e;
+        }
+        self::assertStringContainsString($variants['mutate'], $thrown?->getMessage() ?? 'nothing thrown');
+        rmdir($variants['mutate']);
+
+        unlink($this->dir . '/cache/manifest.json');
+        mkdir($this->dir . '/cache/manifest.json');
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage($this->dir . '/cache/manifest.json');
+        $this->compiler()->compile([$file]);
+    }
+
     private function compiler(array $settings = ['@default' => true]): ProjectCompiler
     {
         return new ProjectCompiler($this->dir . '/cache', $settings);

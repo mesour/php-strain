@@ -66,6 +66,9 @@ final class InfectionJsonReport
         if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
             throw new \RuntimeException("Cannot create the directory $dir");
         }
-        file_put_contents($path, json_encode($report, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        $json = json_encode($report, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (@file_put_contents($path, $json) !== strlen($json)) {
+            throw new \RuntimeException("Cannot write the JSON report to $path");
+        }
     }
 }

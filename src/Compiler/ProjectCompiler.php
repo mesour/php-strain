@@ -164,7 +164,7 @@ final class ProjectCompiler
     private function writeVariant(string $path, string $code): bool
     {
         $tmp = $path . '.' . getmypid() . '.tmp';
-        file_put_contents($tmp, $code);
+        self::write($tmp, $code);
 
         if (!$this->lints($tmp)) {
             unlink($tmp);
@@ -172,7 +172,7 @@ final class ProjectCompiler
             return false;
         }
 
-        rename($tmp, $path);
+        self::move($tmp, $path);
 
         return true;
     }
@@ -202,7 +202,22 @@ final class ProjectCompiler
         }
 
         $tmp = $path . '.' . getmypid() . '.tmp';
-        file_put_contents($tmp, $content);
-        rename($tmp, $path);
+        self::write($tmp, $content);
+        self::move($tmp, $path);
+    }
+
+    private static function write(string $path, string $content): void
+    {
+        if (@file_put_contents($path, $content) !== strlen($content)) {
+            throw new RuntimeException('Cannot write ' . $path);
+        }
+    }
+
+    private static function move(string $from, string $to): void
+    {
+        if (!@rename($from, $to)) {
+            @unlink($from);
+            throw new RuntimeException(sprintf('Cannot move %s to %s', $from, $to));
+        }
     }
 }

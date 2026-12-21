@@ -48,6 +48,22 @@ final class InfectionJsonReportTest extends TestCase
         self::assertSame(100.0, $report['stats']['msi']);
     }
 
+    public function testWriteThatFailsThrows(): void
+    {
+        $dir = sys_get_temp_dir() . '/strain-report-' . bin2hex(random_bytes(4));
+        mkdir($dir . '/report.json', 0777, true);
+        $thrown = null;
+        try {
+            InfectionJsonReport::write($dir . '/report.json', ['stats' => []]);
+        } catch (\RuntimeException $e) {
+            $thrown = $e;
+        } finally {
+            rmdir($dir . '/report.json');
+            rmdir($dir);
+        }
+        self::assertStringContainsString($dir . '/report.json', $thrown?->getMessage() ?? 'nothing thrown');
+    }
+
     public function testWriteCreatesTheDirectory(): void
     {
         $dir = sys_get_temp_dir() . '/strain-report-' . bin2hex(random_bytes(4));
