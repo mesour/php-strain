@@ -326,7 +326,7 @@ final class SchemataRewriter
 
     /**
      * Whether the expression at the given path depth must stay a variable
-     * (it is written to, referenced or checked by isset/unset).
+     * (it is written to, referenced, or checked by isset/unset/empty/??).
      */
     private function needsVariable(int $depth): bool
     {
@@ -339,6 +339,8 @@ final class SchemataRewriter
 
         return match (true) {
             $parent instanceof Expr\Assign, $parent instanceof Expr\AssignOp => $parent->var === $node,
+            $parent instanceof Expr\BinaryOp\Coalesce => $parent->left === $node,
+            $parent instanceof Expr\Empty_ => true,
             $parent instanceof Expr\AssignRef,
             $parent instanceof Expr\PreInc, $parent instanceof Expr\PreDec,
             $parent instanceof Expr\PostInc, $parent instanceof Expr\PostDec,

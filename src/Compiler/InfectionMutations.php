@@ -14,10 +14,11 @@ use Infection\Source\MatcherLine\NullSourceLineMatcher;
 use Infection\TestFramework\Tracing\Trace\EmptyTrace;
 use Infection\TestFramework\Tracing\Trace\LineRangeCalculator;
 use PhpParser\Node;
-use PhpParser\Node\Scalar\Int_;
+use PhpParser\NodeVisitor;
 use PhpParser\Parser;
 use PhpParser\ParserFactory;
 use Psr\Log\NullLogger;
+use LogicException;
 use SplFileInfo;
 
 /**
@@ -85,7 +86,7 @@ final class InfectionMutations
         $sites = [];
 
         foreach ($collector->getMutations() as $mutation) {
-            $mutated = $mutation->getMutatedNode()->unwrap();
+            $mutated = $this->removalAsList($mutation->getMutatedNode()->unwrap());
 
             $sites[] = new MutationSite(
                 $mutation->getMutatorName(),
@@ -93,10 +94,30 @@ final class InfectionMutations
                 $mutation->getOriginalStartFilePosition(),
                 $mutation->getOriginalEndFilePosition(),
                 $mutation->getOriginalStartingLine(),
-                is_int($mutated) ? new Int_($mutated) : $mutated,
+                $mutated,
             );
         }
 
         return $sites;
+    }
+
+    /**
+     * An int from Infection is a php-parser traversal signal: the node is removed
+     * (REMOVE_NODE) or replaced with nothing (REPLACE_WITH_NULL). Both become an empty list.
+     *
+     * @param int|Node|list<Node> $mutated
+     * @return Node|list<Node>
+     */
+    private function removalAsList(int|Node|array $mutated): Node|array
+    {
+        if (!is_int($mutated)) {
+            return $mutated;
+        }
+
+        if ($mutated === NodeVisitor::REMOVE_NODE || $mutated === NodeVisitor::REPLACE_WITH_NULL) {
+            return [];
+        }
+
+        throw new LogicException(sprintf('Unexpected php-parser signal %d returned by a mutator.', $mutated));
     }
 }

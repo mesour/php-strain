@@ -12,7 +12,7 @@ use PhpParser\Node;
 final class MutationSite
 {
     /**
-     * @param Node|list<Node> $mutated replacement for the original node
+     * @param Node|list<Node> $mutated replacement for the original node; an empty list removes it
      */
     public function __construct(
         public readonly string $mutatorName,

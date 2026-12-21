@@ -199,6 +199,52 @@ final class SchemataRewriterTest extends TestCase
         self::assertInstanceOf(MutantRecord::class, $m);
     }
 
+    public function testRemovalOfAStatementIsSwitchedWithEmptyBranch(): void
+    {
+        $code = "<?php\nclass F {\n    public int \$calls = 0;\n    public function touch(): void { \$this->calls++; }\n    public static function f(): int { \$o = new self(); \$o->touch(); return \$o->calls; }\n}\n";
+        $target = array_values(array_filter($this->sites($code), fn ($s) => $s->mutatorName === 'MethodCallRemoval'))[0];
+        $removal = new MutationSite($target->mutatorName, $target->nodeClass, $target->startPos, $target->endPos, $target->startLine, []);
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, [$removal], 1);
+        self::assertSame('ok', $r->mutants[0]->state);
+        self::assertMatchesRegularExpression('/\{\s*\}\s*else\s*\{/', $r->mutateCode);
+        $mutate = $this->load($r->mutateCode);
+        M::$id = 0;
+        self::assertSame(1, $mutate::f());
+        M::$id = $r->mutants[0]->id;
+        self::assertSame(0, $mutate::f());
+    }
+
+    public function testRemovalOfANonStatementIsUnsupportedShape(): void
+    {
+        $code = "<?php\nclass F {\n    public static function f(): int { try { return 1; } catch (\\Throwable \$e) { return 2; } finally { echo ''; } }\n}\n";
+        $sites = (new InfectionMutations(['Finally_' => true]))->forFile('/x/F.php', $code);
+        self::assertCount(1, $sites);
+        self::assertSame([], $sites[0]->mutated);
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $sites, 1);
+        self::assertSame('unsupported', $r->mutants[0]->state);
+        self::assertSame('shape', $r->mutants[0]->reason);
+        $this->load($r->mutateCode);
+        $this->load($r->recordCode);
+    }
+
+    public function testCoalesceLeftAndEmptyArgumentAreNeverWrapped(): void
+    {
+        $code = "<?php\nclass F {\n    public static function f(\$a, \$b, \$c) { \$m = []; return [\$m['k'] ?? 1, empty(\$m['x']['y']), \$m['q']['r'] ?? \$b]; }\n}\n";
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        foreach ([$r->recordCode, $r->mutateCode] as $variant) {
+            $f = $this->load($variant);
+            M::$id = 0;
+            set_error_handler(static function (int $no, string $msg): never {
+                throw new \ErrorException($msg, 0, $no);
+            });
+            try {
+                self::assertSame([1, true, 2], $f::f(1, 2, 3));
+            } finally {
+                restore_error_handler();
+            }
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function fixtures(): iterable
     {
