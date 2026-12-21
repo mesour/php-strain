@@ -20,7 +20,10 @@ use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\InterpolatedString;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt;
+use PhpParser\ErrorHandler\Collecting;
 use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\Parser;
 use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
@@ -94,7 +97,7 @@ final class SchemataRewriter
     /** @var list<Token> tokens of the file being rewritten */
     private array $tokens = [];
 
-    /** @var array<string, Stmt\Function_> functions the file declares, by lower-case short name */
+    /** @var array<string, Stmt\Function_> functions the file declares, by lower-case fully qualified name */
     private array $functions = [];
 
     public function __construct()
@@ -154,9 +157,12 @@ final class SchemataRewriter
 
         $stmts = $this->parser->parse($code) ?? [];
         $this->tokens = $this->parser->getTokens();
+        // Only adds what names resolve to (namespace, `use function`) as attributes; the nodes stay as written.
+        (new NodeTraverser(new NameResolver(new Collecting(), ['replaceNodes' => false])))->traverse($stmts);
         $this->functions = [];
         foreach ((new NodeFinder())->findInstanceOf($stmts, Stmt\Function_::class) as $function) {
-            $this->functions[$function->name->toLowerString()] ??= $function;
+            $name = $function->namespacedName ?? $function->name;
+            $this->functions[$name->toLowerString()] ??= $function;
         }
         $this->markLines($stmts);
         $stmts = $this->walkBlock($stmts);
@@ -421,17 +427,29 @@ final class SchemataRewriter
             return null;
         }
 
-        // A plain name or a global one; a function of the file wins over an internal one of the same name,
-        // as it does at run time in its namespace.
-        $global = $call->name->isUnqualified() || ($call->name->isFullyQualified() && count($call->name->getParts()) === 1);
-        $declared = $call->name->isUnqualified() ? $this->functions[strtolower($call->name->getLast())] ?? null : null;
+        // What the name resolves to: a fully qualified name as written, an imported (`use function`) or
+        // outside a namespace any name (resolvedName), or else a plain name in a namespace (namespacedName),
+        // which at run time is the namespace's function if there is one, otherwise the global one.
+        $name = $call->name;
+        $resolved = $name->isFullyQualified() ? $name : $name->getAttribute('resolvedName');
+        $inNamespace = $resolved === null ? $name->getAttribute('namespacedName') : null;
+        $target = $resolved ?? $inNamespace;
+        // A function of the file wins over an internal one of the same name, as it does at run time.
+        $declared = $target instanceof Name ? $this->functions[$target->toLowerString()] ?? null : null;
+        // A namespace's function declared elsewhere would win over the internal one too; that is not known
+        // here, and assuming the internal one keeps plain calls like count() in a namespace supported.
+        $global = match (true) {
+            $resolved instanceof Name => count($resolved->getParts()) === 1 ? $resolved->getLast() : null,
+            $inNamespace !== null => $name->isUnqualified() ? $name->getLast() : null,
+            default => null,
+        };
         if ($declared !== null) {
             $parameters = array_map(
                 static fn (Param $p): array => ['name' => $p->var instanceof Expr\Variable ? $p->var->name : null, 'byRef' => $p->byRef, 'variadic' => $p->variadic],
                 $declared->params,
             );
-        } elseif ($global && function_exists($call->name->getLast())
-            && ($function = new \ReflectionFunction($call->name->getLast()))->isInternal()) {
+        } elseif ($global !== null && function_exists($global)
+            && ($function = new \ReflectionFunction($global))->isInternal()) {
             $parameters = array_map(
                 static fn (\ReflectionParameter $p): array => ['name' => $p->getName(), 'byRef' => $p->isPassedByReference(), 'variadic' => $p->isVariadic()],
                 $function->getParameters(),

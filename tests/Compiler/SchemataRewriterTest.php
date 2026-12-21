@@ -316,6 +316,68 @@ final class SchemataRewriterTest extends TestCase
     }
 
     /**
+     * A plain name is judged by the function it resolves to: one imported with `use function`, or a
+     * function of the namespace, is not the internal one of that name. Unless it is declared in the file,
+     * it is not known; a plain name in a namespace without either stays the internal function.
+     */
+    public function testImportedAndNamespacedFunctionsAreNotJudgedByTheInternalOne(): void
+    {
+        $code = <<<'PHP'
+            <?php
+            namespace A;
+            function end(array $x) { return $x; }
+            function keep(array $x) { return $x; }
+            class F {
+                public static function f($a) {
+                    $declared = end(array_filter($a));
+                    $kept = keep(array_filter($a));
+                    $plain = count(array_filter($a));
+                    $global = \count(array_filter($a));
+                    return [$declared, $kept, $plain, $global];
+                }
+            }
+            namespace B;
+            use function Other\count;
+            use function A\keep as k;
+            class G {
+                public function g($a) {
+                    $imported = count(array_filter($a));
+                    $aliased = k(array_filter($a));
+                    $otherNamespace = end(array_filter($a));
+                    $global = \count(array_filter($a));
+                    $trimmed = trim(implode(',', array_filter($a)));
+                    return [$imported, $aliased, $otherNamespace, $global, $trimmed];
+                }
+            }
+            PHP;
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+
+        $state = [];
+        foreach ($r->mutants as $m) {
+            if ($m->mutator === 'UnwrapArrayFilter') {
+                preg_match('/^-(?!--)\s*\$(\w+)/m', $m->diff, $line);
+                $state[$line[1]][] = $m->reason ?? 'ok';
+            }
+        }
+
+        ksort($state);
+        $expected = [
+            // In A: A\end and A\keep of the file take their argument by value; count() is the internal one.
+            'declared' => ['ok'], 'kept' => ['ok'], 'plain' => ['ok'],
+            // Fully qualified global names are always the internal function.
+            'global' => ['ok', 'ok'],
+            // In B: an imported function not in the file is unknown; one imported from the file is known.
+            'imported' => ['shape'], 'aliased' => ['ok'],
+            // B\end is not in the file, and the internal end() takes its argument by reference.
+            'otherNamespace' => ['shape'],
+            // A plain name in a namespace without an import or a function of the file is the internal one.
+            'trimmed' => ['ok'],
+        ];
+        ksort($expected);
+        self::assertSame($expected, $state);
+    }
+
+    /**
      * `?->` skips the rest of the chain when its object is null; wrapping a part of the chain in a switch
      * would end the chain at the parentheses and call the next link on null.
      */
