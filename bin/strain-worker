@@ -31,11 +31,15 @@ foreach (array_slice($argv, 2) as $arg) {
     }
 }
 
-$allowed = ['record' => [], 'mutate' => ['jobs', 'no-warm', 'precise', 'timeout', 'no-progress']][$mode] ?? null;
+// Options of each mode: true = needs a value (--name=value), false = a bare flag.
+$allowed = ['record' => [], 'mutate' => ['jobs' => true, 'timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false]][$mode] ?? null;
+$optionsValid = $allowed !== null;
+foreach ($options as $name => $value) {
+    $optionsValid = $optionsValid && isset($allowed[$name]) && $allowed[$name] === ($value !== null);
+}
 $jobs = filter_var($options['jobs'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $timeout = filter_var($options['timeout'] ?? '10', FILTER_VALIDATE_FLOAT);
-if ($allowed === null || count($positional) !== 3 || array_diff(array_keys($options), $allowed) !== []
-    || $jobs === false || $timeout === false || $timeout <= 0) {
+if (!$optionsValid || count($positional) !== 3 || $jobs === false || $timeout === false || $timeout <= 0) {
     fwrite(STDERR, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>\n"
         . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress]\n");
     exit(2);

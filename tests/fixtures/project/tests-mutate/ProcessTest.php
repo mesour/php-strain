@@ -15,6 +15,10 @@ final class ProcessTest extends TestCase
         if (getenv('FIXTURE_IGNORE_ALARM') === '1') {
             pcntl_signal(SIGALRM, SIG_IGN);
         }
+        // Run during the warm-up, this leaves the runner's parent with children the kernel reaps on its own.
+        if (getenv('FIXTURE_IGNORE_SIGCHLD') === '1') {
+            pcntl_signal(SIGCHLD, SIG_IGN);
+        }
 
         self::assertSame(3, (new Calc())->spin(3));
     }

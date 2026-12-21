@@ -147,6 +147,96 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('killed', $results[$this->mutantOn('return $items[0];', 'IncrementInteger')]);
     }
 
+    public function testSigchldIgnoredByTheWarmUpDoesNotChangeResults(): void
+    {
+        $normal = $this->mutate(['--timeout=1']);
+        $started = hrtime(true);
+        $ignored = $this->mutate(['--timeout=1'], ['FIXTURE_IGNORE_SIGCHLD' => '1']);
+
+        self::assertSame($normal, $ignored);
+        self::assertSame('timeout', $ignored[$this->mutantOn('$n -= 1;', 'MinusEqual')]);
+        self::assertLessThan(10.0, (hrtime(true) - $started) / 1e9);
+    }
+
+    public function testThrowingResultCallbackLeavesNoChildrenBehind(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to watch the children');
+        }
+
+        // The three looping mutants go first, so they are still running when the first quick one reports.
+        $looping = [
+            $this->mutantOn('$n -= 1;', 'MinusEqual'),
+            $this->mutantOn('$n -= 1;', 'Assignment'),
+            $this->mutantOn('$n -= 1;', 'DecrementInteger'),
+        ];
+        $root = self::root();
+        $project = $root . '/tests/fixtures/project';
+        $script = $this->cache . '/throwing.php';
+        file_put_contents($script, sprintf(
+            <<<'PHP'
+                <?php
+                declare(strict_types=1);
+                [$project, $cache, $looping] = [%s, %s, %s];
+                require $project . '/vendor/autoload.php';
+                require %s;
+                $manifest = json_decode(file_get_contents($cache . '/manifest.json'), true);
+                $map = [];
+                foreach ($manifest['files'] as $source => $variants) {
+                    $map[realpath($source)] = $variants['mutate'];
+                }
+                \Strain\Runtime\SourceInterceptor::enable($map);
+                $recording = json_decode(file_get_contents($cache . '/recording.json'), true);
+                $toRun = \Strain\Runtime\MutationPlan::build($manifest['mutants'], $recording, false, 10.0)['toRun'];
+                usort($toRun, static fn (array $a, array $b): int => (int) !in_array($a['id'], $looping, true) <=> (int) !in_array($b['id'], $looping, true));
+                $runner = new \Strain\Runtime\ForkRunner(\Strain\Runtime\PhpUnitAdapter::boot($project . '/phpunit.mutate.xml'), 4, false);
+                $started = hrtime(true);
+                try {
+                    $runner->run($toRun, static function (): void { throw new \RuntimeException('report failed'); });
+                    $caught = null;
+                } catch (\RuntimeException $e) {
+                    $caught = $e->getMessage();
+                }
+                $children = array_filter(glob('/proc/[0-9]*/stat'), static fn (string $f): bool => preg_match('/\) \S (\d+)/', (string) @file_get_contents($f), $m) === 1 && (int) $m[1] === getmypid());
+                fwrite(STDOUT, json_encode(['caught' => $caught, 'children' => count($children), 'seconds' => (hrtime(true) - $started) / 1e9]));
+                PHP,
+            var_export($project, true),
+            var_export($this->cache . '/cache', true),
+            var_export($looping, true),
+            var_export($root . '/src/Runtime/autoload.php', true),
+        ));
+
+        [$code, $out, $err] = self::php([$script], ['-d', 'opcache.enable_cli=0'], null, $project);
+        self::assertSame(0, $code, "$out\n$err");
+        $result = json_decode($out, true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame('report failed', $result['caught']);
+        self::assertSame(0, $result['children']);
+        // The looping children were killed, not waited for until their 1 s alarm.
+        self::assertLessThan(0.9, $result['seconds']);
+    }
+
+    public function testRuntimeUsesNoSignalWaitMissingOnMacos(): void
+    {
+        foreach (glob(self::root() . '/src/Runtime/*.php') as $file) {
+            self::assertDoesNotMatchRegularExpression(
+                '/\bpcntl_sig(timedwait|waitinfo)\s*\(/',
+                (string) file_get_contents($file),
+                basename($file),
+            );
+        }
+    }
+
+    public function testOptionsWithoutTheirValueOrWithAnUnexpectedValueExitWithCode2(): void
+    {
+        foreach (['--jobs', '--timeout', '--jobs=', '--no-warm=1', '--precise=yes'] as $option) {
+            [$code, , $err] = $this->worker(['mutate', '--no-progress', $option]);
+
+            self::assertSame(2, $code, $option);
+            self::assertStringContainsString('Usage', $err, $option);
+        }
+    }
+
     public function testMissingRecordingExitsWithCode2(): void
     {
         unlink($this->cache . '/cache/recording.json');
@@ -273,11 +363,12 @@ final class ForkRunnerTest extends TestCase
      * @param list<string> $args script and its arguments
      * @param list<string> $phpArgs
      * @param array<string, string>|null $env null = inherit
+     * @param string|null $cwd working directory of the process
      * @return array{int, string, string} exit code, stdout, stderr
      */
-    private static function php(array $args, array $phpArgs = [], ?array $env = null): array
+    private static function php(array $args, array $phpArgs = [], ?array $env = null, ?string $cwd = null): array
     {
-        $process = proc_open([PHP_BINARY, ...$phpArgs, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        $process = proc_open([PHP_BINARY, ...$phpArgs, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd, $env);
         self::assertIsResource($process);
         $out = stream_get_contents($pipes[1]);
         $err = stream_get_contents($pipes[2]);
