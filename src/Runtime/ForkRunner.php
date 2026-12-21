@@ -91,6 +91,10 @@ final class ForkRunner
         $warmUpSeconds = $this->warm ? $this->warmUp() : 0.0;
         // Children run from this build: each class suite can run only once per build, and each child has its own copy.
         self::checkPlanAgainst($toRun, $this->adapter->build());
+        $bypassed = SourceInterceptor::bypassed();
+        if ($bypassed !== []) {
+            throw new RuntimeException(SourceInterceptor::bypassMessage($bypassed));
+        }
 
         // The warm-up ran the target's tests here, and the invoking process may have left dispositions
         // behind too: SIGCHLD ignored would make the kernel reap children before the parent can.

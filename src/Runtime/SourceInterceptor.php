@@ -22,6 +22,9 @@ final class SourceInterceptor
 
     private static bool $enabled = false;
 
+    /** @var array<string, true> mapped paths whose replacement this wrapper served */
+    private static array $served = [];
+
     /** The swallowing handler while it waits for its generic warning, see swallowGenericOpenFailure(). */
     private static ?\Closure $swallow = null;
 
@@ -38,6 +41,7 @@ final class SourceInterceptor
     public static function enable(array $map): void
     {
         self::$map = $map;
+        self::$served = [];
         if (self::$enabled) {
             return;
         }
@@ -45,6 +49,37 @@ final class SourceInterceptor
         stream_wrapper_unregister('file');
         stream_wrapper_register('file', self::class);
         self::$enabled = true;
+    }
+
+    /**
+     * Mapped files PHP has loaded without this wrapper serving their replacement: loaded before it
+     * was enabled, or through another `file` wrapper registered over it.
+     *
+     * @return list<string>
+     */
+    public static function bypassed(): array
+    {
+        $bypassed = [];
+        foreach (get_included_files() as $file) {
+            $real = isset(self::$map[$file]) ? $file : realpath($file);
+            if ($real !== false && isset(self::$map[$real]) && !isset(self::$served[$real])) {
+                $bypassed[] = $real;
+            }
+        }
+
+        return $bypassed;
+    }
+
+    /** @param list<string> $bypassed from bypassed() */
+    public static function bypassMessage(array $bypassed): string
+    {
+        return sprintf(
+            '%d source file(s) were loaded without their mutation variant: %s. Another stream wrapper for file://'
+            . ' registered over the tool\'s (e.g. dg/bypass-finals), or a file loaded before the tool started'
+            . ' (auto_prepend_file, a preloaded file), can cause this; their mutants would all look not covered.',
+            count($bypassed),
+            implode(', ', array_slice($bypassed, 0, 5)) . (count($bypassed) > 5 ? sprintf(' and %d more', count($bypassed) - 5) : ''),
+        );
     }
 
     public static function disable(): void
@@ -159,6 +194,7 @@ final class SourceInterceptor
             $key = str_starts_with($path, 'file://') ? substr($path, 7) : $path;
             if (isset(self::$map[$key]) && self::openedByIncludeConstruct()) {
                 $target = self::$map[$key];
+                self::$served[$key] = true;
             }
         }
 

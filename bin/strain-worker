@@ -84,11 +84,11 @@ if ($mode === 'mutate' && $recording === null) {
 }
 chdir($projectDir);
 
-require $projectDir . '/vendor/autoload.php';
 require $runtime . 'autoload.php';
 
 // Each mode runs its own variant of the sources ('record' or 'mutate').
 // PHP resolves include paths before calling the stream wrapper, so keys must be canonical.
+// The interceptor goes in before the project's autoloader, which can load sources right away (Composer's `files`).
 $map = [];
 foreach ($manifest['files'] as $source => $variants) {
     if (!is_array($variants) || !is_string($variants[$mode] ?? null)) {
@@ -101,6 +101,8 @@ foreach ($manifest['files'] as $source => $variants) {
     }
 }
 SourceInterceptor::enable($map);
+
+require $projectDir . '/vendor/autoload.php';
 
 $writeJson = static function (string $target, array $data, int $flags = 0): void {
     $tmp = $target . '.' . getmypid() . '.tmp';
@@ -119,6 +121,11 @@ if ($mode === 'record') {
         exit(2);
     } catch (\Throwable $e) {
         fwrite(STDERR, 'Recording run failed: ' . get_class($e) . ': ' . strtok($e->getMessage(), "\n") . "\n");
+        exit(2);
+    }
+    $bypassed = SourceInterceptor::bypassed();
+    if ($bypassed !== []) {
+        fwrite(STDERR, 'Recording run failed: ' . SourceInterceptor::bypassMessage($bypassed) . "\n");
         exit(2);
     }
 

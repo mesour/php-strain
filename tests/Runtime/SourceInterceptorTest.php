@@ -291,6 +291,32 @@ final class SourceInterceptorTest extends TestCase
         return json_decode($out, true, flags: JSON_THROW_ON_ERROR);
     }
 
+    public function testMappedFilesLoadedWithoutTheReplacementAreReported(): void
+    {
+        $other = $this->dir . '/other.php';
+        file_put_contents($other, "<?php\nreturn 'other';\n");
+        $late = $this->dir . '/late.php';
+        file_put_contents($late, "<?php\nreturn 'late';\n");
+        // Loaded before the interceptor, as by an autoloader included first.
+        include $other;
+        SourceInterceptor::enable([$this->orig => $this->repl, $other => $this->repl, $late => $this->repl]);
+
+        self::assertSame('repl', (include $this->orig)[1]);
+        self::assertSame([$other], SourceInterceptor::bypassed());
+
+        // A wrapper registered over the interceptor serves the original.
+        stream_wrapper_unregister('file');
+        stream_wrapper_register('file', NativeFileWrapper::class);
+        try {
+            self::assertSame('late', include $late);
+        } finally {
+            // Back to the interceptor, which tearDown() then disables.
+            stream_wrapper_unregister('file');
+            stream_wrapper_register('file', SourceInterceptor::class);
+        }
+        self::assertSame([$other, $late], SourceInterceptor::bypassed());
+    }
+
     public function testOpenedFileCanBeHandedToProcessAndSelect(): void
     {
         file_put_contents($this->dir . '/data.txt', 'payload');
@@ -309,4 +335,33 @@ final class SourceInterceptorTest extends TestCase
         self::assertSame(1, stream_select($r, $w, $e, 0));
         fclose($r[0]);
     }
+}
+
+/** A minimal `file` wrapper reading through the native one, standing for another tool's wrapper. */
+final class NativeFileWrapper
+{
+    /** @var resource|null */
+    public $context;
+
+    /** @var resource|false */
+    private $handle = false;
+
+    public function stream_open(string $path, string $mode): bool
+    {
+        stream_wrapper_restore('file');
+        try {
+            $this->handle = fopen($path, $mode);
+        } finally {
+            stream_wrapper_unregister('file');
+            stream_wrapper_register('file', self::class);
+        }
+
+        return $this->handle !== false;
+    }
+
+    public function stream_read(int $count): string|false { return fread($this->handle, $count); }
+    public function stream_eof(): bool { return feof($this->handle); }
+    public function stream_stat(): array|false { return fstat($this->handle); }
+    public function stream_close(): void { fclose($this->handle); }
+    public function stream_set_option(int $option, int $arg1, ?int $arg2): bool { return false; }
 }

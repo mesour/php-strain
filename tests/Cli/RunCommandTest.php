@@ -115,6 +115,18 @@ final class RunCommandTest extends TestCase
         }
     }
 
+    public function testFilesTheCompilerSkippedAreListedInTheSummary(): void
+    {
+        $dir = $this->tmp . '/short-circuit';
+        $this->shortCircuitProject($dir);
+        file_put_contents($dir . '/src/Broken.php', "<?php\nclass {\n");
+
+        self::assertSame(0, $this->runCli(['--no-progress'], $dir), $this->stderr);
+
+        self::assertStringContainsString("1 file(s) skipped by the compiler, their mutants are not counted:\n", $this->stdout);
+        self::assertMatchesRegularExpression('~  \S*/src/Broken\.php: cannot parse: Syntax error~', $this->stdout);
+    }
+
     public function testMissingPcntlIsReportedBeforeAnyWork(): void
     {
         $tmpDir = $this->tmp . '/never';

@@ -155,6 +155,56 @@ final class RecordRunTest extends TestCase
         self::assertStringContainsString('Malformed manifest entry', $err);
     }
 
+    /**
+     * Another `file` wrapper registered after the tool's (here in the bootstrap) serves the original
+     * sources, so their mutants would all look uncovered; the run stops and names the files instead.
+     */
+    public function testSourcesLoadedAroundTheInterceptorStopTheRun(): void
+    {
+        [$code, , $err] = $this->worker('phpunit.foreign-wrapper.xml');
+
+        self::assertSame(2, $code, $err);
+        self::assertStringContainsString(self::root() . '/tests/fixtures/project/src/Calc.php', $err);
+        self::assertStringContainsString('stream wrapper', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
+    /**
+     * A project's autoloader can load sources as it is included (Composer's `files`), so the
+     * interceptor must be in place before it.
+     */
+    public function testSourcesTheProjectAutoloaderLoadsEagerlyAreServed(): void
+    {
+        $project = $this->cache . '/eager';
+        mkdir($project . '/src', 0777, true);
+        mkdir($project . '/vendor');
+        mkdir($project . '/tests');
+        file_put_contents($project . '/src/Early.php', "<?php\nnamespace EagerFixture;\nfinal class Early { public function add(int \$a, int \$b): int { return \$a + \$b; } }\n");
+        file_put_contents($project . '/vendor/autoload.php', sprintf(
+            "<?php\nrequire_once %s;\nrequire_once __DIR__ . '/../src/Early.php';\n",
+            var_export(self::root() . '/vendor/autoload.php', true),
+        ));
+        file_put_contents($project . '/tests/EarlyTest.php', "<?php\nfinal class EarlyTest extends \\PHPUnit\\Framework\\TestCase { public function testAdd(): void { self::assertSame(5, (new \\EagerFixture\\Early())->add(2, 3)); } }\n");
+        file_put_contents($project . '/phpunit.xml', '<phpunit bootstrap="vendor/autoload.php"><testsuites><testsuite name="t"><directory>tests</directory></testsuite></testsuites></phpunit>');
+        file_put_contents($this->cache . '/eager.txt', realpath($project . '/src/Early.php') . "\n");
+        [$code, $out, $err] = self::php([self::root() . '/bin/strain-compile', $this->cache . '/eager-cache', $this->cache . '/eager.txt', $this->cache . '/settings.json']);
+        self::assertSame(0, $code, "$out\n$err");
+        $plus = array_values(array_filter(
+            json_decode((string) file_get_contents($this->cache . '/eager-cache/manifest.json'), true)['mutants'],
+            static fn (array $m): bool => $m['mutator'] === 'Plus',
+        ));
+        self::assertCount(1, $plus);
+
+        [$code, $out, $err] = self::php(
+            [self::root() . '/bin/strain-worker', 'record', $project, 'phpunit.xml', $this->cache . '/eager-cache'],
+            ['-d', 'opcache.enable_cli=0'],
+        );
+
+        self::assertSame(0, $code, "$out\n$err");
+        $recording = json_decode((string) file_get_contents($this->cache . '/eager-cache/recording.json'), true);
+        self::assertContains($plus[0]['id'], $recording['tests']['EarlyTest::testAdd']['points']);
+    }
+
     public function testMissingExtensionsAreDetected(): void
     {
         self::assertSame([], RecordRun::missingExtensions(['Core', 'pcntl', 'POSIX']));
