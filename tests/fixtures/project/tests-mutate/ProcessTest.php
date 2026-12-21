@@ -19,6 +19,13 @@ final class ProcessTest extends TestCase
         if (getenv('FIXTURE_IGNORE_SIGCHLD') === '1') {
             pcntl_signal(SIGCHLD, SIG_IGN);
         }
+        // Leaves a file named after the process when PHP shuts the process down normally.
+        if (getenv('FIXTURE_SHUTDOWN_MARKERS') !== false) {
+            $dir = getenv('FIXTURE_SHUTDOWN_MARKERS');
+            register_shutdown_function(static function () use ($dir): void {
+                touch($dir . '/' . getmypid());
+            });
+        }
 
         self::assertSame(3, (new Calc())->spin(3));
     }

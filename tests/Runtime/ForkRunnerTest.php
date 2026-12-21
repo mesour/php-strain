@@ -140,6 +140,24 @@ final class ForkRunnerTest extends TestCase
         self::assertCount(count($this->mutants), $this->results());
     }
 
+    /**
+     * PHP's shutdown in a forked copy of the warm process (destructors, freeing its heap) cost more
+     * than the tests themselves, so a child ends right after sending its verdict.
+     */
+    public function testChildrenEndWithoutPhpShutdownAndKeepTheirVerdicts(): void
+    {
+        $markers = $this->cache . '/markers';
+        mkdir($markers);
+
+        // Without the warm-up only the children run the test that registers the shutdown function.
+        $results = $this->mutate(['--no-warm', '--timeout=1'], ['FIXTURE_SHUTDOWN_MARKERS' => $markers]);
+
+        self::assertSame('killed', $results[$this->mutantOn('$steps++;', 'Increment')]);
+        self::assertSame('escaped', $results[$this->mutantOn('if ($a > $b) {', 'GreaterThan')]);
+        self::assertSame('timeout', $results[$this->mutantOn('$n -= 1;', 'MinusEqual')]);
+        self::assertSame([], array_values(array_diff((array) scandir($markers), ['.', '..'])));
+    }
+
     public function testWarningTriggeringTestKillsTheMutant(): void
     {
         $results = $this->mutate();

@@ -9,12 +9,13 @@ use RuntimeException;
 /**
  * Runs every planned mutant in its own forked child of an already booted process.
  *
- * Verdict protocol: before a child exits on purpose it writes one byte to a socket shared only
- * with the parent ('k' killed, 'e' escaped, 'x' error) and then exits with 1, 0 or 2. The parent
- * decides by that byte, never by the exit code alone, because the code under test can call
- * exit() with any code. A child that ends without a verdict was ended by the code under test:
- * a normal exit (exit(), fatal error) is `killed`, its own alarm or the parent's SIGKILL after the
- * hard deadline is `timeout`, any other signal (a crash) is `killed`.
+ * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
+ * with the parent ('k' killed, 'e' escaped, 'x' error) and then kills itself with SIGKILL, skipping
+ * PHP's shutdown (exit with 1, 0 or 2 is only a fallback). The parent decides by that byte, never by
+ * how the child ended, because the code under test can call exit() with any code. A child that
+ * ends without a verdict was ended by the code under test: a normal exit (exit(), fatal error) is
+ * `killed`, its own alarm or the parent's SIGKILL after the hard deadline is `timeout`, any other
+ * signal (a crash) is `killed`.
  *
  * The parent waits with stream_select() over the verdict sockets, the same on Linux and macOS
  * (which has no sigtimedwait): only the child holds the other end, so its socket turns readable
@@ -168,6 +169,9 @@ final class ForkRunner
     {
         $finish = static function (string $verdictByte) use ($verdict): never {
             @fwrite($verdict, $verdictByte);
+            // The parent has the verdict. PHP's shutdown (destructors, freeing every object of the warm
+            // process, which copies the shared pages first) would cost more than the tests, so skip it.
+            posix_kill(posix_getpid(), SIGKILL);
             exit(match ($verdictByte) {
                 self::KILLED => 1,
                 self::ESCAPED => 0,
