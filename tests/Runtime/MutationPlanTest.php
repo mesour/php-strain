@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Tests\Runtime;
+
+use PHPUnit\Framework\TestCase;
+use Strain\Runtime\MutationPlan;
+
+final class MutationPlanTest extends TestCase
+{
+    /** @return array<string, mixed> */
+    private static function mutant(int $id, int $probe = 0, string $state = 'ok'): array
+    {
+        return ['id' => $id, 'file' => 'a.php', 'line' => 1, 'mutator' => 'X', 'probe' => $probe, 'state' => $state, 'reason' => '', 'diff' => ''];
+    }
+
+    /**
+     * @param list<int> $points
+     * @param list<int> $probes
+     * @param list<string> $depends
+     * @return array<string, mixed>
+     */
+    private static function test(string $class, float $ms, array $points, array $probes = [], array $depends = []): array
+    {
+        return ['class' => $class, 'ms' => $ms, 'points' => $points, 'probes' => $probes, 'depends' => $depends];
+    }
+
+    public function testUnsupportedWinsOverEverything(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 1.0, [1], [1])], 'outsidePoints' => [1]];
+        $plan = MutationPlan::build([self::mutant(1, 1, 'unsupported')], $recording, false, 10.0);
+
+        self::assertSame([1 => 'unsupported'], $plan['decided']);
+        self::assertSame([], $plan['toRun']);
+    }
+
+    public function testOutsidePointIsOutOfReach(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 1.0, [], [5])], 'outsidePoints' => [1]];
+        $plan = MutationPlan::build([self::mutant(1, 5)], $recording, false, 10.0);
+
+        self::assertSame([1 => 'out-of-reach'], $plan['decided']);
+    }
+
+    public function testUnhitPointWithHitProbeEscapesWhenNotPrecise(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 1.0, [], [5])], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(1, 5)], $recording, false, 10.0);
+
+        self::assertSame([1 => 'escaped'], $plan['decided']);
+        self::assertSame([], $plan['toRun']);
+    }
+
+    public function testPreciseTurnsLineCoveredIntoUncovered(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 1.0, [], [5])], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(1, 5)], $recording, true, 10.0);
+
+        self::assertSame([1 => 'uncovered'], $plan['decided']);
+    }
+
+    public function testUnhitPointWithoutHitProbeIsUncovered(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 1.0, [], [6])], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(1, 5), self::mutant(2, 0)], $recording, false, 10.0);
+
+        self::assertSame([1 => 'uncovered', 2 => 'uncovered'], $plan['decided']);
+    }
+
+    public function testMutantIdAndProbeIdSpacesAreSeparate(): void
+    {
+        // Test hit probe 3 and point 7; mutant 3 has probe 9, mutant 7 has probe 3.
+        $recording = ['tests' => ['A::t' => self::test('A', 1.0, [7], [3])], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(3, 9), self::mutant(7, 3)], $recording, false, 10.0);
+
+        self::assertSame([3 => 'uncovered'], $plan['decided']);
+        self::assertSame([7], array_column($plan['toRun'], 'id'));
+    }
+
+    public function testProbeZeroIsNeverHit(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 1.0, [], [0])], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(1, 0)], $recording, false, 10.0);
+
+        self::assertSame([1 => 'uncovered'], $plan['decided']);
+    }
+
+    public function testClassesOrderedBySmallestMsSumAndTestsKeepOriginalOrder(): void
+    {
+        $recording = ['tests' => [
+            'Big::a' => self::test('Big', 100.0, [1]),
+            'Small::a' => self::test('Small', 5.0, [1]),
+            'Big::b' => self::test('Big', 100.0, [1]),
+            'Small::b' => self::test('Small', 5.0, [1]),
+            'Other::a' => self::test('Other', 1.0, []),
+        ], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(1)], $recording, false, 100.0);
+
+        self::assertSame([], $plan['decided']);
+        self::assertSame([
+            ['class' => 'Small', 'tests' => ['Small::a', 'Small::b']],
+            ['class' => 'Big', 'tests' => ['Big::a', 'Big::b']],
+        ], $plan['toRun'][0]['classes']);
+    }
+
+    public function testDependenciesAreAddedOnce(): void
+    {
+        $recording = ['tests' => [
+            'A::setup' => self::test('A', 10.0, []),
+            'A::one' => self::test('A', 10.0, [1], [], ['A::setup']),
+            'A::two' => self::test('A', 10.0, [1], [], ['A::setup', 'A::one', 'A::missing']),
+        ], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(1)], $recording, false, 100.0);
+
+        self::assertSame([['class' => 'A', 'tests' => ['A::setup', 'A::one', 'A::two']]], $plan['toRun'][0]['classes']);
+        // 30 ms in total, each test counted once.
+        self::assertEqualsWithDelta(5 * 30 / 1000 + 1.0, $plan['toRun'][0]['timeout'], 1e-9);
+    }
+
+    public function testTimeoutIsCappedByMax(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 10000.0, [1])], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(1)], $recording, false, 10.0);
+
+        self::assertSame(10.0, $plan['toRun'][0]['timeout']);
+    }
+
+    public function testTimeoutFloor(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 2.0, [1])], 'outsidePoints' => []];
+        $plan = MutationPlan::build([self::mutant(1)], $recording, false, 10.0);
+
+        self::assertEqualsWithDelta(1.01, $plan['toRun'][0]['timeout'], 1e-9);
+    }
+}

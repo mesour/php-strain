@@ -5,7 +5,7 @@ declare(strict_types=1);
 // Loads the runtime inside the target project's process without Composer.
 // Skips files whose class is already declared (e.g. by Composer's PSR-4 loader).
 
-foreach (['M', 'SourceInterceptor', 'Outcome', 'PhpUnitAdapter', 'BaselineFailed', 'RecordRun'] as $class) {
+foreach (['M', 'SourceInterceptor', 'Outcome', 'PhpUnitAdapter', 'BaselineFailed', 'RecordRun', 'MutationPlan'] as $class) {
     if (!class_exists('Strain\\Runtime\\' . $class, false)) {
         require_once __DIR__ . '/' . $class . '.php';
     }
