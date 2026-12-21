@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Strain\Tests\Compiler;
 
 use PHPUnit\Framework\TestCase;
-use Strain\Compiler\MutationSite;
 use Strain\Compiler\ProjectCompiler;
 use Strain\Compiler\RewriteResult;
 use Strain\Compiler\SchemataRewriter;
