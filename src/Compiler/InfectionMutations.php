@@ -10,10 +10,13 @@ use Infection\Mutator\MutatorResolver;
 use Infection\Mutator\NodeMutationGenerator;
 use Infection\PhpParser\NodeTraverserFactory;
 use Infection\PhpParser\Visitor\MutationCollectorVisitor;
+use Infection\PhpParser\Visitor\NameResolverFactory;
 use Infection\Source\MatcherLine\NullSourceLineMatcher;
 use Infection\TestFramework\Tracing\Trace\EmptyTrace;
 use Infection\TestFramework\Tracing\Trace\LineRangeCalculator;
 use PhpParser\Node;
+use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor;
 use PhpParser\Parser;
 use PhpParser\ParserFactory;
@@ -69,6 +72,8 @@ final class InfectionMutations
             }
         };
 
+        $this->declareMissingClassLikes($nodes);
+
         $this->traverserFactory
             ->createEnrichmentTraverser($sourceFile, new EmptyTrace($sourceFile))
             ->traverse($nodes);
@@ -99,6 +104,52 @@ final class InfectionMutations
         }
 
         return $sites;
+    }
+
+    /**
+     * Infection reflects the class, enum or trait around each method (for the visibility mutators and
+     * for `ignore` rules naming a class). It runs inside the project and can load the project's classes;
+     * this compiler does not load them, and Infection's fallback for a type it cannot load throws for
+     * enums and traits and for classes whose parent cannot be loaded either. So every such type of the
+     * file, and the parent of every anonymous class, is declared here as an empty type of the same kind,
+     * name and modifiers. Reflection then gives the right name; what it cannot know is the members of the
+     * parents and interfaces, as with Infection's own fallback.
+     *
+     * @param list<Node> $nodes
+     */
+    private function declareMissingClassLikes(array $nodes): void
+    {
+        // The same resolver Infection's traversal uses, so running it once more there changes nothing.
+        (new NodeTraverser(NameResolverFactory::create()))->traverse($nodes);
+
+        foreach ((new NodeFinder())->findInstanceOf($nodes, Node\Stmt\ClassLike::class) as $node) {
+            if ($node->namespacedName !== null) {
+                $modifiers = $node instanceof Node\Stmt\Class_
+                    ? ($node->isFinal() ? 'final ' : '') . ($node->isAbstract() ? 'abstract ' : '') . ($node->isReadonly() ? 'readonly ' : '')
+                    : '';
+                $kind = match (true) {
+                    $node instanceof Node\Stmt\Enum_ => 'enum',
+                    $node instanceof Node\Stmt\Trait_ => 'trait',
+                    $node instanceof Node\Stmt\Interface_ => 'interface',
+                    default => 'class',
+                };
+                self::declareEmpty($node->namespacedName->toString(), $modifiers . $kind);
+            } elseif ($node instanceof Node\Stmt\Class_ && $node->extends?->getAttribute('resolvedName') instanceof Node\Name) {
+                self::declareEmpty($node->extends->getAttribute('resolvedName')->toString(), 'class');
+            }
+        }
+    }
+
+    private static function declareEmpty(string $name, string $declaration): void
+    {
+        if (class_exists($name) || interface_exists($name, false) || trait_exists($name, false)) {
+            return;
+        }
+
+        $separator = strrpos($name, '\\');
+        $namespace = $separator === false ? '' : substr($name, 0, $separator);
+        $short = $separator === false ? $name : substr($name, $separator + 1);
+        eval(sprintf('namespace %s { %s %s {} }', $namespace, $declaration, $short));
     }
 
     /**
