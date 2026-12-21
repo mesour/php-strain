@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Strain\Compiler;
 
 use OverflowException;
+use PhpParser\Comment;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
@@ -17,11 +18,13 @@ use PhpParser\Node\Name\FullyQualified;
 use PhpParser\Node\Param;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\InterpolatedString;
+use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeFinder;
 use PhpParser\Parser;
 use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
+use PhpParser\Token;
 
 /**
  * Embeds every mutant of a file as a runtime switch on \Strain\Runtime\M.
@@ -30,6 +33,10 @@ use PhpParser\PrettyPrinter\Standard;
  * and statements were reached and never mutates; the mutate variant runs the
  * mutant whose id is in M::$id. Sites that cannot be switched are left as they
  * are and reported as unsupported.
+ *
+ * Both variants keep the original line of every statement, of the closing brace of every
+ * function and class, and of the keyword that starts a function or class (which reflection
+ * reports), because only the file's path stays the original: see keepLines().
  */
 final class SchemataRewriter
 {
@@ -38,6 +45,9 @@ final class SchemataRewriter
     private const SWITCH_CLASS = 'Strain\Runtime\M';
 
     private const PROBE = 'strainProbe';
+
+    /** Marker comment carrying the line the code after it must start on; removed by keepLines(). */
+    private const LINE_MARKER = '/*strain-line:%d*/';
 
     /** Nodes whose content must be a constant expression, so no switch can live inside them. */
     private const CONST_CONTEXT = [
@@ -80,6 +90,9 @@ final class SchemataRewriter
 
     /** @var list<array{Node, bool}> nodes from the root to the current one, each with "sits in a statement block" */
     private array $path = [];
+
+    /** @var list<Token> tokens of the file being rewritten */
+    private array $tokens = [];
 
     public function __construct()
     {
@@ -136,9 +149,12 @@ final class SchemataRewriter
         $this->probeCount = 0;
         $this->path = [];
 
-        $stmts = $this->walkBlock($this->parser->parse($code) ?? []);
+        $stmts = $this->parser->parse($code) ?? [];
+        $this->tokens = $this->parser->getTokens();
+        $this->markLines($stmts);
+        $stmts = $this->walkBlock($stmts);
 
-        return $this->printer->prettyPrintFile($stmts);
+        return self::keepLines($this->printer->prettyPrintFile($stmts));
     }
 
     /**
@@ -182,9 +198,16 @@ final class SchemataRewriter
             if ($child instanceof Node) {
                 $node->$name = $this->walk($child, false);
             } elseif (is_array($child)) {
+                if ($name === 'stmts') {
+                    $this->markLines($child);
+                }
                 $node->$name = $name === 'stmts' && !$node instanceof Stmt\ClassLike
                     ? $this->walkBlock($child)
                     : $this->walkList($child);
+                if ($name === 'stmts' && ($node instanceof Stmt\ClassLike || $node instanceof Node\FunctionLike)) {
+                    // The closing brace follows the last statement on the line it had.
+                    $node->$name[] = new Stmt\Nop(['comments' => [self::lineMarker($node->getEndLine())]]);
+                }
             }
         }
 
@@ -224,7 +247,7 @@ final class SchemataRewriter
             if ($reason !== null) {
                 $this->reasons[$i] = $reason;
             } else {
-                $mutants[$this->ids[$i]] = $this->sites[$i]->mutated;
+                $mutants[$this->ids[$i]] = self::onOneLine($this->sites[$i]->mutated);
             }
         }
 
@@ -355,6 +378,117 @@ final class SchemataRewriter
             $parent instanceof Expr\StaticPropertyFetch => $parent->class === $node && $this->needsVariable($depth - 1),
             default => false,
         };
+    }
+
+    /**
+     * Marks each statement with the line it starts on in the original, or for a function or class
+     * the line of its keyword, which reflection reports even when attributes stand above it.
+     *
+     * @param array<Node> $stmts
+     */
+    private function markLines(array $stmts): void
+    {
+        foreach ($stmts as $stmt) {
+            if (!$stmt instanceof Stmt || $stmt->getStartLine() < 1) {
+                continue;
+            }
+            $line = $stmt->getStartLine();
+            $keywords = match (true) {
+                $stmt instanceof Stmt\ClassMethod, $stmt instanceof Stmt\Function_ => [T_FUNCTION],
+                $stmt instanceof Stmt\ClassLike => [T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM],
+                default => [],
+            };
+            // Past the attributes, where `Foo::class` would read as the keyword.
+            $attributes = $keywords === [] ? [] : $stmt->attrGroups;
+            $from = $attributes === [] ? $stmt->getStartTokenPos() : end($attributes)->getEndTokenPos() + 1;
+            for ($pos = $from; $keywords !== [] && $pos <= $stmt->getEndTokenPos(); $pos++) {
+                if (in_array($this->tokens[$pos]->id, $keywords, true)) {
+                    $line = $this->tokens[$pos]->line;
+                    break;
+                }
+            }
+            $stmt->setAttribute('comments', [...$stmt->getComments(), self::lineMarker($line)]);
+        }
+    }
+
+    private static function lineMarker(int $line): Comment
+    {
+        return new Comment(sprintf(self::LINE_MARKER, $line));
+    }
+
+    /**
+     * A copy of mutated code that prints without line breaks: no comments, and strings that span lines
+     * (heredocs, nowdocs, literals with a line break) as double-quoted strings with escapes.
+     *
+     * @param Node|list<Node> $code
+     * @return Node|list<Node>
+     */
+    private static function onOneLine(Node|array $code): Node|array
+    {
+        $copy = self::copy($code);
+        $nodes = (new NodeFinder())->find(is_array($copy) ? $copy : [$copy], static fn (): bool => true);
+        foreach ($nodes as $node) {
+            $node->setAttribute('comments', []);
+            $kind = $node->getAttribute('kind');
+            $multiline = $node instanceof String_ && str_contains($node->value, "\n");
+            if (($node instanceof String_ || $node instanceof InterpolatedString)
+                && ($multiline || $kind === String_::KIND_HEREDOC || $kind === String_::KIND_NOWDOC)) {
+                $node->setAttribute('kind', String_::KIND_DOUBLE_QUOTED);
+            }
+        }
+
+        return $copy;
+    }
+
+    /**
+     * A deep copy of the nodes; attributes are shared, since Infection's hold reflection objects.
+     *
+     * @template T of Node|array
+     * @param T $code
+     * @return T
+     */
+    private static function copy(Node|array $code): Node|array
+    {
+        if (is_array($code)) {
+            return array_map(static fn (mixed $item): mixed => $item instanceof Node || is_array($item) ? self::copy($item) : $item, $code);
+        }
+
+        $copy = clone $code;
+        foreach ($copy->getSubNodeNames() as $name) {
+            if ($copy->$name instanceof Node || is_array($copy->$name)) {
+                $copy->$name = self::copy($copy->$name);
+            }
+        }
+
+        return $copy;
+    }
+
+    /**
+     * Puts printed code back on the original lines: every line break between tokens becomes a space,
+     * and each line marker is replaced by the line breaks that bring the code after it to its line.
+     * Nothing printed adds line breaks the original does not have (line comments become block comments,
+     * mutated code is on one line), so the code never runs past a marker's line.
+     */
+    private static function keepLines(string $code): string
+    {
+        $out = '';
+        $line = 1;
+        foreach (\PhpToken::tokenize($code) as $token) {
+            $text = $token->text;
+            if ($token->id === T_OPEN_TAG) {
+                $text = rtrim($text) . ' ';
+            } elseif ($token->id === T_WHITESPACE && str_contains($text, "\n")) {
+                $text = ' ';
+            } elseif ($token->id === T_COMMENT && sscanf($text, self::LINE_MARKER, $target) === 1 && $text === sprintf(self::LINE_MARKER, $target)) {
+                $text = $target > $line ? str_repeat("\n", $target - $line) : ' ';
+            } elseif ($token->id === T_COMMENT && (str_starts_with($text, '//') || str_starts_with($text, '#'))) {
+                $text = '/*' . str_replace('*/', '* /', substr($text, str_starts_with($text, '//') ? 2 : 1)) . '*/';
+            }
+            $out .= $text;
+            $line += substr_count($text, "\n");
+        }
+
+        return $out;
     }
 
     /**

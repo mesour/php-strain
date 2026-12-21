@@ -271,6 +271,69 @@ final class SchemataRewriterTest extends TestCase
         }
     }
 
+    /**
+     * Only the file's path stays the original, so reflection and errors see the variant's lines; tests
+     * that read a method's lines from the source file or check an error's line must see the original ones.
+     */
+    public function testVariantsKeepTheLinesOfStatementsMethodsAndClasses(): void
+    {
+        // load() evaluates the code, where declare(strict_types=1) cannot stand first.
+        $code = <<<'PHP'
+            <?php
+
+            /**
+             * A class with attributes, docblocks, comments, a heredoc and multi-line code.
+             */
+            #[\Attribute(\Attribute::TARGET_CLASS), Marker(F::class)]
+            final
+            class F
+            {
+                private const SQL = <<<SQL
+                    SELECT 1
+                    FROM t
+                    SQL;
+
+                /** @return list<int> */
+                #[Marker]
+                public
+                static function f(int $a): array
+                {
+                    // a comment that would swallow the next line if it were joined to it
+                    $lines = [__LINE__];
+                    $sum = $a
+                        + 1
+                        - 2;
+                    $text = <<<TXT
+                        a {$a}
+                        b
+                        TXT;
+                    $lines[] = (static function () use ($a): int {
+                        return __LINE__ + ($a > 1 ? 0 : 0);
+                    })();
+                    if ($sum > 1 && $text !== '') {
+                        $lines[] = __LINE__;
+                    }
+                    $lines[] = strlen(self::SQL) > 0 ? __LINE__ : 0;
+
+                    return $lines;
+                }
+            }
+            PHP;
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        self::assertNotSame([], array_filter($r->mutants, static fn (MutantRecord $m): bool => $m->state === 'ok'));
+
+        $original = $this->load($code);
+        foreach ([$r->recordCode, $r->mutateCode] as $variant) {
+            $f = $this->load($variant);
+            M::$id = 0;
+            self::assertSame([21, 30, 33, 35], $f::f(3));
+            self::assertSame($original::f(3), $f::f(3));
+            self::assertSame([8, 39], [(new \ReflectionClass($f))->getStartLine(), (new \ReflectionClass($f))->getEndLine()]);
+            $method = new \ReflectionMethod($f, 'f');
+            self::assertSame([18, 38], [$method->getStartLine(), $method->getEndLine()]);
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function fixtures(): iterable
     {
