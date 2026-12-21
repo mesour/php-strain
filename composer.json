@@ -1,0 +1,25 @@
+{
+    "name": "mesour/strain",
+    "description": "Fast mutation testing for PHP using embedded mutants and forked warm processes",
+    "type": "project",
+    "require": {
+        "php": ">=8.2",
+        "nikic/php-parser": "^5.7",
+        "infection/infection": "0.35.16"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": { "Strain\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "Strain\\Tests\\": "tests/" }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "infection/extension-installer": false
+        }
+    }
+}
