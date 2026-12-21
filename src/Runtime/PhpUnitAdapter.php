@@ -95,6 +95,9 @@ final class PhpUnitAdapter
     /** Outcome for tests a class-level failure or skip kept from running. */
     private ?Outcome $classOutcome = null;
 
+    /** Whether a stopOn* setting was already met when the last build() ran, by tests run before it. */
+    private bool $stoppedAtBuild = false;
+
     /** Whether a class-level hook (before- or after-class) of the running runClass() errored. */
     private bool $classHookErrored = false;
 
@@ -230,6 +233,7 @@ final class PhpUnitAdapter
             }
 
             $this->dependencies = $this->resolveDependencies($tests);
+            $this->stoppedAtBuild = TestResultFacade::shouldStop();
 
             return array_map(
                 static fn (array $cases): array => array_keys($cases),
@@ -252,7 +256,8 @@ final class PhpUnitAdapter
      * Runs tests of one class including its class-level hooks. Every selected test gets exactly
      * one $onStart and one $onEnd call; tests a failing setUpBeforeClass kept from running end as Fail.
      * Of a whole class (null), tests PHPUnit never ran end as Skipped; tests chosen by name must run
-     * unless a class-level failure or skip explains it, otherwise a LogicException is thrown.
+     * unless a class-level failure or skip explains it, or a test run since the last build() made PHPUnit
+     * stop (a stopOn* setting), in which case the rest end as Skipped; otherwise a LogicException is thrown.
      * An empty $only runs nothing, not even the class-level hooks. A class can run once per build().
      *
      * @param list<string>|null $only null = all
@@ -297,12 +302,17 @@ final class PhpUnitAdapter
                 $this->endCurrent();
 
                 $silent = array_values(array_filter($selected, fn (string $id): bool => !isset($this->reported[$id])));
-                // Tests chosen by name must run; when PHPUnit stops before them (a stopOn* setting met
-                // in an earlier run of this process), reporting them as skipped would hide it.
-                if ($only !== null && $this->classOutcome === null && $silent !== []) {
+                // Tests chosen by name must run, unless a test run since the last build() met a stopOn*
+                // setting: PHPUnit then stops as it would on its own, and the tests that ran decide.
+                // A stop already met before the build (in an earlier run of this process, the warm-up)
+                // would decide by something other than these tests, so reporting them as skipped would hide it.
+                if ($only !== null && $this->classOutcome === null && $silent !== []
+                    && ($this->stoppedAtBuild || !TestResultFacade::shouldStop())) {
                     throw new LogicException(sprintf(
-                        'PHPUnit did not run %s, and no class-level hook or skip explains it'
-                        . ' (did a stopOn* setting stop PHPUnit earlier in this process? --no-warm avoids the warm-up)',
+                        $this->stoppedAtBuild
+                            ? 'PHPUnit did not run %s: a stopOn* setting was already met in an earlier run'
+                                . ' of this process (the warm-up; --no-warm avoids it)'
+                            : 'PHPUnit did not run %s, and no class-level hook, skip or stopOn* setting explains it',
                         implode(', ', $silent),
                     ));
                 }

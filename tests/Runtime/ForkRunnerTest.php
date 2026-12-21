@@ -230,10 +230,40 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(2, $code);
         self::assertStringContainsString('Fixture\TestsStop\BAddTest::testAdd', $err);
         self::assertStringContainsString('did not run', $err);
+        self::assertStringContainsString('--no-warm', $err);
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
 
         $results = $this->mutate(['--no-warm'], config: $config);
         self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+    }
+
+    /**
+     * A stop the mutant itself triggers (here a skip under stopOnSkipped) leaves the remaining selected tests
+     * without an event; that is PHPUnit's own behaviour, not a tool failure. The tests that ran decide: escaped.
+     */
+    public function testStopTriggeredByTheMutantDecidesByTheTestsThatRan(): void
+    {
+        $config = 'phpunit.stop-skip.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        foreach ([[], ['--no-warm']] as $options) {
+            $results = $this->mutate($options, config: $config);
+            self::assertSame('escaped', $results[$this->mutantOn('return $a && ($b === true);', 'Identical')], implode(' ', $options));
+        }
+    }
+
+    /** A failing test that stops PHPUnit under stopOnFailure kills the mutant, whatever did not run after it. */
+    public function testStopOnFailureTriggeredByTheMutantKillsIt(): void
+    {
+        $config = 'phpunit.stop-failure.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        foreach ([[], ['--no-warm']] as $options) {
+            $results = $this->mutate($options, config: $config);
+            self::assertSame('killed', $results[$this->mutantOn('return $a && ($b === true);', 'Identical')], implode(' ', $options));
+        }
     }
 
     /** The warm-up runs the mutation variants with no mutant active; a failure there is not a result to score. */
