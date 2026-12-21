@@ -122,6 +122,12 @@ final class InfectionMutations
         return $sites;
     }
 
+    /** @return list<string> names of the mutators the settings enable */
+    public function mutatorNames(): array
+    {
+        return array_keys($this->mutators);
+    }
+
     /**
      * Whether Infection ignores the mutant by `ignoreSourceCodeByRegex` or `global-ignoreSourceCodeByRegex`:
      * its runner matches each regex against the mutant's diff with its own matcher, as done here.

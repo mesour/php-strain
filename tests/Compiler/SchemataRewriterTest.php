@@ -48,7 +48,22 @@ final class SchemataRewriterTest extends TestCase
         }
         PHP;
 
-    private const INPUTS = [[5, 5, 0], [0, 5, 0], [5, 0, 0], [0, 0, 3], [5, 5, 3], [2, 3, 4]];
+    private const INPUTS = [[5, 5, 0], [0, 5, 0], [5, 0, 0], [0, 0, 3], [5, 5, 3], [2, 3, 4], [-2, 1, 2]];
+
+    /**
+     * Mutators of the @default profile the rewriter never switches, each with its reason; every other
+     * mutator of the profile must give at least one switched mutant on the fixtures.
+     */
+    private const NEVER_SWITCHED = [
+        'PublicVisibility' => 'visibility is not switched yet',
+        'ProtectedVisibility' => 'visibility is not switched yet',
+        'Finally_' => 'removes a finally block, which is not a statement of a block',
+        'Catch_' => 'changes a catch clause, which is not a statement of a block',
+        'ElseIfNegation' => 'changes an elseif clause, which is not a statement of a block',
+        'ArrayItem' => 'changes an array item, which is not an expression',
+        'SpreadOneItem' => 'changes an array item, which is not an expression',
+        'SpreadRemoval' => 'changes an array item, which is not an expression',
+    ];
 
     private static int $classCounter = 0;
 
@@ -85,9 +100,9 @@ final class SchemataRewriterTest extends TestCase
         $record = $this->load($r->recordCode);
         M::$id = 0;
         foreach (self::INPUTS as $in) {
-            $expected = $original::f(...$in);
-            self::assertSame($expected, $mutate::f(...$in));
-            self::assertSame($expected, $record::f(...$in));
+            $expected = self::outcome(static fn () => $original::f(...$in));
+            self::assertSame($expected, self::outcome(static fn () => $mutate::f(...$in)));
+            self::assertSame($expected, self::outcome(static fn () => $record::f(...$in)));
         }
     }
 
@@ -106,9 +121,9 @@ final class SchemataRewriterTest extends TestCase
             $direct = $this->load($this->applyDirectly($code, $sites[$i]));
             foreach (self::INPUTS as $in) {
                 M::$id = 0;
-                $expected = $direct::f(...$in);
+                $expected = self::outcome(static fn () => $direct::f(...$in));
                 M::$id = $m->id;
-                self::assertSame($expected, $mutate::f(...$in), "{$m->mutator} on line {$m->line}");
+                self::assertSame($expected, self::outcome(static fn () => $mutate::f(...$in)), "{$m->mutator} on line {$m->line}");
             }
             $checked++;
         }
@@ -382,12 +397,61 @@ final class SchemataRewriterTest extends TestCase
         }
     }
 
+    /**
+     * Every mutator of the @default profile fires on the fixtures, and each gives at least one switched
+     * mutant unless it is listed in NEVER_SWITCHED.
+     */
+    public function testEverySupportedDefaultMutatorIsSwitchedOnTheFixtures(): void
+    {
+        $fired = [];
+        $switched = [];
+        foreach (self::fixtures() as [$code]) {
+            foreach ((new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1)->mutants as $m) {
+                $fired[$m->mutator] = true;
+                if ($m->state === MutantRecord::OK) {
+                    $switched[$m->mutator] = true;
+                }
+            }
+        }
+
+        $default = (new InfectionMutations(['@default' => true]))->mutatorNames();
+        sort($default);
+        self::assertCount(158, $default);
+        self::assertSame([], array_values(array_diff($default, array_keys($fired))), 'mutators that never fired');
+        self::assertSame([], array_values(array_diff($default, array_keys($switched), array_keys(self::NEVER_SWITCHED))), 'supported mutators never switched');
+        self::assertSame([], array_values(array_intersect(array_keys(self::NEVER_SWITCHED), array_keys($switched))), 'listed as never switched but switched');
+    }
+
     /** @return iterable<string, array{string}> */
     public static function fixtures(): iterable
     {
         yield 'boolean expression' => [self::BOOLEAN];
         yield 'loop with statements' => [self::LOOP];
         yield 'by-reference arguments' => [self::BY_REF];
+        foreach (glob(dirname(__DIR__) . '/fixtures/rewriter/*.php') as $file) {
+            yield basename($file, '.php') => [(string) file_get_contents($file)];
+        }
+    }
+
+    /**
+     * What a call gives: its value, or the exception it throws, warnings and notices included.
+     * Generated class names and closures' lines are left out of messages.
+     *
+     * @return array{string, mixed, ...}
+     */
+    private static function outcome(callable $call): array
+    {
+        set_error_handler(static function (int $no, string $message): never {
+            throw new \ErrorException($message, 0, $no);
+        });
+        try {
+            return ['value', $call()];
+        } catch (\Throwable $e) {
+            // The directly mutated file is pretty-printed onto other lines, which closures' names carry.
+            return ['throws', $e::class, preg_replace(['/\bF\d+_[0-9a-f]{8}\b/', '/(\{closure:[^}]*):\d+\}/'], ['F', '$1}'], $e->getMessage())];
+        } finally {
+            restore_error_handler();
+        }
     }
 
     /** @return list<MutationSite> */
