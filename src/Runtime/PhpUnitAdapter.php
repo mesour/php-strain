@@ -231,6 +231,8 @@ final class PhpUnitAdapter
     /**
      * Runs tests of one class including its class-level hooks. Every selected test gets exactly
      * one $onStart and one $onEnd call; tests a failing setUpBeforeClass kept from running end as Fail.
+     * Of a whole class (null), tests PHPUnit never ran end as Skipped; tests chosen by name must run
+     * unless a class-level failure or skip explains it, otherwise a LogicException is thrown.
      * An empty $only runs nothing, not even the class-level hooks. A class can run once per build().
      *
      * @param list<string>|null $only null = all
@@ -270,15 +272,23 @@ final class PhpUnitAdapter
         $this->classHookErrored = false;
 
         try {
-            self::silently(function () use ($suite, $selected): void {
+            self::silently(function () use ($suite, $selected, $only): void {
                 $suite->run();
                 $this->endCurrent();
 
-                foreach ($selected as $id) {
-                    if (!isset($this->reported[$id])) {
-                        ($this->run['onStart'])($id);
-                        ($this->run['onEnd'])($id, $this->classOutcome ?? Outcome::Skipped, 0.0);
-                    }
+                $silent = array_values(array_filter($selected, fn (string $id): bool => !isset($this->reported[$id])));
+                // Tests chosen by name must run; when PHPUnit stops before them (a stopOn* setting met
+                // in an earlier run of this process), reporting them as skipped would hide it.
+                if ($only !== null && $this->classOutcome === null && $silent !== []) {
+                    throw new LogicException(sprintf(
+                        'PHPUnit did not run %s, and no class-level hook or skip explains it'
+                        . ' (did a stopOn* setting stop PHPUnit earlier in this process? --no-warm avoids the warm-up)',
+                        implode(', ', $silent),
+                    ));
+                }
+                foreach ($silent as $id) {
+                    ($this->run['onStart'])($id);
+                    ($this->run['onEnd'])($id, $this->classOutcome ?? Outcome::Skipped, 0.0);
                 }
             });
 

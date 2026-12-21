@@ -10,12 +10,13 @@ use RuntimeException;
  * Runs every planned mutant in its own forked child of an already booted process.
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
- * with the parent ('k' killed, 'e' escaped, 'x' error) and then kills itself with SIGKILL, skipping
- * PHP's shutdown (exit with 1, 0 or 2 is only a fallback). The parent decides by that byte, never by
- * how the child ended, because the code under test can call exit() with any code. A child that
- * ends without a verdict was ended by the code under test: a normal exit (exit(), fatal error) is
- * `killed`, its own alarm or the parent's SIGKILL after the hard deadline is `timeout`, any other
- * signal (a crash) is `killed`.
+ * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed) and
+ * then kills itself with SIGKILL, skipping PHP's shutdown (exit with 1, 0 or 2 is only a fallback).
+ * The parent decides by that byte, never by how the child ended, because the code under test can
+ * call exit() with any code. A tool failure aborts the whole run, it is never scored. A child that
+ * ends without a verdict was ended by the code under test: a normal exit (exit(), fatal error) or a
+ * crash is `killed`, its own alarm or the parent's SIGKILL at the hard deadline is `timeout`, and a
+ * SIGKILL the parent did not send (the verdict is lost) is `error`.
  *
  * The parent waits with stream_select() over the verdict sockets, the same on Linux and macOS
  * (which has no sigtimedwait): only the child holds the other end, so its socket turns readable
@@ -37,6 +38,9 @@ final class ForkRunner
     /** Wait while a child has closed its socket but cannot be reaped yet (it is still exiting). */
     private const EXITING_WAIT_SECONDS = 0.002;
 
+    /** Most bytes of a child's failure message the parent keeps. */
+    private const MAX_MESSAGE_BYTES = 4096;
+
     /** Signals whose handlers the warm-up could have changed and the runner relies on. */
     private const RESET_SIGNALS = [SIGCHLD, SIGALRM, SIGINT, SIGTERM];
 
@@ -44,9 +48,10 @@ final class ForkRunner
     private static array $nullStreams = [];
 
     /**
-     * pid => live child; `heard` is its verdict byte once read, `closed` tells the socket reached EOF
+     * pid => live child; `heard` is what it wrote (its verdict byte first), `closed` tells the socket
+     * reached EOF, `deadlineKill` that the parent killed it at its hard deadline
      *
-     * @var array<int, array{id: int, deadline: float, verdict: resource, heard: ?string, closed: bool}>
+     * @var array<int, array{id: int, deadline: float, verdict: resource, heard: string, closed: bool, deadlineKill: bool}>
      */
     private array $live = [];
 
@@ -67,6 +72,7 @@ final class ForkRunner
      * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun from MutationPlan
      * @param callable(int $id, string $state): void $onResult called in the parent as each mutant finishes
      * @return array<int, string> id => killed|escaped|timeout|error
+     * @throws RuntimeException when the planned tests are not in this process's suite or the tool failed in a child
      */
     public function run(array $toRun, callable $onResult): array
     {
@@ -81,7 +87,7 @@ final class ForkRunner
             }
         }
         // Children run from this build: each class suite can run only once per build, and each child has its own copy.
-        $this->adapter->build();
+        self::checkPlanAgainst($toRun, $this->adapter->build());
 
         // The warm-up ran the target's tests here, and the invoking process may have left dispositions
         // behind too: SIGCHLD ignored would make the kernel reap children before the parent can.
@@ -127,6 +133,44 @@ final class ForkRunner
     }
 
     /**
+     * Every class and test the plan names must be in the build the children run from; otherwise every
+     * child that selects them would fail inside the tool.
+     *
+     * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun
+     * @param array<string, list<string>> $built class => test ids
+     */
+    private static function checkPlanAgainst(array $toRun, array $built): void
+    {
+        $known = [];
+        foreach ($built as $class => $ids) {
+            $known[$class] = array_flip($ids);
+        }
+
+        $missing = [];
+        foreach ($toRun as $mutant) {
+            foreach ($mutant['classes'] as $group) {
+                foreach ($group['tests'] as $test) {
+                    if (!isset($known[$group['class']][$test])) {
+                        $missing[$test] = true;
+                    }
+                }
+            }
+        }
+        if ($missing === []) {
+            return;
+        }
+
+        $names = array_keys($missing);
+        throw new RuntimeException(sprintf(
+            '%d test(s) of the recording run are not in the suite PHPUnit builds for the mutation run'
+            . ' (does a data provider name its data sets differently in each process?): %s%s',
+            count($names),
+            implode(', ', array_slice($names, 0, 5)),
+            count($names) > 5 ? sprintf(' and %d more', count($names) - 5) : '',
+        ));
+    }
+
+    /**
      * @param array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>} $mutant
      */
     private function spawn(array $mutant): void
@@ -154,8 +198,9 @@ final class ForkRunner
             'id' => $mutant['id'],
             'deadline' => self::now() + $mutant['timeout'] + self::GRACE_SECONDS,
             'verdict' => $pair[0],
-            'heard' => null,
+            'heard' => '',
             'closed' => false,
+            'deadlineKill' => false,
         ];
     }
 
@@ -167,8 +212,8 @@ final class ForkRunner
      */
     private function child(array $mutant, $verdict): never
     {
-        $finish = static function (string $verdictByte) use ($verdict): never {
-            @fwrite($verdict, $verdictByte);
+        $finish = static function (string $verdictByte, string $message = '') use ($verdict): never {
+            @fwrite($verdict, $verdictByte . substr($message, 0, self::MAX_MESSAGE_BYTES));
             // The parent has the verdict. PHP's shutdown (destructors, freeing every object of the warm
             // process, which copies the shared pages first) would cost more than the tests, so skip it.
             posix_kill(posix_getpid(), SIGKILL);
@@ -208,8 +253,8 @@ final class ForkRunner
             }
 
             $finish(self::ESCAPED);
-        } catch (\Throwable) {
-            $finish(self::ERROR);
+        } catch (\Throwable $e) {
+            $finish(self::ERROR, get_class($e) . ': ' . $e->getMessage());
         }
     }
 
@@ -238,17 +283,25 @@ final class ForkRunner
             }
 
             $this->listen($pid);
-            $byte = $this->live[$pid]['heard'];
+            $heard = $this->live[$pid]['heard'];
+            $byte = $heard === '' ? null : $heard[0];
+            $deadlineKill = $this->live[$pid]['deadlineKill'];
             fclose($child['verdict']);
             unset($this->live[$pid]);
+
+            if ($byte === self::ERROR) {
+                throw new RuntimeException(sprintf('The tool failed while running mutant #%d: %s', $child['id'], substr($heard, 1)));
+            }
+            $signal = $waited === $pid && pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : null;
 
             $finished[$child['id']] = match (true) {
                 $byte === self::KILLED => 'killed',
                 $byte === self::ESCAPED => 'escaped',
-                $byte === self::ERROR => 'error',
                 // -1: the child is gone without a status (already reaped elsewhere), so nothing more is known.
                 $waited !== $pid => 'error',
-                pcntl_wifsignaled($status) && in_array(pcntl_wtermsig($status), [SIGALRM, SIGKILL], true) => 'timeout',
+                $signal === SIGALRM, $signal === SIGKILL && $deadlineKill => 'timeout',
+                // Nobody here sent it: the child's own kill after a verdict that got lost, or the system's.
+                $signal === SIGKILL => 'error',
                 default => 'killed',
             };
         }
@@ -289,8 +342,9 @@ final class ForkRunner
 
         $now = self::now();
         foreach ($this->live as $pid => $child) {
-            if ($child['deadline'] <= $now) {
+            if ($child['deadline'] <= $now && !$child['deadlineKill']) {
                 posix_kill($pid, SIGKILL);
+                $this->live[$pid]['deadlineKill'] = true;
             }
         }
     }
@@ -303,9 +357,10 @@ final class ForkRunner
             return;
         }
 
-        $data = fread($child['verdict'], 16);
-        if ($data !== false && $data !== '' && $child['heard'] === null) {
-            $child['heard'] = $data[0];
+        while (($data = fread($child['verdict'], 8192)) !== false && $data !== '') {
+            if (strlen($child['heard']) <= self::MAX_MESSAGE_BYTES) {
+                $child['heard'] .= $data;
+            }
         }
         $child['closed'] = feof($child['verdict']);
     }

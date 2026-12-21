@@ -197,6 +197,54 @@ final class ForkRunnerTest extends TestCase
         self::assertGreaterThanOrEqual(2100.0, $this->recording()['classes']['Fixture\TestsSlowHook\SlowHookTest']['overheadMs']);
     }
 
+    /**
+     * Tests the plan names but this process's build of the suite does not have (here a data-set name with
+     * the process id) would fail inside the tool in every child; the parent refuses to fork instead.
+     */
+    public function testPlannedTestsMissingFromTheBuildAbortTheRunBeforeForking(): void
+    {
+        $config = 'phpunit.rand.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        foreach ([[], ['--no-warm']] as $options) {
+            [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', ...$options], config: $config);
+
+            self::assertSame(2, $code, implode(' ', $options));
+            self::assertStringContainsString('Fixture\TestsRand\RandTest::testAdd with data set "case ', $err);
+            self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+        }
+    }
+
+    /**
+     * A child that fails inside the tool says so and the run stops instead of scoring it: here PHPUnit,
+     * stopped by a skip in the warm-up, never runs the child's tests.
+     */
+    public function testAChildFailingInsideTheToolAbortsTheRun(): void
+    {
+        $config = 'phpunit.stop.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
+        self::assertSame(2, $code);
+        self::assertStringContainsString('Fixture\TestsStop\BAddTest::testAdd', $err);
+        self::assertStringContainsString('did not run', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+
+        $results = $this->mutate(['--no-warm'], config: $config);
+        self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+    }
+
+    /** Only the parent's kill at the hard deadline and the child's own alarm make a timeout. */
+    public function testChildEndedBySigkillNotFromTheParentIsAnError(): void
+    {
+        $results = $this->mutate([], ['FIXTURE_KILL_CHILDREN' => '1']);
+
+        self::assertSame('error', $results[$this->mutantOn('if ($stop) {', 'IfNegation')]);
+        self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+    }
+
     public function testSigchldIgnoredByTheWarmUpDoesNotChangeResults(): void
     {
         $normal = $this->mutate(['--timeout=1']);

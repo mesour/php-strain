@@ -32,6 +32,10 @@ final class ProcessTest extends TestCase
 
     public function testQuitKeepsRunning(): void
     {
+        // Lets a test show how a child that vanishes without a verdict and without a deadline is classified.
+        if (getenv('FIXTURE_KILL_CHILDREN') === '1' && \Strain\Runtime\M::$id !== 0) {
+            posix_kill(posix_getpid(), SIGKILL);
+        }
         echo 'printed before quit';
         // Deliberately left open: nothing of it may reach the runner's output, even if the process ends here.
         ob_start();
