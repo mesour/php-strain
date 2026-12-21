@@ -229,8 +229,17 @@ final class SchemataRewriterTest extends TestCase
 
     public function testCoalesceLeftAndEmptyArgumentAreNeverWrapped(): void
     {
-        $code = "<?php\nclass F {\n    public static function f(\$a, \$b, \$c) { \$m = []; return [\$m['k'] ?? 1, empty(\$m['x']['y']), \$m['q']['r'] ?? \$b]; }\n}\n";
-        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $code = "<?php\nclass F {\n    public static function f(\$b) { \$m = []; return [\$m['k'] ?? 1, empty(\$m['x']), \$m['q']['r'] ?? \$b]; }\n}\n";
+        // Infection has no mutator for a fetch, so the sites are made by hand.
+        $sites = [];
+        foreach (["\$m['k']", "\$m['x']", "\$m['q']['r']"] as $fetch) {
+            $start = strpos($code, $fetch);
+            $sites[] = new MutationSite('Test', Node\Expr\ArrayDimFetch::class, $start, $start + strlen($fetch) - 1, 3, new Node\Scalar\Int_(7));
+        }
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $sites, 1);
+        foreach ($r->mutants as $m) {
+            self::assertSame('shape', $m->reason);
+        }
         foreach ([$r->recordCode, $r->mutateCode] as $variant) {
             $f = $this->load($variant);
             M::$id = 0;
@@ -238,7 +247,7 @@ final class SchemataRewriterTest extends TestCase
                 throw new \ErrorException($msg, 0, $no);
             });
             try {
-                self::assertSame([1, true, 2], $f::f(1, 2, 3));
+                self::assertSame([1, true, 2], $f::f(2));
             } finally {
                 restore_error_handler();
             }
