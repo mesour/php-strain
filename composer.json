@@ -7,7 +7,7 @@
         "colinodell/json5": "^3.1",
         "nikic/php-parser": "^5.7",
         "infection/infection": "0.35.16",
-        "symfony/finder": "^8.2"
+        "symfony/finder": "^6.4 || ^7.4 || ^8.0"
     },
     "require-dev": {
         "phpunit/phpunit": "^11.5"
