@@ -19,7 +19,10 @@
 #   INFECTION_ARGS  extra Infection options (default: --with-uncovered, so both tools report the same mutants)
 #   STRAIN_ARGS     extra php-strain options
 #   PHP_ARGS        options for the PHP binary of both tools, e.g. "-d memory_limit=-1"
-#   PHP_ARGS        options for the PHP binary of both tools, e.g. "-d memory_limit=-1"
+#   INFECTION_XDEBUG_MODE  XDEBUG_MODE for Infection (default: coverage; its mutant processes run without
+#                   Xdebug either way, see bench/README.md). With PCOV: BENCH_IMAGE=<image built with PCOV=1>,
+#                   INFECTION_XDEBUG_MODE=off, INFECTION_ARGS="--with-uncovered --initial-tests-php-options='-d pcov.enabled=1'"
+#
 set -euo pipefail
 export LC_ALL=C
 
@@ -39,6 +42,7 @@ out="${BENCH_OUT:-${TMPDIR:-/tmp}/strain-bench}"
 infection_args="${INFECTION_ARGS---with-uncovered}"
 strain_args="${STRAIN_ARGS:-}"
 php_args="${PHP_ARGS:-}"
+infection_xdebug_mode="${INFECTION_XDEBUG_MODE:-coverage}"
 : "${INFECTION_PHAR:?set INFECTION_PHAR to the path of infection.phar}"
 phar_dir="$(cd "$(dirname "$INFECTION_PHAR")" && pwd)"
 phar_name="$(basename "$INFECTION_PHAR")"
@@ -79,7 +83,7 @@ for i in $(seq 1 "$runs"); do
     for tool in $tools; do
         log="$out/$tag-$tool-$i.log"
         if [ "$tool" = infection ]; then
-            cmd="XDEBUG_MODE=coverage php $php_args /infection/$phar_name --configuration=$config --threads=$threads --no-progress --no-interaction --logger-json=/bench/$tag-infection.json $infection_args > /bench/$tag-infection-$i.log 2>&1"
+            cmd="XDEBUG_MODE=$infection_xdebug_mode php $php_args /infection/$phar_name --configuration=$config --threads=$threads --no-progress --no-interaction --logger-json=/bench/$tag-infection.json $infection_args > /bench/$tag-infection-$i.log 2>&1"
         else
             cmd="php $php_args /strain/bin/strain --configuration=$config --threads=$threads --tmp-dir=/work/strain --log-json=/bench/$tag-strain.json --no-progress $strain_args > /bench/$tag-strain-$i.log 2>&1; c=\$?; cp /work/strain/cache/manifest.json /bench/$tag-strain-manifest.json; (exit \$c)"
         fi

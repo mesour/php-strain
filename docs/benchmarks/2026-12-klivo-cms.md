@@ -9,7 +9,16 @@ nástroje skripty v `bench/` (`run.sh`, `compare.php`, `phases.php`).
 - Na stejném Dockeru po celou dobu běžely cizí kontejnery (jeden z nich trvale kolem 86 % jednoho
   jádra), load average 4–6. Časy jsou proto zatížené šumem a spíš pesimistické pro oba nástroje.
 - Obraz `strain-bench` (`bench/Dockerfile`) nad obrazem projektu: PHP 8.4 ZTS, PHPUnit 11.5.53,
-  Xdebug vypnutý (`XDEBUG_MODE=off`), Infection ho zapíná jen pro sebe (`XDEBUG_MODE=coverage`).
+  Xdebug načtený, ale vypnutý (`xdebug.mode=off`). Varianta `strain-bench-pcov` (`PCOV=1`) má navíc
+  PCOV, ve výchozím stavu vypnutý (`pcov.enabled=0`).
+- Infection a Xdebug: v hlavním měření dostává Infection `XDEBUG_MODE=coverage`. Jeho procesy
+  s mutanty tu proměnnou dědí, ale Xdebug v nich **načtený není**: Infection se přes XdebugHandler
+  restartuje s dočasným `php.ini` (`PHPRC=/tmp/…`, prázdný `PHP_INI_SCAN_DIR`), ve kterém je
+  `zend_extension=xdebug` zakomentované, a stejné prostředí předává procesům s mutanty. Ověřeno
+  za běhu: prostředí procesu `phpunit` s mutantem přečtené z `/proc/<pid>/environ`, PHP spuštěné
+  se stejným `PHPRC`/`PHP_INI_SCAN_DIR` hlásí `extension_loaded('xdebug') === false`. Xdebug tedy
+  běží jen v úvodním běhu s pokrytím, který na Automations trvá samostatně 1,70 s (s PCOV 0,76 s,
+  bez pokrytí 0,40 s).
 - Infection 0.35.16 (phar), s `--with-uncovered`, aby vypsal i nepokryté mutanty; bez něj nebyl
   rychlejší (Automations: 154,68 s s 1 procesem, 63,55 s s 9 procesy).
 - Každý běh v čerstvém kontejneru: kopie projektu připojená jen pro čtení, `temp/`, `log/`
@@ -22,14 +31,28 @@ nástroje skripty v `bench/` (`run.sh`, `compare.php`, `phases.php`).
 
 ## Modul Automations
 
-Zdroj `src/Automations`, testy `tests/Unit/Automations`, profil `@default`.
+Zdroj `src/Automations`, testy `tests/Unit/Automations`, profil `@default`. Zrychlení je zaokrouhlené
+dolů.
+
+Hlavní čísla: Infection v nejvýhodnějším nastavení, které jsem našel – pokrytí přes PCOV jen
+v úvodním běhu (`INFECTION_XDEBUG_MODE=off`, `--initial-tests-php-options="-d pcov.enabled=1"`,
+obraz `strain-bench-pcov`), procesy s mutanty bez Xdebugu i bez PCOV:
 
 | procesů | Infection (běhy) | Infection medián | php-strain (běhy) | php-strain medián | zrychlení |
 |---|---|---|---|---|---|
-| 1 | 133,07 / 132,25 / 131,76 s | 132,25 s | 7,13 / 6,75 / 8,30 s | 7,13 s | **18,5×** |
-| 9 | 58,52 / 58,25 / 57,33 s | 58,25 s | 3,55 / 3,44 / 3,45 s | 3,45 s | **16,9×** |
+| 1 | 126,83 / 128,22 / 128,85 s | 128,22 s | 6,17 / 7,93 / 7,50 s | 7,50 s | **17,0×** |
+| 9 | 56,26 / 57,15 / 57,15 s | 57,15 s | 3,54 / 3,50 / 3,42 s | 3,50 s | **16,3×** |
 
-Cíl ≥ 8× je splněný při obou počtech procesů.
+Vedlejší řádky – Infection s pokrytím přes Xdebug (`XDEBUG_MODE=coverage`, obraz `strain-bench`):
+
+| procesů | Infection (běhy) | Infection medián | php-strain (běhy) | php-strain medián | zrychlení |
+|---|---|---|---|---|---|
+| 1 | 133,07 / 132,25 / 131,76 s | 132,25 s | 7,13 / 6,75 / 8,30 s | 7,13 s | 18,5× |
+| 9 | 58,52 / 58,25 / 57,33 s | 58,25 s | 3,55 / 3,44 / 3,45 s | 3,45 s | 16,8× |
+
+Cíl ≥ 8× je splněný při obou počtech procesů i v nastavení nejvýhodnějším pro Infection.
+Rozdíl mezi ovladači pokrytí je u Infection jen 3–4 s, protože úvodní běh trvá 1–2 s a zbytek
+času jdou procesy s mutanty, které Xdebug nemají v žádném z obou nastavení.
 
 Rozpad php-strain (`bench/phases.php`, samostatný běh):
 
@@ -46,7 +69,21 @@ Samostatný běh se od mediánu výše liší šumem (1 proces 8,30 s proti 7,13
 
 ### Shoda s Infection
 
-Klíč mutantu je soubor, řádek, mutátor a normalizovaný diff (viz `bench/README.md`).
+Mutant se páruje podle souboru, řádku, mutátoru a diffu; dva mutanty jsou společné jen tehdy,
+když jejich diffy ukazují stejnou mutaci. Podle pořadí v reportu se nepáruje nic (první verze
+`compare.php` to dělala u mutantů se stejným souborem, řádkem a mutátorem, jejichž diffy se
+lišily, a nevypisovala, kolik takových párů bylo – na Automations jich bylo 688, takže čísla
+z té verze nebyla doložená). Nástroje tisknou diffy různě (Infection přetiskne celý soubor
+a ukazuje kontext, php-strain ukazuje zdroj mutovaného uzlu proti jeho vytištěné mutaci), proto
+se páruje ve třech krocích popsaných v `bench/README.md`; počet párů z každého kroku:
+
+| krok párování (včetně `unsupported`) | párů |
+|---|---|
+| shodný diff (přidané a odebrané řádky, sjednocené mezery) | 1721 |
+| stejná změna tokenů ve slučitelném kontextu | 594 |
+| totéž bez závorek a s literály podle hodnoty | 94 |
+
+Výsledek (stejný při 1 i 9 procesech a při obou ovladačích pokrytí, kromě shody stavu):
 
 | | počet |
 |---|---|
@@ -55,7 +92,13 @@ Klíč mutantu je soubor, řádek, mutátor a normalizovaný diff (viz `bench/RE
 | společné mutanty | 2167 |
 | mutanty Infection, které php-strain přeskočil jako `unsupported` | 242 |
 | vygenerováno z mutantů Infection, které nejsou `unsupported` | **100,00 %** |
-| shoda stavu na společných mutantech | **99,91 %** (2165 z 2167) |
+| shoda stavu na společných mutantech, Infection s PCOV | **100,00 %** (2167 z 2167) |
+| shoda stavu na společných mutantech, Infection s Xdebugem | **99,91 %** (2165 z 2167) |
+
+Kontrola párování: v kroku 1 nemá žádné místo (soubor, řádek, mutátor) stejný diff víckrát
+na kterékoli straně a kroky 2 a 3 párují jen jediného kandidáta, takže každý z 2409 párů je
+jednoznačný. Všech 688 párů z kroků 2 a 3 má na obou stranách stejný stav; oba rozdíly při
+Xdebugu níže jsou páry z kroku 1 (shodný diff).
 
 Skóre: Infection MSI 45,83 %, pokrytí 65 %, covered MSI 70,05 % (2409 mutantů včetně těch,
 které php-strain neumí). php-strain MSI 44,07 %, pokrytí 65,07 %, covered MSI 67,73 %
@@ -64,18 +107,20 @@ které Infection počítá a php-strain ne.
 
 Vysvětlení všech rozdílů:
 
-1. `src/Automations/Executor/GraphExecutor.php:1068 Identical uncovered→escaped` a
-   `:1069 NotIdentical uncovered→escaped`. Podmínka `if` přes několik řádků, kterou testy
-   vyhodnotí jen do prvního operandu (zkrácené vyhodnocení). Infection bere pokrytí po řádcích,
-   takže mutanty na nevyhodnocených řádcích jsou pro něj nepokryté. php-strain v srovnávacím
-   režimu sonduje po příkazech: příkaz `if` proběhl, mutant nebyl zasažen, počítá se jako
-   `escaped`. V přesném režimu (`--precise`) vyjde `uncovered` jako u Infection. Je to vědomý
-   rozdíl modelu pokrytí (příkaz vs. řádek), ne chyba.
+1. Jen při pokrytí přes Xdebug: `src/Automations/Executor/GraphExecutor.php:1068 Identical
+   uncovered→escaped` a `:1069 NotIdentical uncovered→escaped`. Podmínka `if` přes několik řádků,
+   kterou testy vyhodnotí jen do prvního operandu (zkrácené vyhodnocení). Infection bere pokrytí po
+   řádcích a Xdebug nevyhodnocené řádky podmínky nehlásí jako pokryté, takže mutanty na nich jsou
+   `uncovered`. PCOV tyto řádky hlásí jako pokryté a Infection pak dává `escaped` – stejně jako
+   php-strain, který ve srovnávacím režimu sonduje po příkazech (příkaz `if` proběhl, mutant nebyl
+   zasažen). V přesném režimu (`--precise`) dává php-strain `uncovered` jako Infection s Xdebugem.
+   Rozdíl tedy závisí na ovladači pokrytí Infection, ne na chybě php-strain.
 2. 44× `PublicVisibility` jen v php-strain. Infection nemutuje viditelnost metod, které
    implementují metodu rozhraní nebo předka; zjišťuje to reflexí tříd projektu. Kompilátor
    php-strain třídy projektu nenačítá (běží bez autoloadu projektu), takže tyto mutanty vytvoří.
    Protože `PublicVisibility` zatím neumí přepínačem zapsat, končí jako `unsupported` a do
-   výsledku se nepočítají. Cíl „žádné navíc“ je tedy splněný jen díky tomu; až plán 2 přidá
+   výsledku se nepočítají. Cíl „žádné navíc“ je tedy splněný jen s výhradou: php-strain těchto
+   44 mutantů vytváří, jen je nespouští ani nepočítá; až plán 2 přidá
    přepínač pro viditelnost, bude kompilátor potřebovat reflexi projektu (nebo vlastní hierarchii
    tříd), jinak vzniknou mutanty navíc.
 
@@ -98,19 +143,32 @@ Zbývá 7038 testů, které v kontejneru projdou za 117 s (3 přeskočené).
 
 | | Infection | php-strain |
 |---|---|---|
-| čas (9 procesů) | **nedoběhl**: zabit po 2356,94 s (exit 9), viz níže | 1390,44 s (1390,44 / 1386,27 / 1390,87) |
-| mutantů | neznámo (do pádu vyhodnotil asi 13 285) | 77 489 vytvořeno, 68 195 počítáno, 9291 `unsupported`, 3 mimo dosah |
+| čas (9 procesů) | **nedoběhl** ani jednou, viz níže | 1390,44 s (1390,44 / 1386,27 / 1390,87) |
+| mutantů | neznámo | 77 489 vytvořeno, 68 195 počítáno, 9291 `unsupported`, 3 mimo dosah |
 | skóre | – | MSI 38,99 %, pokrytí 56,94 %, covered MSI 68,47 % |
 
-**Nález: cíl zrychlení na celé sadě nejde potvrdit a podle dostupných čísel je dolní mez jen
-1,7×.** Infection na celé sadě v tomto prostředí nedoběhl. První pokus spadl na limitu paměti
-512 MiB v hlavním procesu po zhruba 17 350 mutantech (2604 s). Druhý s `memory_limit=-1`
-skončil po 2356,94 s s exit 9 (proces zabitý signálem, nejspíš OOM killerem VM s 9,7 GiB,
-na které běží i cizí kontejnery) po zhruba 13 285 mutantech. JSON report tak není a srovnání
-mutant po mutantu na celé sadě nebylo možné; srovnání stojí jen na Automations. Samotný úvodní
-běh Infection s pokrytím trval kolem 38 minut (z výpisu procesů), tedy déle než celý běh
-php-strain. Skutečné zrychlení je proto vyšší než 1,7×, ale změřené není a cíl ≥ 5× z kroku 5 zadání
-neprokazuji.
+**Nález: cíl zrychlení ≥ 5× na celé sadě není prokázaný; doložená dolní mez je 1,7×**
+(2356,94 s / 1390,44 s). Infection na celé sadě v tomto prostředí nedoběhl:
+
+| běh Infection | konec | výsledků v průběhovém výpisu | z toho `U` (nepokryté, bez procesu) | spuštěných mutantů (`.`, `M`, `T`, `E`) |
+|---|---|---|---|---|
+| 1 (`memory_limit` 512 MiB) | po 2604,61 s: „Allowed memory size of 536870912 bytes exhausted“ v hlavním procesu | 17 391 | 11 329 | 6 062 |
+| 2 (`memory_limit=-1`) | po 2356,94 s s exit 9 (proces zabitý signálem, nejspíš OOM killerem VM s 9,7 GiB) | 13 285 | 9 610 | 3 675 |
+
+Čísla výsledků jsou znaky průběhového výpisu Infection v logu (jeden znak na hotový mutant,
+`U` znamená nepokrytý mutant, pro který se žádný proces nespouští). Celkový počet mutantů Infection
+nevypsal, protože je generuje průběžně. Běh 1 běžel bez souběžné zátěže z mé strany (skončil
+v 07:11:30, souběh s php-strain nastal až potom – ten běh Infection jsem zastavil a nehlásím ho
+a souběžný běh php-strain 1545 s jsem zahodil). Běh 2 běžel sám.
+
+Délka úvodního běhu s pokrytím: v běhu 1 ukazoval `ps` v kontejneru proces úvodního běhu PHPUnit
+ještě v čase 37:45 od startu a při další kontrole asi o 3 minuty později už běžely procesy
+s mutanty; do pádu ve 43:25 tak na fázi mutací zbylo nejvýš asi 5,5 minuty (6 062 spuštěných
+mutantů, s 9 procesy asi 18 za sekundu). V běhu 2 log ve 26. minutě ještě hlásil
+„Running initial tests“; přesnější čas nemám. Úvodní běh v běhu 1 sám trval déle než celý běh
+php-strain, ale protože Infection nedoběhl, jeho celkový čas neznám a vyšší zrychlení než 1,7×
+netvrdím. JSON report Infection neexistuje, takže srovnání mutant po mutantu na celé sadě nebylo
+možné; srovnání stojí jen na Automations.
 
 Rozpad php-strain (`bench/phases.php`, samostatný běh, 9 procesů):
 
@@ -125,7 +183,7 @@ Rozpad php-strain (`bench/phases.php`, samostatný běh, 9 procesů):
 
 Kam jde čas php-strain na celé sadě:
 
-- Záznamový běh (jeden proces) trvá kolem 645 s proti 117 s čisté sady, tedy 5,5×. Téměř celé
+- Záznamový běh (jeden proces) trvá 633,98 s proti 117 s čisté sady, tedy 5,4×. Téměř celé
   zpomalení dělají dvě třídy, které procházejí celý prostor vstupů stavitele webu:
   `Tests\Unit\Build\SkeletonInvariantsTest` (416 s proti 70 s) a
   `Tests\Unit\Build\Specs\OnePageInvariantsTest` (215 s proti 42 s). Záznamová varianta volá
@@ -194,8 +252,9 @@ Každá je samostatný commit s testem.
 
 | cíl | výsledek |
 |---|---|
-| zrychlení ≥ 8× (Automations, stejné procesy) | splněno: 18,5× (1 proces), 16,9× (9 procesů) |
-| ≥ 99 % mutantů Infection, žádné navíc | splněno: 100 %; 44 navíc jen jako `unsupported` (viz výše) |
-| shoda stavu ≥ 99 % | splněno: 99,91 %, oba rozdíly vysvětlené |
+| zrychlení ≥ 8× (Automations, stejné procesy) | splněno: 17,0× (1 proces), 16,3× (9 procesů) s Infection v nejvýhodnějším nastavení (PCOV); s Xdebugem 18,5× a 16,8× |
+| ≥ 99 % mutantů Infection | splněno: 100 % (párování jen podle obsahu diffu) |
+| žádné mutanty navíc | splněno s výhradou: php-strain vytváří 44 `PublicVisibility` navíc; nepočítají se jen proto, že jsou `unsupported` |
+| shoda stavu ≥ 99 % | splněno: 100,00 % (Infection s PCOV), 99,91 % (Infection s Xdebugem, oba rozdíly vysvětlené) |
 | `--check-warm` | 0 rozdílů |
-| celá unit sada, zrychlení ≥ 5× | **neprokázáno**: Infection nedoběhl (paměť), dolní mez 1,7×; php-strain 1390 s, z toho záznam ~645 s |
+| celá unit sada, zrychlení ≥ 5× | **neprokázáno**: Infection nedoběhl (paměť), doložená dolní mez 1,7×; php-strain 1390 s, z toho záznam 634 s |
