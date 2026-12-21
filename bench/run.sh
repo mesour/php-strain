@@ -19,6 +19,7 @@
 #   INFECTION_ARGS  extra Infection options (default: --with-uncovered, so both tools report the same mutants)
 #   STRAIN_ARGS     extra php-strain options
 #   PHP_ARGS        options for the PHP binary of both tools, e.g. "-d memory_limit=-1"
+#   PHP_ARGS        options for the PHP binary of both tools, e.g. "-d memory_limit=-1"
 set -euo pipefail
 export LC_ALL=C
 
