@@ -11,6 +11,10 @@ use PHPUnit\Event\Code\Test as TestValue;
 use PHPUnit\Event\Facade as EventFacade;
 use PHPUnit\Event\Test\AfterLastTestMethodErrored;
 use PHPUnit\Event\Test\AfterLastTestMethodErroredSubscriber;
+use PHPUnit\Event\Test\ConsideredRisky;
+use PHPUnit\Event\Test\ConsideredRiskySubscriber;
+use PHPUnit\Event\Test\DeprecationTriggered;
+use PHPUnit\Event\Test\DeprecationTriggeredSubscriber;
 use PHPUnit\Event\Test\BeforeFirstTestMethodErrored;
 use PHPUnit\Event\Test\BeforeFirstTestMethodErroredSubscriber;
 use PHPUnit\Event\Test\Errored;
@@ -21,17 +25,32 @@ use PHPUnit\Event\Test\Finished;
 use PHPUnit\Event\Test\FinishedSubscriber;
 use PHPUnit\Event\Test\MarkedIncomplete;
 use PHPUnit\Event\Test\MarkedIncompleteSubscriber;
+use PHPUnit\Event\Test\NoticeTriggered;
+use PHPUnit\Event\Test\NoticeTriggeredSubscriber;
+use PHPUnit\Event\Test\PhpDeprecationTriggered;
+use PHPUnit\Event\Test\PhpDeprecationTriggeredSubscriber;
+use PHPUnit\Event\Test\PhpNoticeTriggered;
+use PHPUnit\Event\Test\PhpNoticeTriggeredSubscriber;
+use PHPUnit\Event\Test\PhpunitDeprecationTriggered;
+use PHPUnit\Event\Test\PhpunitDeprecationTriggeredSubscriber;
+use PHPUnit\Event\Test\PhpunitErrorTriggered;
+use PHPUnit\Event\Test\PhpunitErrorTriggeredSubscriber;
+use PHPUnit\Event\Test\PhpunitWarningTriggered;
+use PHPUnit\Event\Test\PhpunitWarningTriggeredSubscriber;
 use PHPUnit\Event\Test\PhpWarningTriggered;
 use PHPUnit\Event\Test\PhpWarningTriggeredSubscriber;
 use PHPUnit\Event\Test\PreparationStarted;
 use PHPUnit\Event\Test\PreparationStartedSubscriber;
 use PHPUnit\Event\Test\Skipped;
 use PHPUnit\Event\Test\SkippedSubscriber;
+use PHPUnit\Event\Test\WarningTriggered;
+use PHPUnit\Event\Test\WarningTriggeredSubscriber;
 use PHPUnit\Event\TestSuite\Skipped as SuiteSkipped;
 use PHPUnit\Event\TestSuite\SkippedSubscriber as SuiteSkippedSubscriber;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\TestSuite;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
+use PHPUnit\Runner\IssueFilter;
 use PHPUnit\Runner\ResultCache\NullResultCache;
 use PHPUnit\Runner\TestSuiteSorter;
 use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
@@ -77,8 +96,14 @@ final class PhpUnitAdapter
     /** Whether a class-level hook (before- or after-class) of the running runClass() errored. */
     private bool $classHookErrored = false;
 
-    private function __construct(private readonly Configuration $configuration)
-    {
+    /**
+     * @param array<string, bool> $failsOn issue kind => whether it makes PHPUnit's run fail, see failingIssues()
+     */
+    private function __construct(
+        private readonly Configuration $configuration,
+        private readonly array $failsOn,
+        private readonly ?IssueFilter $issueFilter,
+    ) {
     }
 
     /** Loads the configuration and bootstrap and seals PHPUnit's event system; once per process. */
@@ -90,7 +115,11 @@ final class PhpUnitAdapter
         self::$booted = true;
 
         $configuration = (new Builder())->build(['phpunit', '--configuration', $phpunitXmlPath, '--do-not-cache-result']);
-        $adapter = new self($configuration);
+        $adapter = new self(
+            $configuration,
+            self::failingIssues($configuration),
+            class_exists(IssueFilter::class) ? new IssueFilter($configuration->source()) : null,
+        );
 
         self::silently(static function () use ($configuration): void {
             (new PhpHandler())->handle($configuration->php());
@@ -109,6 +138,44 @@ final class PhpUnitAdapter
         EventFacade::instance()->seal();
 
         return $adapter;
+    }
+
+    /**
+     * Which issues of a passing test make the run fail, as PHPUnit's exit code decides it when
+     * Infection runs it: Infection adds failOnRisky="true" and failOnWarning="true" to phpunit.xml
+     * when they are not there, everything else follows the configuration.
+     *
+     * @return array<string, bool>
+     */
+    private static function failingIssues(Configuration $configuration): array
+    {
+        $all = method_exists($configuration, 'failOnAllIssues') && $configuration->failOnAllIssues();
+        $failsOn = static function (string $name, bool $whenMissing = false) use ($configuration, $all): bool {
+            $method = 'failOn' . $name;
+            $on = method_exists($configuration, $method) ? $configuration->$method() : $whenMissing;
+            $off = 'doNotFailOn' . $name;
+
+            return ($all || $on) && !(method_exists($configuration, $off) && $configuration->$off());
+        };
+
+        $root = null;
+        if ($configuration->hasConfigurationFile()) {
+            $document = new \DOMDocument();
+            $root = @$document->load($configuration->configurationFile()) ? $document->documentElement : null;
+        }
+        $setByInfection = static fn (string $name): bool => $root === null || !$root->hasAttribute('failOn' . $name);
+
+        return [
+            'risky' => $setByInfection('Risky') || $failsOn('Risky'),
+            'warning' => $setByInfection('Warning') || $failsOn('Warning'),
+            'deprecation' => $failsOn('Deprecation'),
+            'notice' => $failsOn('Notice'),
+            'incomplete' => $failsOn('Incomplete'),
+            'skipped' => $failsOn('Skipped'),
+            'phpunitDeprecation' => $failsOn('PhpunitDeprecation'),
+            // PHPUnit 11 versions without the setting fail on PHPUnit warnings.
+            'phpunitWarning' => $failsOn('PhpunitWarning', true),
+        ];
     }
 
     /**
@@ -239,17 +306,56 @@ final class PhpUnitAdapter
             public function __construct(private readonly Closure $on) {}
             public function notify(Errored $event): void { ($this->on)('fail', $event->test()); }
         });
-        $facade->registerSubscriber(new class ($on) implements SkippedSubscriber {
+        $facade->registerSubscriber(new class ($on) implements PhpunitErrorTriggeredSubscriber {
             public function __construct(private readonly Closure $on) {}
-            public function notify(Skipped $event): void { ($this->on)('skip', $event->test()); }
+            public function notify(PhpunitErrorTriggered $event): void { ($this->on)('fail', $event->test()); }
         });
-        $facade->registerSubscriber(new class ($on) implements MarkedIncompleteSubscriber {
-            public function __construct(private readonly Closure $on) {}
-            public function notify(MarkedIncomplete $event): void { ($this->on)('skip', $event->test()); }
+
+        // A skipped or incomplete test is also an issue when the configuration fails on it.
+        $issue = $this->onIssue(...);
+        $facade->registerSubscriber(new class ($on, $issue) implements SkippedSubscriber {
+            public function __construct(private readonly Closure $on, private readonly Closure $issue) {}
+            public function notify(Skipped $event): void { ($this->on)('skip', $event->test()); ($this->issue)('skipped', $event->test()); }
         });
-        $facade->registerSubscriber(new class ($on) implements PhpWarningTriggeredSubscriber {
-            public function __construct(private readonly Closure $on) {}
-            public function notify(PhpWarningTriggered $event): void { ($this->on)('warn', $event->test()); }
+        $facade->registerSubscriber(new class ($on, $issue) implements MarkedIncompleteSubscriber {
+            public function __construct(private readonly Closure $on, private readonly Closure $issue) {}
+            public function notify(MarkedIncomplete $event): void { ($this->on)('skip', $event->test()); ($this->issue)('incomplete', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements ConsideredRiskySubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(ConsideredRisky $event): void { ($this->issue)('risky', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements PhpWarningTriggeredSubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(PhpWarningTriggered $event): void { ($this->issue)('warning', $event->test(), $event); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements WarningTriggeredSubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(WarningTriggered $event): void { ($this->issue)('warning', $event->test(), $event); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements PhpDeprecationTriggeredSubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(PhpDeprecationTriggered $event): void { ($this->issue)('deprecation', $event->test(), $event); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements DeprecationTriggeredSubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(DeprecationTriggered $event): void { ($this->issue)('deprecation', $event->test(), $event); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements PhpNoticeTriggeredSubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(PhpNoticeTriggered $event): void { ($this->issue)('notice', $event->test(), $event); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements NoticeTriggeredSubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(NoticeTriggered $event): void { ($this->issue)('notice', $event->test(), $event); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements PhpunitWarningTriggeredSubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(PhpunitWarningTriggered $event): void { ($this->issue)('phpunitWarning', $event->test()); }
+        });
+        $facade->registerSubscriber(new class ($issue) implements PhpunitDeprecationTriggeredSubscriber {
+            public function __construct(private readonly Closure $issue) {}
+            public function notify(PhpunitDeprecationTriggered $event): void { ($this->issue)('phpunitDeprecation', $event->test()); }
         });
         $facade->registerSubscriber(new class ($on) implements FinishedSubscriber {
             public function __construct(private readonly Closure $on) {}
@@ -271,7 +377,29 @@ final class PhpUnitAdapter
         });
     }
 
-    /** @param 'start'|'fail'|'skip'|'warn'|'finish' $kind */
+    /**
+     * Notes an issue of a test when it makes the run fail. Warnings, notices and deprecations pass
+     * PHPUnit's own filter first (suppressed with @, outside the source when restricted, ignored by
+     * a test), and those in the baseline never count, as in PHPUnit's result.
+     */
+    private function onIssue(string $kind, TestValue $test, ?object $event = null): void
+    {
+        if (!$this->failsOn[$kind]) {
+            return;
+        }
+        if ($event !== null) {
+            if ($event->ignoredByBaseline()) {
+                return;
+            }
+            if ($this->issueFilter !== null ? !$this->issueFilter->shouldBeProcessed($event) : $event->wasSuppressed()) {
+                return;
+            }
+        }
+
+        $this->onTestEvent('warn', $test);
+    }
+
+    /** @param 'start'|'fail'|'skip'|'warn'|'finish' $kind 'warn' is any issue that fails the run */
     private function onTestEvent(string $kind, TestValue $test): void
     {
         $id = $this->run['ids'][$test->id()] ?? null;
@@ -324,8 +452,9 @@ final class PhpUnitAdapter
 
         $outcome = match (true) {
             $this->currentFailed => Outcome::Fail,
-            $this->currentSkipped => Outcome::Skipped,
+            // An issue fails the run even when the test was skipped after it.
             $this->currentWarned => Outcome::Warned,
+            $this->currentSkipped => Outcome::Skipped,
             default => Outcome::Pass,
         };
 

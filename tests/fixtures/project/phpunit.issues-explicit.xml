@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Explicit failOn* attributes, which Infection keeps as they are. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnRisky="false"
+         failOnWarning="false"
+         failOnDeprecation="true"
+         failOnNotice="true"
+         failOnSkipped="true">
+    <testsuites>
+        <testsuite name="issues">
+            <directory>tests-issues</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

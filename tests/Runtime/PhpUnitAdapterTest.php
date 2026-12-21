@@ -19,6 +19,7 @@ final class PhpUnitAdapterTest extends TestCase
     private const BROKEN = 'Fixture\TestsOutcomes\BrokenClassSetUpTest';
     private const BROKEN_TEARDOWN = 'Fixture\TestsOutcomes\BrokenClassTearDownTest';
     private const SETUP_ERROR = 'Fixture\TestsOutcomes\SetUpErrorTest';
+    private const ISSUES = 'Fixture\TestsIssues\IssuesTest';
 
     /**
      * Scenario helper: runs one class and records start/end events in callback order;
@@ -80,6 +81,41 @@ final class PhpUnitAdapterTest extends TestCase
             ['start', "$o::testTriggersWarning"], ['end', "$o::testTriggersWarning", 'warned'],
             ['start', "$o::testIsSkipped"], ['end', "$o::testIsSkipped", 'skipped'],
         ], $events);
+    }
+
+    /**
+     * Infection decides by PHPUnit's exit code and adds failOnRisky and failOnWarning to phpunit.xml
+     * when they are missing; the other failOn* settings keep PHPUnit's defaults. Suppressed warnings
+     * never count, as PHPUnit's own issue filter drops them.
+     */
+    public function testIssuesFailTheTestAsInfectionsPhpunitRunWould(): void
+    {
+        $events = $this->scenario('phpunit.issues.xml', '$adapter->build(); return $run(\'' . self::ISSUES . '\');');
+
+        self::assertSame([
+            'testSuppressedWarning' => 'pass',
+            'testPhpWarning' => 'warned',
+            'testUserWarning' => 'warned',
+            'testRisky' => 'warned',
+            'testDeprecation' => 'pass',
+            'testNotice' => 'pass',
+            'testSkipped' => 'skipped',
+        ], self::endOutcomes($events, self::ISSUES));
+    }
+
+    public function testExplicitFailOnSettingsOfPhpunitXmlAreKept(): void
+    {
+        $events = $this->scenario('phpunit.issues-explicit.xml', '$adapter->build(); return $run(\'' . self::ISSUES . '\');');
+
+        self::assertSame([
+            'testSuppressedWarning' => 'pass',
+            'testPhpWarning' => 'pass',
+            'testUserWarning' => 'pass',
+            'testRisky' => 'pass',
+            'testDeprecation' => 'warned',
+            'testNotice' => 'warned',
+            'testSkipped' => 'warned',
+        ], self::endOutcomes($events, self::ISSUES));
     }
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void
@@ -254,6 +290,22 @@ final class PhpUnitAdapterTest extends TestCase
 
         self::assertSame([['start', "$c::testEchoingTest"], ['end', "$c::testEchoingTest", 'pass']], $calc);
         self::assertSame('done', $outcomes);
+    }
+
+    /**
+     * @param list<array{0: string, 1: string, 2?: string}> $events
+     * @return array<string, string> test method => outcome of its end event
+     */
+    private static function endOutcomes(array $events, string $class): array
+    {
+        $outcomes = [];
+        foreach ($events as $event) {
+            if ($event[0] === 'end') {
+                $outcomes[substr($event[1], strlen($class) + 2)] = $event[2];
+            }
+        }
+
+        return $outcomes;
     }
 
     /**
