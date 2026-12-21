@@ -151,6 +151,146 @@ final class SourceInterceptorTest extends TestCase
         self::assertStringNotContainsString('call failed', implode("\n", $warnings));
     }
 
+    /**
+     * With no error handler (a bootstrap, a data provider), a handler that removes itself while it runs is
+     * put back by PHP once it returns; PHPUnit then finds a foreign handler and does not install its own,
+     * so warnings stop failing tests. So nothing may be left behind.
+     */
+    public function testFailedOpenWithoutAnErrorHandlerLeavesNoHandlerBehind(): void
+    {
+        $result = $this->inSubprocess(<<<'PHP'
+            $left = [];
+            foreach ([
+                'fopen' => fn () => @fopen($dir . '/missing.txt', 'r'),
+                'file_get_contents' => fn () => @file_get_contents($dir . '/missing.txt'),
+                'include' => fn () => @include $dir . '/missing.php',
+                'opendir' => fn () => @opendir($dir . '/missing-dir'),
+                'parse_ini_file' => fn () => @parse_ini_file($dir . '/missing.ini'),
+            ] as $name => $call) {
+                $call();
+                if (top() !== null) {
+                    $left[] = $name;
+                    restore_error_handler();
+                }
+            }
+            return $left;
+            PHP);
+
+        self::assertSame([], $result);
+    }
+
+    /** A failed include keeps PHP's two warnings, both reach the handler below, and the stack is as before. */
+    public function testFailedIncludeReachesThePreviousHandlerAndRestoresIt(): void
+    {
+        $result = $this->inSubprocess(<<<'PHP'
+            $seen = [];
+            $previous = static function (int $no, string $message) use (&$seen): bool {
+                $seen[] = $message;
+                return true;
+            };
+            set_error_handler($previous);
+            $value = include $dir . '/missing.php';
+            return ['value' => $value, 'seen' => $seen, 'previousOnTop' => top() === $previous];
+            PHP);
+
+        self::assertFalse($result['value']);
+        self::assertTrue($result['previousOnTop']);
+        self::assertCount(2, $result['seen']);
+        self::assertStringContainsString('No such file or directory', $result['seen'][0]);
+        self::assertStringContainsString('Failed opening', $result['seen'][1]);
+    }
+
+    /** A previous handler that returns false hands the native warning on to PHP's standard handler. */
+    public function testPreviousHandlerReturningFalseLeavesTheNativeWarningToPhp(): void
+    {
+        $result = $this->inSubprocess(<<<'PHP'
+            $calls = 0;
+            $previous = static function () use (&$calls): bool {
+                $calls++;
+                return false;
+            };
+            set_error_handler($previous);
+            @fopen($dir . '/missing.txt', 'r');
+            return ['calls' => $calls, 'last' => error_get_last()['message'] ?? null, 'previousOnTop' => top() === $previous];
+            PHP);
+
+        self::assertSame(1, $result['calls']);
+        self::assertStringContainsString('No such file or directory', (string) $result['last']);
+        self::assertTrue($result['previousOnTop']);
+    }
+
+    /**
+     * When PHP does not follow the failed open with its generic warning (here: the wrapper is called
+     * directly), the swallowing handler must neither hide other errors from the handler below while it
+     * is on top nor stay there past the next file operation.
+     */
+    public function testSwallowingHandlerLeftOnTopForwardsEverythingAndGoesAwayOnTheNextFileOperation(): void
+    {
+        $result = $this->inSubprocess(<<<'PHP'
+            $seen = [];
+            $previous = static function (int $no, string $message) use (&$seen): bool {
+                // As real handlers do, errors silenced with @ are left alone.
+                if ((error_reporting() & $no) === 0) {
+                    return false;
+                }
+                $seen[] = $no . ' ' . $message;
+                return true;
+            };
+            set_error_handler($previous);
+            $opened = null;
+            (new \Strain\Runtime\SourceInterceptor())->stream_open($dir . '/missing.txt', 'r', 0, $opened);
+            trigger_error('a notice', E_USER_NOTICE);
+            is_file($dir . '/missing.txt');
+            return ['seen' => $seen, 'previousOnTopAfter' => top() === $previous];
+            PHP);
+
+        self::assertCount(2, $result['seen']);
+        self::assertStringContainsString('No such file or directory', $result['seen'][0]);
+        self::assertSame(E_USER_NOTICE . ' a notice', $result['seen'][1]);
+        self::assertTrue($result['previousOnTopAfter']);
+    }
+
+    /**
+     * Runs $body in a fresh PHP process with the interceptor enabled and returns what it returns.
+     * The body sees $dir (this test's directory) and top(), the error handler currently installed.
+     */
+    private function inSubprocess(string $body): mixed
+    {
+        $script = $this->dir . '/script.php';
+        file_put_contents($script, sprintf(
+            <<<'PHP'
+                <?php
+                require %s;
+                function top(): mixed
+                {
+                    $top = set_error_handler(null);
+                    restore_error_handler();
+                    return $top;
+                }
+                $dir = %s;
+                \Strain\Runtime\SourceInterceptor::enable([$dir . '/orig.php' => $dir . '/repl.php']);
+                $result = (static function () use ($dir) {
+                %s
+                })();
+                \Strain\Runtime\SourceInterceptor::disable();
+                echo json_encode($result, JSON_THROW_ON_ERROR);
+                PHP,
+            var_export(dirname(__DIR__, 2) . '/src/Runtime/SourceInterceptor.php', true),
+            var_export($this->dir, true),
+            $body,
+        ));
+
+        $process = proc_open([PHP_BINARY, '-d', 'display_errors=stderr', $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        $out = (string) stream_get_contents($pipes[1]);
+        $err = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $out . $err);
+
+        return json_decode($out, true, flags: JSON_THROW_ON_ERROR);
+    }
+
     public function testOpenedFileCanBeHandedToProcessAndSelect(): void
     {
         file_put_contents($this->dir . '/data.txt', 'payload');

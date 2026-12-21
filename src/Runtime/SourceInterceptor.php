@@ -22,6 +22,9 @@ final class SourceInterceptor
 
     private static bool $enabled = false;
 
+    /** The swallowing handler while it waits for its generic warning, see swallowGenericOpenFailure(). */
+    private static ?\Closure $swallow = null;
+
     /** @var resource|null set by PHP */
     public $context;
 
@@ -97,23 +100,60 @@ final class SourceInterceptor
     /**
      * When a user-space wrapper open fails, PHP adds its own generic "call failed" warning on top of
      * the native one raised inside the wrapper. This one-shot handler swallows that generic warning so
-     * callers see exactly the native one; every other error is forwarded to the previous handler.
+     * callers see exactly the native one; every other error goes to the previous handler.
+     *
+     * A handler that removes itself while it runs is put back by PHP when no handler was below it, and
+     * PHPUnit installs its own error handler only when it finds none. So with no previous handler
+     * (a bootstrap, a data provider) nothing is installed and the generic warning stays: a duplicate
+     * outside any test is harmless, a handler left behind would stop warnings from failing tests.
+     *
+     * The handler takes every error type, because one it does not take would bypass the previous
+     * handler too (PHP falls back to its standard handler, not to the one below). Should PHP not raise
+     * the generic warning, the handler is removed by the next file operation, see dropStaleSwallow().
      */
     private static function swallowGenericOpenFailure(): void
     {
-        $previous = set_error_handler(static function (int $no, string $message, string $file, int $line) use (&$previous): bool {
-            if (str_contains($message, '" call failed')) {
+        self::dropStaleSwallow();
+
+        $previous = null;
+        $swallow = static function (int $no, string $message, string $file = '', int $line = 0) use (&$previous, &$swallow): bool {
+            if (self::$swallow === $swallow && str_contains($message, '" call failed')) {
+                self::$swallow = null;
                 restore_error_handler();
 
                 return true;
             }
 
             return $previous !== null && $previous($no, $message, $file, $line) !== false;
-        }, E_WARNING);
+        };
+
+        $previous = set_error_handler($swallow);
+        if ($previous === null) {
+            restore_error_handler();
+
+            return;
+        }
+        self::$swallow = $swallow;
+    }
+
+    /** Removes a swallowing handler whose generic warning never came, when it is still on top. */
+    private static function dropStaleSwallow(): void
+    {
+        if (self::$swallow === null) {
+            return;
+        }
+
+        $top = set_error_handler(null);
+        restore_error_handler();
+        if ($top === self::$swallow) {
+            restore_error_handler();
+            self::$swallow = null;
+        }
     }
 
     public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
     {
+        self::dropStaleSwallow();
         $target = $path;
         if (($options & self::STREAM_OPEN_FOR_INCLUDE) !== 0 && self::$map !== []) {
             $key = str_starts_with($path, 'file://') ? substr($path, 7) : $path;
@@ -215,6 +255,7 @@ final class SourceInterceptor
     /** @return array<int|string, int>|false */
     public function url_stat(string $path, int $flags): array|false
     {
+        self::dropStaleSwallow();
         // PHP itself reports "stat failed" when the caller wants that, so the wrapper stays silent.
         $link = ($flags & STREAM_URL_STAT_LINK) !== 0;
 
@@ -247,6 +288,7 @@ final class SourceInterceptor
 
     public function dir_opendir(string $path, int $options): bool
     {
+        self::dropStaleSwallow();
         self::useNative();
         try {
             $handle = $this->context !== null ? opendir($path, $this->context) : opendir($path);

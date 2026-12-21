@@ -165,6 +165,22 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('killed', $results[$this->mutantOn('return $items[0];', 'IncrementInteger')]);
     }
 
+    /**
+     * A file open that fails in the bootstrap, before PHPUnit installs its error handler, must not keep
+     * PHPUnit from installing it: the warning of the moved index still kills the mutant, warm and cold.
+     */
+    public function testFailedOpenInTheBootstrapKeepsWarningsKilling(): void
+    {
+        $config = 'phpunit.bootstrap-open.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        foreach ([[], ['--no-warm']] as $options) {
+            $results = $this->mutate($options, config: $config);
+            self::assertSame('killed', $results[$this->mutantOn('return $items[0];', 'IncrementInteger')], implode(' ', $options));
+        }
+    }
+
     public function testSigchldIgnoredByTheWarmUpDoesNotChangeResults(): void
     {
         $normal = $this->mutate(['--timeout=1']);
@@ -287,9 +303,9 @@ final class ForkRunnerTest extends TestCase
      * @param array<string, string> $env
      * @return array<int, string>
      */
-    private function mutate(array $options = [], array $env = []): array
+    private function mutate(array $options = [], array $env = [], string $config = self::CONFIG): array
     {
-        [$code, $out, $err] = $this->worker(['mutate', '--jobs=4', '--no-progress', ...$options], $env);
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=4', '--no-progress', ...$options], $env, $config);
         self::assertSame(0, $code, "mutate failed:\n$out\n$err");
         self::assertSame('', $out);
 
@@ -314,14 +330,15 @@ final class ForkRunnerTest extends TestCase
     /**
      * @param list<string> $args mode followed by options
      * @param array<string, string> $env added to the inherited environment
+     * @param string $config the fixture project's phpunit configuration
      * @return array{int, string, string}
      */
-    private function worker(array $args, array $env = []): array
+    private function worker(array $args, array $env = [], string $config = self::CONFIG): array
     {
         $mode = array_shift($args);
 
         return self::php(
-            [self::root() . '/bin/strain-worker', $mode, self::root() . '/tests/fixtures/project', self::CONFIG, $this->cache . '/cache', ...$args],
+            [self::root() . '/bin/strain-worker', $mode, self::root() . '/tests/fixtures/project', $config, $this->cache . '/cache', ...$args],
             ['-d', 'opcache.enable_cli=0'],
             $env === [] ? null : getenv() + $env,
         );

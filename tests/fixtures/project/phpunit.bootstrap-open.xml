@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The mutation suite with a bootstrap that fails to open a file before PHPUnit installs its error handler. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap-open.php"
+         cacheResult="false"
+         failOnRisky="false">
+    <testsuites>
+        <testsuite name="mutate">
+            <directory>tests-mutate</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
