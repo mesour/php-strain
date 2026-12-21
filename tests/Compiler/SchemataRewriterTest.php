@@ -1,0 +1,249 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Tests\Compiler;
+
+use PhpParser\Node;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitorAbstract;
+use PhpParser\ParserFactory;
+use PhpParser\PrettyPrinter\Standard;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Strain\Compiler\InfectionMutations;
+use Strain\Compiler\MutantRecord;
+use Strain\Compiler\MutationSite;
+use Strain\Compiler\SchemataRewriter;
+use Strain\Runtime\M;
+
+require_once __DIR__ . '/FakeM.php';
+
+// Infection only mutates class methods and closures, so every fixture is a
+// class "F" with a static method f(); each evaluated variant gets a unique name.
+final class SchemataRewriterTest extends TestCase
+{
+    private const BOOLEAN = "<?php\nclass F { public static function f(\$a, \$b, \$c) { return (\$a > 1 && \$b > 2) || \$c === 3; } }\n";
+
+    private const LOOP = "<?php\nclass F {\n    public static function f(\$a, \$b, \$c) {\n        \$s = 0;\n        foreach (range(1, \$a) as \$i) {\n            if (\$i === \$b) {\n                continue;\n            }\n            \$s += \$i * 2;\n        }\n        return \$s - \$c;\n    }\n}\n";
+
+    private const INPUTS = [[5, 5, 0], [0, 5, 0], [5, 0, 0], [0, 0, 3], [5, 5, 3], [2, 3, 4]];
+
+    private static int $classCounter = 0;
+
+    protected function tearDown(): void
+    {
+        M::$id = 0;
+        M::takeHits();
+        M::takeProbes();
+    }
+
+    public function testEachSwitchableMutantIdAppearsExactlyOnceInMutateVariant(): void
+    {
+        $code = self::BOOLEAN;
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 7);
+        self::assertNotEmpty($r->mutants);
+        $ok = 0;
+        foreach ($r->mutants as $m) {
+            self::assertSame(7, intdiv($m->id, 65536));
+            if ($m->state !== 'ok') {
+                continue;
+            }
+            $ok++;
+            self::assertSame(1, preg_match_all('/(?<![0-9])' . $m->id . '(?![0-9])/', $r->mutateCode));
+        }
+        self::assertGreaterThan(5, $ok);
+    }
+
+    #[DataProvider('fixtures')]
+    public function testVariantsAreValidPhpAndBehaveLikeOriginalWhenSwitchIsOff(string $code): void
+    {
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $original = $this->load($code);
+        $mutate = $this->load($r->mutateCode);
+        $record = $this->load($r->recordCode);
+        M::$id = 0;
+        foreach (self::INPUTS as $in) {
+            $expected = $original::f(...$in);
+            self::assertSame($expected, $mutate::f(...$in));
+            self::assertSame($expected, $record::f(...$in));
+        }
+    }
+
+    #[DataProvider('fixtures')]
+    public function testActiveSwitchBehavesLikeTheInfectionMutant(string $code): void
+    {
+        $sites = $this->sites($code);
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $sites, 1);
+        self::assertCount(count($sites), $r->mutants);
+        $mutate = $this->load($r->mutateCode);
+        $checked = 0;
+        foreach ($r->mutants as $i => $m) {
+            if ($m->state !== 'ok') {
+                continue;
+            }
+            $direct = $this->load($this->applyDirectly($code, $sites[$i]));
+            foreach (self::INPUTS as $in) {
+                M::$id = 0;
+                $expected = $direct::f(...$in);
+                M::$id = $m->id;
+                self::assertSame($expected, $mutate::f(...$in), "{$m->mutator} on line {$m->line}");
+            }
+            $checked++;
+        }
+        self::assertGreaterThan(5, $checked);
+    }
+
+    public function testDefaultParameterValueIsUnsupportedAndCodeUntouched(): void
+    {
+        $code = "<?php\nclass F { public static function f(\$a = true) { return \$a; } }\n";
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $m = array_values(array_filter($r->mutants, fn ($m) => $m->mutator === 'TrueValue'))[0];
+        self::assertSame('unsupported', $m->state);
+        self::assertSame('const-context', $m->reason);
+        self::assertStringContainsString('$a = true', $r->mutateCode);
+        self::assertStringContainsString('$a = true', $r->recordCode);
+    }
+
+    public function testMethodVisibilityIsUnsupportedShape(): void
+    {
+        $code = self::BOOLEAN;
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $m = array_values(array_filter($r->mutants, fn ($m) => $m->mutator === 'PublicVisibility'))[0];
+        self::assertSame('unsupported', $m->state);
+        self::assertSame('shape', $m->reason);
+        self::assertStringContainsString('public static function f(', $r->mutateCode);
+    }
+
+    public function testBreakLevelIsUnsupportedConstContext(): void
+    {
+        $code = "<?php\nclass F { public static function f() { foreach ([1] as \$x) { foreach ([1] as \$y) { break 2; } } } }\n";
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $levels = array_filter($r->mutants, fn ($m) => str_contains($m->diff, "\n+") && str_contains($m->diff, 'break 3;'));
+        self::assertNotEmpty($levels);
+        foreach ($levels as $m) {
+            self::assertSame('const-context', $m->reason);
+        }
+        self::assertStringContainsString('break 2;', $r->mutateCode);
+        $this->load($r->mutateCode);
+        $this->load($r->recordCode);
+    }
+
+    public function testRecordVariantReportsPointsAndProbes(): void
+    {
+        $code = self::BOOLEAN;
+        $sites = $this->sites($code);
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $sites, 1);
+        $record = $this->load($r->recordCode);
+
+        // $a > 1 is false, so "$b > 2" is skipped by short-circuit evaluation.
+        $record::f(0, 5, 0);
+        $hits = M::takeHits();
+        $probes = M::takeProbes();
+
+        $skippedFrom = strpos($code, '$b > 2');
+        $skippedTo = $skippedFrom + strlen('$b > 2') - 1;
+        $evaluatedFrom = strpos($code, '$a > 1');
+        $evaluatedTo = $evaluatedFrom + strlen('$a > 1') - 1;
+        $seenEvaluated = $seenSkipped = 0;
+        foreach ($r->mutants as $i => $m) {
+            if ($m->state !== 'ok') {
+                continue;
+            }
+            $site = $sites[$i];
+            if ($site->startPos >= $skippedFrom && $site->endPos <= $skippedTo) {
+                self::assertNotContains($m->id, $hits, $m->mutator);
+                $seenSkipped++;
+            }
+            if ($site->startPos >= $evaluatedFrom && $site->endPos <= $evaluatedTo) {
+                self::assertContains($m->id, $hits, $m->mutator);
+                self::assertContains($m->probe, $probes, $m->mutator);
+                $seenEvaluated++;
+            }
+        }
+        self::assertGreaterThan(0, $seenSkipped);
+        self::assertGreaterThan(0, $seenEvaluated);
+        self::assertStringNotContainsString('probe(', $r->mutateCode);
+        self::assertStringNotContainsString('hit(', $r->mutateCode);
+    }
+
+    public function testStatementMutantIsSwitchedWithIf(): void
+    {
+        $code = "<?php\nclass F {\n    public int \$calls = 0;\n    public function touch(): void { \$this->calls++; }\n    public static function f(): int { \$o = new self(); \$o->touch(); return \$o->calls; }\n}\n";
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $removal = array_values(array_filter($r->mutants, fn ($m) => $m->mutator === 'MethodCallRemoval'))[0];
+        self::assertSame('ok', $removal->state);
+        $mutate = $this->load($r->mutateCode);
+
+        M::$id = 0;
+        self::assertSame(1, $mutate::f());
+        M::$id = $removal->id;
+        self::assertSame(0, $mutate::f());
+    }
+
+    public function testRecordCarriesDiffOfTheMutatedLine(): void
+    {
+        $code = "<?php\nclass F {\n    private function f(\$a) {\n        return \$a > 1;\n    }\n}\n";
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 3);
+        $m = array_values(array_filter($r->mutants, fn ($m) => $m->mutator === 'GreaterThan'))[0];
+        self::assertSame(4, $m->line);
+        self::assertSame('/x/F.php', $m->file);
+        self::assertSame(
+            "--- Original\n+++ New\n@@ @@\n-        return \$a > 1;\n+        return \$a >= 1;\n",
+            $m->diff,
+        );
+        self::assertSame(
+            ['id', 'file', 'line', 'mutator', 'probe', 'state', 'reason', 'diff'],
+            array_keys($m->jsonSerialize()),
+        );
+        self::assertInstanceOf(MutantRecord::class, $m);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function fixtures(): iterable
+    {
+        yield 'boolean expression' => [self::BOOLEAN];
+        yield 'loop with statements' => [self::LOOP];
+    }
+
+    /** @return list<MutationSite> */
+    private function sites(string $code): array
+    {
+        return (new InfectionMutations(['@default' => true]))->forFile('/x/F.php', $code);
+    }
+
+    /** Evaluates a file declaring class F under a fresh name and returns that name. */
+    private function load(string $file): string
+    {
+        $name = 'F' . ++self::$classCounter . '_' . bin2hex(random_bytes(4));
+        $renamed = preg_replace('/\bclass F\b/', 'class ' . $name, $file, 1, $count);
+        self::assertSame(1, $count);
+        eval('?>' . $renamed);
+
+        return $name;
+    }
+
+    /** The file with the site's node replaced by the Infection mutant itself. */
+    private function applyDirectly(string $code, MutationSite $site): string
+    {
+        $ast = (new ParserFactory())->createForHostVersion()->parse($code);
+        $traverser = new NodeTraverser(new class ($site) extends NodeVisitorAbstract {
+            public function __construct(private readonly MutationSite $site)
+            {
+            }
+
+            public function leaveNode(Node $node): Node|array|null
+            {
+                if ($node::class === $this->site->nodeClass
+                    && $node->getStartFilePos() === $this->site->startPos
+                    && $node->getEndFilePos() === $this->site->endPos) {
+                    return $this->site->mutated;
+                }
+
+                return null;
+            }
+        });
+
+        return (new Standard())->prettyPrintFile($traverser->traverse($ast));
+    }
+}
