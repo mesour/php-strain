@@ -42,4 +42,29 @@ final class MutantRecord implements JsonSerializable
             'diff' => $this->diff,
         ];
     }
+
+    /**
+     * @param array<string, mixed> $data the shape produced by jsonSerialize()
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            $data['id'],
+            $data['file'],
+            $data['line'],
+            $data['mutator'],
+            $data['probe'],
+            $data['state'],
+            $data['reason'],
+            $data['diff'],
+        );
+    }
+
+    /**
+     * The same mutant, marked as not switchable.
+     */
+    public function asUnsupported(string $reason): self
+    {
+        return new self($this->id, $this->file, $this->line, $this->mutator, $this->probe, self::UNSUPPORTED, $reason, $this->diff);
+    }
 }
