@@ -16,7 +16,7 @@ use RuntimeException;
 final class ProjectCompiler
 {
     /** Part of every cache key: bump when the rewriter output changes. */
-    private const VERSION = 'strain-4';
+    private const VERSION = 'strain-5';
 
     private readonly string $settingsJson;
 
@@ -26,6 +26,9 @@ final class ProjectCompiler
 
     /** @var Closure(string, string, list<MutationSite>, int): RewriteResult */
     private readonly Closure $rewrite;
+
+    /** Gives the diffs the ignore regexes are matched against. */
+    private readonly SchemataRewriter $differ;
 
     /**
      * @param array<string, mixed> $mutatorSettings content of the "mutators" key of infection.json5
@@ -39,17 +42,21 @@ final class ProjectCompiler
         $this->settingsJson = json_encode($mutatorSettings, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         $this->slots = new SlotRegistry($cacheDir);
         $this->rewrite = $rewrite ?? (new SchemataRewriter())->rewrite(...);
+        $this->differ = new SchemataRewriter();
     }
 
     /**
+     * Mutants Infection would ignore by `ignoreSourceCodeByRegex` are not generated; `ignored` counts them.
+     *
      * @param list<string> $sourceFiles absolute paths
-     * @return array{files: array<string, array{record: string, mutate: string}>, mutants: list<MutantRecord>, skippedFiles: array<string, string>}
+     * @return array{files: array<string, array{record: string, mutate: string}>, mutants: list<MutantRecord>, skippedFiles: array<string, string>, ignored: int}
      */
     public function compile(array $sourceFiles): array
     {
         $files = [];
         $mutants = [];
         $skipped = [];
+        $ignored = 0;
 
         foreach ($sourceFiles as $path) {
             $code = @file_get_contents($path);
@@ -68,21 +75,22 @@ final class ProjectCompiler
             }
 
             array_push($mutants, ...$entry['mutants']);
+            $ignored += $entry['ignored'];
             if ($entry['ok']) {
                 $files[$path] = ['record' => $dir . '/record.php', 'mutate' => $dir . '/mutate.php'];
             }
         }
 
         $this->writeAtomically($this->cacheDir . '/manifest.json', json_encode(
-            ['files' => $files, 'mutants' => $mutants, 'skippedFiles' => $skipped],
+            ['files' => $files, 'mutants' => $mutants, 'skippedFiles' => $skipped, 'ignored' => $ignored],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT,
         ));
 
-        return ['files' => $files, 'mutants' => $mutants, 'skippedFiles' => $skipped];
+        return ['files' => $files, 'mutants' => $mutants, 'skippedFiles' => $skipped, 'ignored' => $ignored];
     }
 
     /**
-     * @return array{ok: bool, mutants: list<MutantRecord>}|null
+     * @return array{ok: bool, mutants: list<MutantRecord>, ignored: int}|null
      */
     private function readCache(string $dir, string $key): ?array
     {
@@ -94,18 +102,27 @@ final class ProjectCompiler
             return null;
         }
 
-        return ['ok' => $meta['ok'], 'mutants' => array_map(MutantRecord::fromArray(...), $meta['mutants'])];
+        return ['ok' => $meta['ok'], 'mutants' => array_map(MutantRecord::fromArray(...), $meta['mutants']), 'ignored' => (int) ($meta['ignored'] ?? 0)];
     }
 
     /**
      * @param array<string, string> $skipped
-     * @return array{ok: bool, mutants: list<MutantRecord>}|null null when the file is skipped
+     * @return array{ok: bool, mutants: list<MutantRecord>, ignored: int}|null null when the file is skipped
      */
     private function build(string $path, string $code, int $slot, string $dir, string $key, array &$skipped): ?array
     {
         try {
             $this->mutations ??= new InfectionMutations($this->mutatorSettings);
-            $result = ($this->rewrite)($path, $code, $this->mutations->forFile($path, $code), $slot);
+            $sites = [];
+            $ignored = 0;
+            foreach ($this->mutations->forFile($path, $code) as $site) {
+                if ($this->mutations->ignoresSourceCode($site->mutatorName, $this->differ->diff($code, $site))) {
+                    $ignored++;
+                } else {
+                    $sites[] = $site;
+                }
+            }
+            $result = ($this->rewrite)($path, $code, $sites, $slot);
         } catch (ParseError $e) {
             $skipped[$path] = 'cannot parse: ' . $e->getMessage();
 
@@ -134,11 +151,11 @@ final class ProjectCompiler
         }
 
         $this->writeAtomically($dir . '/meta.json', json_encode(
-            ['key' => $key, 'ok' => $ok, 'mutants' => $mutants],
+            ['key' => $key, 'ok' => $ok, 'mutants' => $mutants, 'ignored' => $ignored],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
         ));
 
-        return ['ok' => $ok, 'mutants' => $mutants];
+        return ['ok' => $ok, 'mutants' => $mutants, 'ignored' => $ignored];
     }
 
     /**

@@ -140,12 +140,13 @@ final class RunCommand
         $mutants = $manifest['mutants'];
         $scores = Scores::from($states);
         $preciseScores = $precise ? null : Scores::from($this->preciseStates($mutants, $states, $cacheDir, $config->timeout));
-        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations'])), false);
+        $ignored = (int) ($manifest['ignored'] ?? 0);
+        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations']), $ignored), false);
 
         $jsonPath = isset($options['log-json']) ? $this->absolute($cwd, $options['log-json']) : $config->jsonLogPath;
         if ($jsonPath !== null) {
             try {
-                InfectionJsonReport::write($jsonPath, InfectionJsonReport::build($mutants, $states));
+                InfectionJsonReport::write($jsonPath, InfectionJsonReport::build($mutants, $states, $ignored));
             } catch (\RuntimeException $e) {
                 return $this->fail($e->getMessage() . "\n", 3);
             }

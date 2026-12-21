@@ -614,7 +614,8 @@ final class SchemataRewriter
         return $this->slot * self::SLOT_SIZE + $this->probeCount;
     }
 
-    private function diff(string $code, MutationSite $site): string
+    /** The unified diff of the original and the mutated lines of a site, as MutantRecord::$diff holds it. */
+    public function diff(string $code, MutationSite $site): string
     {
         $lineStart = strrpos(substr($code, 0, $site->startPos), "\n");
         $lineStart = $lineStart === false ? 0 : $lineStart + 1;

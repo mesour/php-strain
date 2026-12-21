@@ -14,20 +14,21 @@ final class InfectionJsonReport
     /**
      * @param list<array<string, mixed>> $mutants manifest['mutants']
      * @param array<int, string> $states mutant id => state
+     * @param int $ignored mutants not generated because Infection ignores them by a source-code regex
      * @return array<string, mixed>
      */
-    public static function build(array $mutants, array $states): array
+    public static function build(array $mutants, array $states, int $ignored = 0): array
     {
         $scores = Scores::from($states);
         $report = ['stats' => [
-            'totalMutantsCount' => count($mutants),
+            'totalMutantsCount' => count($mutants) + $ignored,
             'killedCount' => $scores->killed,
             'notCoveredCount' => $scores->notCovered,
             'escapedCount' => $scores->escaped,
             'errorCount' => $scores->errored,
             'syntaxErrorCount' => 0,
             'skippedCount' => $scores->unsupported + $scores->outOfReach,
-            'ignoredCount' => 0,
+            'ignoredCount' => $ignored,
             'timeOutCount' => $scores->timedOut,
             'killedByStaticAnalysisCount' => 0,
             'msi' => $scores->msi,

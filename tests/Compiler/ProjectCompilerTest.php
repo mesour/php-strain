@@ -156,6 +156,34 @@ final class ProjectCompilerTest extends TestCase
     }
 
     /** @param array<string, mixed> $settings */
+    public function testMutantsIgnoredBySourceCodeRegexAreNotGeneratedAndAreCounted(): void
+    {
+        $code = <<<'PHP'
+            <?php
+            class B {
+                public static function g($a) {
+                    $b = $a + 1;
+                    return $b + 2;
+                }
+            }
+
+            PHP;
+        $file = $this->source('B.php', $code);
+        $settings = ['@default' => false, 'Plus' => true, 'global-ignoreSourceCodeByRegex' => ['return \$b \+ 2;']];
+
+        // The second run is served from the cache.
+        foreach ([1, 2] as $run) {
+            $result = $this->compiler($settings)->compile([$file]);
+
+            self::assertSame([4], array_map(static fn ($m) => $m->line, $result['mutants']), "run $run");
+            self::assertSame(1, $result['ignored'], "run $run");
+            $manifest = json_decode((string) file_get_contents($this->dir . '/cache/manifest.json'), true);
+            self::assertSame(1, $manifest['ignored']);
+            $mutate = (string) file_get_contents($result['files'][$file]['mutate']);
+            self::assertSame(1, substr_count($mutate, '\Strain\Runtime\M::$id'));
+        }
+    }
+
     private function compiler(array $settings = ['@default' => true]): ProjectCompiler
     {
         return new ProjectCompiler($this->dir . '/cache', $settings);

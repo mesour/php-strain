@@ -36,6 +36,18 @@ final class InfectionJsonReportTest extends TestCase
         self::assertCount(1, $report['uncovered']);
     }
 
+    /** Infection counts mutants ignored by a source-code regex in the total and as ignored, not in the scores. */
+    public function testIgnoredMutantsAreInTheTotalAndTheirOwnCount(): void
+    {
+        $mutants = [['id' => 1, 'file' => '/p/A.php', 'line' => 1, 'mutator' => 'Plus', 'probe' => 1, 'state' => 'ok', 'reason' => null, 'diff' => '']];
+
+        $report = InfectionJsonReport::build($mutants, [1 => 'killed'], 3);
+
+        self::assertSame(4, $report['stats']['totalMutantsCount']);
+        self::assertSame(3, $report['stats']['ignoredCount']);
+        self::assertSame(100.0, $report['stats']['msi']);
+    }
+
     public function testWriteCreatesTheDirectory(): void
     {
         $dir = sys_get_temp_dir() . '/strain-report-' . bin2hex(random_bytes(4));

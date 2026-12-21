@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Strain\Compiler;
 
+use Infection\Differ\DiffSourceCodeMatcher;
 use Infection\Logger\MutationGeneration\PsrMutationGenerationDiagnosticLogger;
 use Infection\Mutator\MutatorFactory;
 use Infection\Mutator\MutatorResolver;
@@ -37,6 +38,11 @@ final class InfectionMutations
 
     private readonly NodeTraverserFactory $traverserFactory;
 
+    /** @var array<string, list<string>> mutator name => its ignoreSourceCodeByRegex, the global ones included */
+    private readonly array $ignoreSourceCode;
+
+    private readonly DiffSourceCodeMatcher $diffMatcher;
+
     /**
      * @param array<string, mixed> $mutatorSettings content of the "mutators" key of infection.json5
      */
@@ -46,6 +52,16 @@ final class InfectionMutations
 
         $resolved = (new MutatorResolver())->resolve($mutatorSettings);
         $this->mutators = (new MutatorFactory())->create($resolved, false);
+
+        // As Infection's ConfigurationFactory builds the map its runner checks.
+        $ignoreSourceCode = [];
+        foreach ($resolved as $class => $settings) {
+            if (array_key_exists('ignoreSourceCodeByRegex', $settings)) {
+                $ignoreSourceCode[MutatorFactory::getMutatorNameForClassName($class)] = array_values(array_unique((array) $settings['ignoreSourceCodeByRegex']));
+            }
+        }
+        $this->ignoreSourceCode = $ignoreSourceCode;
+        $this->diffMatcher = new DiffSourceCodeMatcher();
 
         $this->traverserFactory = new NodeTraverserFactory(
             new NullSourceLineMatcher(),
@@ -104,6 +120,23 @@ final class InfectionMutations
         }
 
         return $sites;
+    }
+
+    /**
+     * Whether Infection ignores the mutant by `ignoreSourceCodeByRegex` or `global-ignoreSourceCodeByRegex`:
+     * its runner matches each regex against the mutant's diff with its own matcher, as done here.
+     *
+     * @param string $diff the mutant's unified diff, see MutantRecord::$diff
+     */
+    public function ignoresSourceCode(string $mutatorName, string $diff): bool
+    {
+        foreach ($this->ignoreSourceCode[$mutatorName] ?? [] as $regex) {
+            if ($this->diffMatcher->matches($diff, $regex)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

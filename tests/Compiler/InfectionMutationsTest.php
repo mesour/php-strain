@@ -62,4 +62,33 @@ final class InfectionMutationsTest extends TestCase
 
         self::assertSame([5], array_map(static fn ($s) => $s->startLine, $sites));
     }
+
+    /**
+     * As Infection's runner does: a regex of the mutator or a global one, against the removed lines of
+     * the mutant's diff, anchored to a whole line after its indentation, delimited by a character the
+     * regex does not contain.
+     */
+    public function testIgnoresSourceCodeByRegexAsInfectionDoes(): void
+    {
+        $mutations = new InfectionMutations([
+            '@default' => false,
+            'Plus' => ['ignoreSourceCodeByRegex' => ['return \\$a \\+ 1;', '.*#hash.*']],
+            'Minus' => true,
+            'global-ignoreSourceCodeByRegex' => ['.*Logger::.*'],
+        ]);
+        $diff = static fn (string $removed, string $added = 'x'): string => "--- Original\n+++ New\n@@ @@\n-$removed\n+$added\n";
+
+        self::assertTrue($mutations->ignoresSourceCode('Plus', $diff('        return $a + 1;')));
+        // the whole line must match, not a part of it
+        self::assertFalse($mutations->ignoresSourceCode('Plus', $diff('        return $a + 12;')));
+        // a regex containing the first delimiter Infection tries
+        self::assertTrue($mutations->ignoresSourceCode('Plus', $diff('$s = "#hash" . ($a + 1);')));
+        // only removed lines count
+        self::assertFalse($mutations->ignoresSourceCode('Plus', $diff('$a + 2;', 'return $a + 1;')));
+        // the global regex applies to every mutator, the mutator's own only to it
+        self::assertTrue($mutations->ignoresSourceCode('Minus', $diff('    Logger::log($a - 1);')));
+        self::assertTrue($mutations->ignoresSourceCode('Plus', $diff('    Logger::log($a + 1);')));
+        self::assertFalse($mutations->ignoresSourceCode('Minus', $diff('        return $a + 1;')));
+        self::assertFalse($mutations->ignoresSourceCode('TrueValue', $diff('    Logger::log(true);')));
+    }
 }

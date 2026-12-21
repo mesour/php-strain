@@ -94,6 +94,27 @@ final class RunCommandTest extends TestCase
         self::assertStringContainsString('agree', $this->stdout);
     }
 
+    public function testMutantsIgnoredBySourceCodeRegexAreNotRunAndAreCounted(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.xml', <<<'JSON'
+            {"source": {"directories": ["src"]}, "mutators": {"@default": false, "Plus": true, "Minus": true,
+             "global-ignoreSourceCodeByRegex": ["return \\$a \\+ \\$b;"]}}
+            JSON);
+
+        $code = $this->runCli(['--no-progress', '--log-json=' . $this->tmp . '/report.json'], $dir);
+
+        self::assertSame(0, $code, $this->stderr);
+        self::assertStringContainsString('1 ignored by ignoreSourceCodeByRegex', $this->stdout);
+        $report = json_decode((string) file_get_contents($this->tmp . '/report.json'), true);
+        self::assertSame(1, $report['stats']['ignoredCount']);
+        foreach (['killed', 'escaped', 'uncovered'] as $list) {
+            foreach ($report[$list] as $mutant) {
+                self::assertStringNotContainsString('return $a + $b;', $mutant['diff']);
+            }
+        }
+    }
+
     public function testMissingPcntlIsReportedBeforeAnyWork(): void
     {
         $tmpDir = $this->tmp . '/never';
@@ -190,13 +211,19 @@ final class RunCommandTest extends TestCase
             PHP);
     }
 
-    /** A project made of symlinks to the fixture whose phpunit.xml is another of its configurations. */
-    private function linkProject(string $dir, string $phpunit): void
+    /**
+     * A project made of symlinks to the fixture whose phpunit.xml is another of its configurations,
+     * with the fixture's infection.json5 or the given configuration.
+     */
+    private function linkProject(string $dir, string $phpunit, ?string $infectionJson = null): void
     {
         mkdir($dir);
-        foreach (['src', 'tests-outcomes', 'bootstrap.php', 'vendor', 'infection.json5'] as $name) {
+        foreach (['src', 'tests', 'tests-outcomes', 'bootstrap.php', 'vendor'] as $name) {
             symlink(self::fixture() . '/' . $name, $dir . '/' . $name);
         }
+        $infectionJson === null
+            ? symlink(self::fixture() . '/infection.json5', $dir . '/infection.json5')
+            : file_put_contents($dir . '/infection.json', $infectionJson);
         symlink(self::fixture() . '/' . $phpunit, $dir . '/phpunit.xml');
     }
 }

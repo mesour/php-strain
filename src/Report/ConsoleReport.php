@@ -13,8 +13,9 @@ final class ConsoleReport
      * @param list<array<string, mixed>> $mutants manifest['mutants']
      * @param array<int, string> $states mutant id => state of the mode that was run
      * @param Scores|null $precise scores of the precise counting, shown next to the comparison ones (default mode only)
+     * @param int $ignored mutants not generated because Infection ignores them by a source-code regex
      */
-    public static function render(array $mutants, array $states, Scores $scores, ?Scores $precise, bool $showMutations): string
+    public static function render(array $mutants, array $states, Scores $scores, ?Scores $precise, bool $showMutations, int $ignored = 0): string
     {
         $out = '';
         if ($showMutations) {
@@ -41,6 +42,9 @@ final class ConsoleReport
             $out .= sprintf("    %d x %s\n", $count, $reason);
         }
         $out .= sprintf("  %d out-of-reach\n", $scores->outOfReach);
+        if ($ignored > 0) {
+            $out .= sprintf("%d ignored by ignoreSourceCodeByRegex (not generated)\n", $ignored);
+        }
 
         $out .= "\n";
         $out .= self::line('Mutation Score Indicator (MSI)', $scores->msi, $precise?->msi);
