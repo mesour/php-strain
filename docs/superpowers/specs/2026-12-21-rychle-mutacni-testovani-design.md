@@ -75,7 +75,7 @@ Prototyp se nepřebírá. Kód nástroje se píše znovu podle tohoto návrhu.
 
 ## 6. Omezení
 
-- PHP 8.2 a novější, CLI, s rozšířeními `pcntl` a `posix`. Linux a macOS.
+- PHP 8.3 a novější (vyžaduje to Infection 0.35.16, použitý jako knihovna), CLI, s rozšířeními `pcntl` a `posix`. Linux a macOS.
   (Minimální verze PHP je moje volba podle požadavků Infection a PHPUnit 11.)
 - PHPUnit 11 a 12. Běh jednotlivých testů uvnitř procesu stojí na vnitřním API
   PHPUnit, které se mezi verzemi mění.

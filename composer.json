@@ -3,7 +3,7 @@
     "description": "Fast mutation testing for PHP using embedded mutants and forked warm processes",
     "type": "project",
     "require": {
-        "php": ">=8.2",
+        "php": ">=8.3",
         "colinodell/json5": "^3.1",
         "nikic/php-parser": "^5.7",
         "infection/infection": "0.35.16",
