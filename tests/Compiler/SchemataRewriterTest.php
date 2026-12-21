@@ -252,6 +252,25 @@ final class SchemataRewriterTest extends TestCase
         }
     }
 
+    /**
+     * `?->` skips the rest of the chain when its object is null; wrapping a part of the chain in a switch
+     * would end the chain at the parentheses and call the next link on null.
+     */
+    public function testPartOfANullsafeChainIsNeverWrapped(): void
+    {
+        $code = "<?php\nclass F {\n    public static function f(?object \$o) { return \$o?->p->q(); }\n}\n";
+        $sites = array_values(array_filter($this->sites($code), static fn (MutationSite $s): bool => $s->mutatorName === 'NullSafePropertyCall'));
+        self::assertCount(1, $sites);
+
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $sites, 1);
+
+        self::assertSame('shape', $r->mutants[0]->reason);
+        foreach ([$r->recordCode, $r->mutateCode] as $variant) {
+            $f = $this->load($variant);
+            self::assertNull($f::f(null));
+        }
+    }
+
     /** @return iterable<string, array{string}> */
     public static function fixtures(): iterable
     {

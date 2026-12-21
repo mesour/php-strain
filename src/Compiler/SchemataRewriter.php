@@ -302,6 +302,7 @@ final class SchemataRewriter
 
             $fits = $mutated instanceof Expr
                 && !$this->needsVariable($depth)
+                && !self::continuesNullsafeChain($original, $parent)
                 && !$parent instanceof InterpolatedString
                 && !$parent instanceof Expr\ShellExec;
 
@@ -354,6 +355,34 @@ final class SchemataRewriter
             $parent instanceof Expr\StaticPropertyFetch => $parent->class === $node && $this->needsVariable($depth - 1),
             default => false,
         };
+    }
+
+    /**
+     * Whether $node is a link of a chain that goes on in $parent and holds a `?->`: the `?->` skips the
+     * rest of the chain when its object is null, and parentheses around $node would end the chain there.
+     */
+    private static function continuesNullsafeChain(Expr $node, ?Node $parent): bool
+    {
+        $continues = match (true) {
+            $parent instanceof Expr\PropertyFetch, $parent instanceof Expr\NullsafePropertyFetch,
+            $parent instanceof Expr\MethodCall, $parent instanceof Expr\NullsafeMethodCall,
+            $parent instanceof Expr\ArrayDimFetch => $parent->var === $node,
+            $parent instanceof Expr\StaticCall, $parent instanceof Expr\StaticPropertyFetch,
+            $parent instanceof Expr\ClassConstFetch => $parent->class === $node,
+            $parent instanceof Expr\FuncCall => $parent->name === $node,
+            default => false,
+        };
+
+        for ($link = $node; $continues; $link = $link->var) {
+            if ($link instanceof Expr\NullsafePropertyFetch || $link instanceof Expr\NullsafeMethodCall) {
+                return true;
+            }
+            if (!$link instanceof Expr\PropertyFetch && !$link instanceof Expr\MethodCall && !$link instanceof Expr\ArrayDimFetch) {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private function enclosingProbe(): int
