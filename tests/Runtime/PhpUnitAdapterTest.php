@@ -17,12 +17,18 @@ final class PhpUnitAdapterTest extends TestCase
     private const DEPENDS = 'Fixture\Tests\DependsTest';
     private const OUTCOMES = 'Fixture\TestsOutcomes\OutcomesTest';
     private const BROKEN = 'Fixture\TestsOutcomes\BrokenClassSetUpTest';
+    private const BROKEN_TEARDOWN = 'Fixture\TestsOutcomes\BrokenClassTearDownTest';
+    private const SETUP_ERROR = 'Fixture\TestsOutcomes\SetUpErrorTest';
 
-    /** Scenario helper: runs one class and records [testId, outcome] in the order of onEnd calls. */
+    /**
+     * Scenario helper: runs one class and records start/end events in callback order;
+     * $ok holds what the last runClass() returned.
+     */
     private const RUN = <<<'PHP'
-        $run = static function (string $class, ?array $only = null) use ($adapter): array {
+        $ok = null;
+        $run = static function (string $class, ?array $only = null) use ($adapter, &$ok): array {
             $events = [];
-            $adapter->runClass(
+            $ok = $adapter->runClass(
                 $class,
                 $only,
                 static function (string $id) use (&$events): void { $events[] = ['start', $id]; },
@@ -78,12 +84,56 @@ final class PhpUnitAdapterTest extends TestCase
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void
     {
-        $events = $this->scenario('phpunit.outcomes.xml', '$adapter->build(); return $run(\'' . self::BROKEN . '\');');
+        [$events, $ok] = $this->scenario('phpunit.outcomes.xml', '$adapter->build(); return [$run(\'' . self::BROKEN . '\'), $ok];');
 
         self::assertSame([
             ['start', self::BROKEN . '::testNeverReached'],
             ['end', self::BROKEN . '::testNeverReached', 'fail'],
         ], $events);
+        self::assertFalse($ok);
+    }
+
+    public function testFailingClassTearDownKeepsTestOutcomesButReturnsFalse(): void
+    {
+        $b = self::BROKEN_TEARDOWN;
+        [$events, $ok] = $this->scenario('phpunit.outcomes.xml', "\$adapter->build(); return [\$run('$b'), \$ok];");
+
+        self::assertSame([
+            ['start', "$b::testFirst"], ['end', "$b::testFirst", 'pass'],
+            ['start', "$b::testSecond"], ['end', "$b::testSecond", 'pass'],
+        ], $events);
+        self::assertFalse($ok);
+    }
+
+    public function testGreenClassReturnsTrue(): void
+    {
+        $h = self::HOOKS;
+        [$events, $ok] = $this->scenario('phpunit.xml', "\$adapter->build(); return [\$run('$h'), \$ok];");
+
+        self::assertCount(4, $events);
+        self::assertTrue($ok);
+    }
+
+    public function testErrorInSetUpFailsOnlyThatTest(): void
+    {
+        $s = self::SETUP_ERROR;
+        $events = $this->scenario('phpunit.outcomes.xml', "\$adapter->build(); return \$run('$s');");
+
+        self::assertSame([
+            ['start', "$s::testWithBrokenSetUp"], ['end', "$s::testWithBrokenSetUp", 'fail'],
+            ['start', "$s::testAfterBrokenSetUp"], ['end', "$s::testAfterBrokenSetUp", 'pass'],
+        ], $events);
+    }
+
+    public function testEmptyOnlyRunsNothing(): void
+    {
+        $h = self::HOOKS;
+        $result = $this->scenario('phpunit.xml', <<<PHP
+            \$adapter->build();
+            return [\$run('$h', []), \$ok, \\$h::\$setUpBeforeClassCalls];
+            PHP);
+
+        self::assertSame([[], true, 0], $result);
     }
 
     public function testClassLevelHooksRunOncePerRunClass(): void
@@ -227,7 +277,7 @@ final class PhpUnitAdapterTest extends TestCase
                 require %s;
                 $adapter = \Strain\Runtime\PhpUnitAdapter::boot(%s);
                 %s
-                $result = (static function () use ($adapter, $run) {
+                $result = (static function () use ($adapter, $run, &$ok) {
                 %s
                 })();
                 file_put_contents(%s, json_encode($result, JSON_THROW_ON_ERROR));

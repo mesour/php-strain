@@ -9,6 +9,8 @@ use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Event\Code\Test as TestValue;
 use PHPUnit\Event\Facade as EventFacade;
+use PHPUnit\Event\Test\AfterLastTestMethodErrored;
+use PHPUnit\Event\Test\AfterLastTestMethodErroredSubscriber;
 use PHPUnit\Event\Test\BeforeFirstTestMethodErrored;
 use PHPUnit\Event\Test\BeforeFirstTestMethodErroredSubscriber;
 use PHPUnit\Event\Test\Errored;
@@ -71,6 +73,9 @@ final class PhpUnitAdapter
 
     /** Outcome for tests a class-level failure or skip kept from running. */
     private ?Outcome $classOutcome = null;
+
+    /** Whether a class-level hook (before- or after-class) of the running runClass() errored. */
+    private bool $classHookErrored = false;
 
     private function __construct(private readonly Configuration $configuration)
     {
@@ -159,13 +164,16 @@ final class PhpUnitAdapter
     /**
      * Runs tests of one class including its class-level hooks. Every selected test gets exactly
      * one $onStart and one $onEnd call; tests a failing setUpBeforeClass kept from running end as Fail.
-     * A class can run once per build().
+     * An empty $only runs nothing, not even the class-level hooks. A class can run once per build().
      *
      * @param list<string>|null $only null = all
      * @param callable(string $testId): void $onStart
      * @param callable(string $testId, Outcome $o, float $ms): void $onEnd
+     * @return bool false when a class-level hook errored (setUpBeforeClass, tearDownAfterClass,
+     *              #[BeforeClass], #[AfterClass]); the caller must treat that as a failure even
+     *              when every test passed
      */
-    public function runClass(string $class, ?array $only, callable $onStart, callable $onEnd): void
+    public function runClass(string $class, ?array $only, callable $onStart, callable $onEnd): bool
     {
         $suite = $this->classSuites[$class] ?? throw new InvalidArgumentException(sprintf(
             'Class %s is not in the last build() or has already run; call build() again.',
@@ -192,6 +200,7 @@ final class PhpUnitAdapter
         $this->run = ['class' => $class, 'ids' => $selected, 'onStart' => $onStart(...), 'onEnd' => $onEnd(...)];
         $this->reported = [];
         $this->classOutcome = null;
+        $this->classHookErrored = false;
 
         try {
             self::silently(function () use ($suite, $selected): void {
@@ -205,6 +214,8 @@ final class PhpUnitAdapter
                     }
                 }
             });
+
+            return !$this->classHookErrored;
         } finally {
             $this->run = null;
             $this->current = null;
@@ -248,11 +259,15 @@ final class PhpUnitAdapter
         $onClass = $this->onClassEvent(...);
         $facade->registerSubscriber(new class ($onClass) implements BeforeFirstTestMethodErroredSubscriber {
             public function __construct(private readonly Closure $on) {}
-            public function notify(BeforeFirstTestMethodErrored $event): void { ($this->on)($event->testClassName(), Outcome::Fail); }
+            public function notify(BeforeFirstTestMethodErrored $event): void { ($this->on)($event->testClassName(), 'beforeErrored'); }
+        });
+        $facade->registerSubscriber(new class ($onClass) implements AfterLastTestMethodErroredSubscriber {
+            public function __construct(private readonly Closure $on) {}
+            public function notify(AfterLastTestMethodErrored $event): void { ($this->on)($event->testClassName(), 'afterErrored'); }
         });
         $facade->registerSubscriber(new class ($onClass) implements SuiteSkippedSubscriber {
             public function __construct(private readonly Closure $on) {}
-            public function notify(SuiteSkipped $event): void { ($this->on)($event->testSuite()->name(), Outcome::Skipped); }
+            public function notify(SuiteSkipped $event): void { ($this->on)($event->testSuite()->name(), 'skipped'); }
         });
     }
 
@@ -283,11 +298,18 @@ final class PhpUnitAdapter
         };
     }
 
-    private function onClassEvent(string $class, Outcome $outcome): void
+    /** @param 'beforeErrored'|'afterErrored'|'skipped' $kind */
+    private function onClassEvent(string $class, string $kind): void
     {
-        if ($this->run !== null && $class === $this->run['class'] && $this->current === null) {
-            $this->classOutcome = $outcome;
+        if ($this->run === null || $class !== $this->run['class']) {
+            return;
         }
+
+        match ($kind) {
+            'beforeErrored' => [$this->classOutcome, $this->classHookErrored] = [Outcome::Fail, true],
+            'afterErrored' => $this->classHookErrored = true,
+            'skipped' => $this->classOutcome = Outcome::Skipped,
+        };
     }
 
     private function endCurrent(): void
