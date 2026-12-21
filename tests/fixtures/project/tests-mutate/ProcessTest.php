@@ -1,0 +1,39 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Fixture\TestsMutate;
+
+use Fixture\Calc;
+use PHPUnit\Framework\TestCase;
+
+final class ProcessTest extends TestCase
+{
+    public function testSpinCountsDown(): void
+    {
+        // Lets a test show that the runner's hard deadline holds when the alarm cannot fire.
+        if (getenv('FIXTURE_IGNORE_ALARM') === '1') {
+            pcntl_signal(SIGALRM, SIG_IGN);
+        }
+
+        self::assertSame(3, (new Calc())->spin(3));
+    }
+
+    public function testQuitKeepsRunning(): void
+    {
+        echo 'printed before quit';
+        // Deliberately left open: nothing of it may reach the runner's output, even if the process ends here.
+        ob_start();
+        echo 'buffered before quit';
+
+        self::assertSame('running', (new Calc())->quit(false));
+    }
+
+    // Weak on purpose: null is accepted, so a broken index is given away only by its warning.
+    public function testHeadOfSingleItem(): void
+    {
+        $head = (new Calc())->head([7]);
+
+        self::assertTrue($head === 7 || $head === null);
+    }
+}

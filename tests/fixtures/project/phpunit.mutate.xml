@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- All-green suite for the mutation run: the baseline tests plus tests of the methods whose mutants
+     loop forever, end the process or trigger a warning. Kept apart so phpunit.xml keeps its exact test ids. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fixture">
+            <directory>tests</directory>
+        </testsuite>
+        <testsuite name="mutate">
+            <directory>tests-mutate</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

@@ -30,4 +30,32 @@ final class Calc
     {
         return $a * 2;
     }
+
+    // Several mutants of the decrement (e.g. `-=` to `+=`) never leave the loop.
+    public function spin(int $n): int
+    {
+        $steps = 0;
+        while ($n > 0) {
+            $n -= 1;
+            $steps++;
+        }
+
+        return $steps;
+    }
+
+    // Negating the condition ends the whole process while a test is running.
+    public function quit(bool $stop): string
+    {
+        if ($stop) {
+            exit(0);
+        }
+
+        return 'running';
+    }
+
+    // Moving the index past the end only triggers a warning and yields null.
+    public function head(array $items): mixed
+    {
+        return $items[0];
+    }
 }

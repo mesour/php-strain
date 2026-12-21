@@ -1,0 +1,300 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Tests\Runtime;
+
+use PHPUnit\Framework\TestCase;
+use Strain\Runtime\MutationPlan;
+
+/**
+ * Compiles the fixture project into a temporary cache, records it and runs
+ * `bin/strain-worker mutate` over it, so forking and verdicts are exercised in real processes.
+ */
+final class ForkRunnerTest extends TestCase
+{
+    private const CONFIG = 'phpunit.mutate.xml';
+
+    private string $cache = '';
+
+    /** @var list<array<string, mixed>> */
+    private array $mutants = [];
+
+    protected function setUp(): void
+    {
+        $this->cache = sys_get_temp_dir() . '/strain-fork-' . bin2hex(random_bytes(4));
+        mkdir($this->cache);
+        $root = self::root();
+        file_put_contents($this->cache . '/sources.txt', $root . '/tests/fixtures/project/src/Calc.php' . "\n");
+        file_put_contents($this->cache . '/settings.json', '{"@default": true}');
+
+        [$code, $out, $err] = self::php([
+            $root . '/bin/strain-compile', $this->cache . '/cache', $this->cache . '/sources.txt', $this->cache . '/settings.json',
+        ]);
+        self::assertSame(0, $code, "compile failed:\n$out\n$err");
+        $this->mutants = json_decode((string) file_get_contents($this->cache . '/cache/manifest.json'), true)['mutants'];
+
+        [$code, $out, $err] = $this->worker(['record']);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+    }
+
+    protected function tearDown(): void
+    {
+        $this->removeDir($this->cache);
+    }
+
+    public function testKnownMutantsAreKilledAndEscaped(): void
+    {
+        $results = $this->mutate();
+
+        self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+        self::assertSame('escaped', $results[$this->mutantOn('if ($a > $b) {', 'GreaterThan')]);
+    }
+
+    public function testInfiniteLoopMutantTimesOut(): void
+    {
+        $started = hrtime(true);
+        $results = $this->mutate(['--timeout=1']);
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        self::assertSame('timeout', $results[$this->mutantOn('$n -= 1;', 'MinusEqual')]);
+        self::assertSame('timeout', $results[$this->mutantOn('$n -= 1;', 'Assignment')]);
+        self::assertSame('killed', $results[$this->mutantOn('$steps++;', 'Increment')]);
+        self::assertLessThan(10.0, $seconds);
+    }
+
+    public function testHardDeadlineKillsAChildThatIgnoresTheAlarm(): void
+    {
+        $started = hrtime(true);
+        $results = $this->mutate(['--timeout=1'], ['FIXTURE_IGNORE_ALARM' => '1']);
+        $seconds = (hrtime(true) - $started) / 1e9;
+
+        self::assertSame('timeout', $results[$this->mutantOn('$n -= 1;', 'MinusEqual')]);
+        // The alarm is ignored, so only the parent's SIGKILL after timeout + 2 s ends the child.
+        self::assertGreaterThan(2.5, $seconds);
+        self::assertLessThan(10.0, $seconds);
+    }
+
+    public function testExitInMutatedCodeIsKilledAndOutputStaysClean(): void
+    {
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress']);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('', $out);
+        self::assertSame('', $err);
+        $results = $this->results();
+        self::assertSame('killed', $results[$this->mutantOn('if ($stop) {', 'IfNegation')]);
+        // Mutants of `exit(0)` itself are never reached by a test.
+        self::assertSame('uncovered', $results[$this->mutantOn('exit(0);', 'IncrementInteger')]);
+    }
+
+    public function testWarmAndColdGiveIdenticalResults(): void
+    {
+        $warm = $this->mutate();
+        $cold = $this->mutate(['--no-warm']);
+
+        self::assertSame($warm, $cold);
+    }
+
+    public function testJobsLimitIsRespectedAndResultsAreComplete(): void
+    {
+        $results = $this->mutate(['--jobs=4']);
+
+        $plan = MutationPlan::build($this->mutants, $this->recording(), false, 10.0);
+        self::assertNotSame([], $plan['toRun']);
+        foreach ($plan['toRun'] as $mutant) {
+            self::assertContains($results[$mutant['id']] ?? null, ['killed', 'escaped', 'timeout'], (string) $mutant['id']);
+        }
+        // Every mutant of the manifest has a state, the decided ones as the plan decided them.
+        self::assertSame(array_column($this->mutants, 'id'), array_keys($results));
+        foreach ($plan['decided'] as $id => $state) {
+            self::assertSame($state, $results[$id]);
+        }
+    }
+
+    public function testNoMoreChildrenThanJobsAreAliveAndNoneOutliveTheWorker(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to watch the children');
+        }
+
+        // Three mutants loop until their 1 s alarm, so two jobs are both busy for a while.
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'opcache.enable_cli=0', self::root() . '/bin/strain-worker', 'mutate',
+                self::root() . '/tests/fixtures/project', self::CONFIG, $this->cache . '/cache', '--jobs=2', '--timeout=1', '--no-progress'],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+        self::assertIsResource($process);
+        $worker = proc_get_status($process)['pid'];
+
+        $most = 0;
+        while (proc_get_status($process)['running']) {
+            $most = max($most, count(self::childrenOf($worker)));
+            usleep(5000);
+        }
+        self::assertSame(0, proc_close($process));
+
+        self::assertSame(2, $most);
+        self::assertSame([], self::processesMentioning($this->cache));
+        self::assertCount(count($this->mutants), $this->results());
+    }
+
+    public function testWarningTriggeringTestKillsTheMutant(): void
+    {
+        $results = $this->mutate();
+
+        self::assertSame('killed', $results[$this->mutantOn('return $items[0];', 'IncrementInteger')]);
+    }
+
+    public function testMissingRecordingExitsWithCode2(): void
+    {
+        unlink($this->cache . '/cache/recording.json');
+        [$code, , $err] = $this->worker(['mutate', '--jobs=1']);
+
+        self::assertSame(2, $code);
+        self::assertStringContainsString('recording.json', $err);
+    }
+
+    public function testUnknownOptionExitsWithCode2(): void
+    {
+        [$code, , $err] = $this->worker(['mutate', '--jobs=1', '--bogus']);
+
+        self::assertSame(2, $code);
+        self::assertStringContainsString('Usage', $err);
+    }
+
+    public function testProgressPrintsOneCharacterPerExecutedMutant(): void
+    {
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2']);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('', $out);
+        $plan = MutationPlan::build($this->mutants, $this->recording(), false, 10.0);
+        self::assertMatchesRegularExpression('/^[.MTE]{' . count($plan['toRun']) . '}\n$/', $err);
+    }
+
+    /**
+     * @param list<string> $options
+     * @param array<string, string> $env
+     * @return array<int, string>
+     */
+    private function mutate(array $options = [], array $env = []): array
+    {
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=4', '--no-progress', ...$options], $env);
+        self::assertSame(0, $code, "mutate failed:\n$out\n$err");
+        self::assertSame('', $out);
+
+        return $this->results();
+    }
+
+    /** @return array<int, string> */
+    private function results(): array
+    {
+        $results = json_decode((string) file_get_contents($this->cache . '/cache/results.json'), true, flags: JSON_THROW_ON_ERROR);
+        $keys = array_map('intval', array_keys($results));
+
+        return array_combine($keys, array_values($results));
+    }
+
+    /** @return array<string, mixed> */
+    private function recording(): array
+    {
+        return json_decode((string) file_get_contents($this->cache . '/cache/recording.json'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param list<string> $args mode followed by options
+     * @param array<string, string> $env added to the inherited environment
+     * @return array{int, string, string}
+     */
+    private function worker(array $args, array $env = []): array
+    {
+        $mode = array_shift($args);
+
+        return self::php(
+            [self::root() . '/bin/strain-worker', $mode, self::root() . '/tests/fixtures/project', self::CONFIG, $this->cache . '/cache', ...$args],
+            ['-d', 'opcache.enable_cli=0'],
+            $env === [] ? null : getenv() + $env,
+        );
+    }
+
+    private function mutantOn(string $needle, string $mutator): int
+    {
+        $lines = file(self::root() . '/tests/fixtures/project/src/Calc.php');
+        foreach ($lines as $i => $text) {
+            if (!str_contains($text, $needle)) {
+                continue;
+            }
+            foreach ($this->mutants as $m) {
+                if ($m['line'] === $i + 1 && $m['mutator'] === $mutator) {
+                    return $m['id'];
+                }
+            }
+        }
+        self::fail("no $mutator mutant on a line containing $needle");
+    }
+
+    /** @return list<int> pids whose parent is $pid */
+    private static function childrenOf(int $pid): array
+    {
+        $children = [];
+        foreach (glob('/proc/[0-9]*/stat') ?: [] as $file) {
+            $stat = @file_get_contents($file);
+            // The command name in parentheses may contain spaces, so parse after its closing one.
+            if ($stat !== false && preg_match('/\) \S (\d+)/', $stat, $m) === 1 && (int) $m[1] === $pid) {
+                $children[] = (int) basename(dirname($file));
+            }
+        }
+
+        return $children;
+    }
+
+    /** @return list<int> pids of live processes whose command line contains $needle */
+    private static function processesMentioning(string $needle): array
+    {
+        $pids = [];
+        foreach (glob('/proc/[0-9]*/cmdline') ?: [] as $file) {
+            $cmdline = @file_get_contents($file);
+            if ($cmdline !== false && str_contains($cmdline, $needle)) {
+                $pids[] = (int) basename(dirname($file));
+            }
+        }
+
+        return $pids;
+    }
+
+    private static function root(): string
+    {
+        return dirname(__DIR__, 2);
+    }
+
+    /**
+     * @param list<string> $args script and its arguments
+     * @param list<string> $phpArgs
+     * @param array<string, string>|null $env null = inherit
+     * @return array{int, string, string} exit code, stdout, stderr
+     */
+    private static function php(array $args, array $phpArgs = [], ?array $env = null): array
+    {
+        $process = proc_open([PHP_BINARY, ...$phpArgs, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        self::assertIsResource($process);
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), (string) $out, (string) $err];
+    }
+
+    private function removeDir(string $dir): void
+    {
+        foreach (new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        ) as $entry) {
+            $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+        }
+        rmdir($dir);
+    }
+}
