@@ -280,6 +280,14 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
 
+    public function testAlarmLeftByTheWarmUpDoesNotEndTheParent(): void
+    {
+        $normal = $this->mutate(['--timeout=1']);
+        $alarmed = $this->mutate(['--timeout=1'], ['FIXTURE_LEAVE_ALARM' => '1']);
+
+        self::assertSame($normal, $alarmed);
+    }
+
     public function testSigchldIgnoredByTheWarmUpDoesNotChangeResults(): void
     {
         $normal = $this->mutate(['--timeout=1']);

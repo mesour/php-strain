@@ -103,6 +103,8 @@ final class ForkRunner
             $previous[$signal] = pcntl_signal_get_handler($signal);
             pcntl_signal($signal, SIG_DFL);
         }
+        // An alarm a test left pending would end the parent now that SIGALRM is back to its default.
+        pcntl_alarm(0);
         $this->interrupted = null;
         $onInterrupt = function (int $signal): void {
             $this->interrupted = $signal;
@@ -417,7 +419,9 @@ final class ForkRunner
         }
 
         $cap = $exiting ? self::EXITING_WAIT_SECONDS : self::MAX_WAIT_SECONDS;
-        $wait = min($cap, max(0.0, min(array_column($this->live, 'deadline')) - self::now()));
+        // A child killed at its deadline is only waited for: its past deadline must not make the wait zero.
+        $deadlines = array_column(array_filter($this->live, static fn (array $child): bool => !$child['deadlineKill']), 'deadline');
+        $wait = $deadlines === [] ? $cap : min($cap, max(0.0, min($deadlines) - self::now()));
         if ($read === []) {
             usleep((int) ($wait * 1e6));
         } else {

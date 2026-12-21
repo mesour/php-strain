@@ -9,8 +9,16 @@ use PHPUnit\Framework\TestCase;
 
 final class ProcessTest extends TestCase
 {
+    private static bool $alarmLeft = false;
+
     public function testSpinCountsDown(): void
     {
+        // Leaves an alarm pending after the first run in a process (the runner's warm-up), as a test with a
+        // time limit of its own can, so the runner's parent has to cancel it.
+        if (getenv('FIXTURE_LEAVE_ALARM') === '1' && !self::$alarmLeft) {
+            self::$alarmLeft = true;
+            pcntl_alarm(1);
+        }
         // Lets a test show that the runner's hard deadline holds when the alarm cannot fire.
         if (getenv('FIXTURE_IGNORE_ALARM') === '1') {
             pcntl_signal(SIGALRM, SIG_IGN);
