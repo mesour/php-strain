@@ -21,7 +21,7 @@ final class CalcTest extends TestCase
         return [
             'zeros' => [0, 0, 0],
             'positive' => [1, 2, 3],
-            'negative' => [-1, -2, -3],
+            'negative' => [-1, (new Calc())->double(-1), -3],
         ];
     }
 

@@ -1,0 +1,70 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>
+// Exit codes: 0 ok, 2 baseline tests failed or bad usage, 3 environment unsuitable.
+
+use Strain\Runtime\BaselineFailed;
+use Strain\Runtime\PhpUnitAdapter;
+use Strain\Runtime\RecordRun;
+use Strain\Runtime\SourceInterceptor;
+
+$runtime = __DIR__ . '/../src/Runtime/';
+// This tool's own autoloader is deliberately not used: the worker lives in the target project's world.
+require_once $runtime . 'RecordRun.php';
+
+if (($argv[1] ?? '') !== 'record' || $argc !== 5) {
+    fwrite(STDERR, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>\n");
+    exit(2);
+}
+
+$missing = RecordRun::missingExtensions(get_loaded_extensions());
+if ($missing !== []) {
+    fwrite(STDERR, 'Missing PHP extension(s): ' . implode(', ', $missing) . "\n");
+    exit(3);
+}
+if (RecordRun::opcacheEnabledForCli()) {
+    fwrite(STDERR, "opcache is enabled for the CLI and could serve the original sources; run with -d opcache.enable_cli=0\n");
+    exit(3);
+}
+
+[, , $projectDir, $phpunitXml, $cacheDir] = $argv;
+$projectDir = realpath($projectDir) ?: null;
+$manifest = is_file($cacheDir . '/manifest.json') ? json_decode((string) file_get_contents($cacheDir . '/manifest.json'), true) : null;
+if ($projectDir === null || !is_array($manifest) || !is_array($manifest['files'] ?? null)) {
+    fwrite(STDERR, "Cannot read the project directory or <cacheDir>/manifest.json.\n");
+    exit(2);
+}
+chdir($projectDir);
+
+require $projectDir . '/vendor/autoload.php';
+require $runtime . 'autoload.php';
+
+// PHP resolves include paths before calling the stream wrapper, so keys must be canonical.
+$map = [];
+foreach ($manifest['files'] as $source => $variants) {
+    $real = realpath($source);
+    if ($real !== false) {
+        $map[$real] = $variants['record'];
+    }
+}
+SourceInterceptor::enable($map);
+
+try {
+    $recording = (new RecordRun(PhpUnitAdapter::boot($phpunitXml)))->run();
+} catch (BaselineFailed $e) {
+    fwrite(STDERR, "Baseline tests failed:\n");
+    foreach ($e->failures as $failure) {
+        fwrite(STDERR, "  $failure\n");
+    }
+    exit(2);
+}
+
+SourceInterceptor::disable();
+$target = $cacheDir . '/recording.json';
+$tmp = $target . '.' . getmypid() . '.tmp';
+file_put_contents($tmp, json_encode($recording, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+rename($tmp, $target);
+exit(0);

@@ -1,0 +1,89 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Runtime;
+
+/**
+ * Runs the whole suite once over the record variants and notes, per test, which mutation points
+ * and probes were reached and how long it took. Hits that happen between tests (data providers,
+ * class-level hooks, loading) are not attributable to a test and are reported as outside points.
+ */
+final class RecordRun
+{
+    public function __construct(private readonly PhpUnitAdapter $adapter) {}
+
+    /**
+     * Extensions the worker needs that are missing from $loaded.
+     *
+     * @param list<string> $loaded names as returned by get_loaded_extensions()
+     * @return list<string>
+     */
+    public static function missingExtensions(array $loaded): array
+    {
+        $have = array_map('strtolower', $loaded);
+
+        return array_values(array_filter(['pcntl', 'posix'], static fn (string $e): bool => !in_array($e, $have, true)));
+    }
+
+    /** True when opcache could serve a cached original instead of the replacement file. */
+    public static function opcacheEnabledForCli(): bool
+    {
+        return extension_loaded('Zend OPcache')
+            && filter_var(ini_get('opcache.enable_cli'), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>}>, outsidePoints: list<int>}
+     * @throws BaselineFailed when a test failed or warned or a class-level hook errored
+     */
+    public function run(): array
+    {
+        $outside = [];
+        $takeOutside = static function () use (&$outside): void {
+            foreach (M::takeHits() as $id) {
+                $outside[$id] = true;
+            }
+            M::takeProbes();
+        };
+
+        $takeOutside();
+        $classes = $this->adapter->build();
+        $dependencies = $this->adapter->dependencies();
+        $takeOutside();
+
+        $tests = [];
+        $failures = [];
+        foreach ($classes as $class => $_ids) {
+            $ok = $this->adapter->runClass(
+                $class,
+                null,
+                $takeOutside,
+                static function (string $id, Outcome $outcome, float $ms) use ($class, $dependencies, &$tests, &$failures): void {
+                    $hits = M::takeHits();
+                    $probes = M::takeProbes();
+                    if ($outcome === Outcome::Fail || $outcome === Outcome::Warned) {
+                        $failures[] = sprintf('%s (%s)', $id, $outcome->value);
+                    }
+                    $tests[$id] = [
+                        'class' => $class,
+                        'ms' => $ms,
+                        'points' => $outcome === Outcome::Skipped ? [] : $hits,
+                        'probes' => $outcome === Outcome::Skipped ? [] : $probes,
+                        'depends' => $dependencies[$id] ?? [],
+                    ];
+                },
+            );
+            $takeOutside();
+            if (!$ok) {
+                $failures[] = sprintf('%s (class-level hook errored)', $class);
+            }
+        }
+
+        if ($failures !== []) {
+            throw new BaselineFailed($failures);
+        }
+
+        return ['tests' => $tests, 'outsidePoints' => array_keys($outside)];
+    }
+}

@@ -22,6 +22,12 @@ final class Calc
 
     public function both(bool $a, bool $b): bool
     {
-        return $a && $b;
+        return $a && ($b === true);
+    }
+
+    // Reached only from a data provider of CalcTest.
+    public function double(int $a): int
+    {
+        return $a * 2;
     }
 }
