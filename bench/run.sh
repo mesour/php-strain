@@ -3,7 +3,8 @@
 #
 # Measures Infection and php-strain on a copy of a project, each RUNS times (default 3) in a fresh
 # container of the bench image, prints the median wall time of each and compares the reports of
-# the last runs with bench/compare.php. See bench/README.md.
+# the last runs with bench/compare.php. Every run must exit with 0, or the script stops before the
+# medians. See bench/README.md.
 #
 # <infection.json5> is relative to the project copy; its tmpDir should point outside the project
 # (e.g. /work/infection, a fresh tmpfs in every run). The copy is mounted read-only at /project with
@@ -78,23 +79,32 @@ median() {
 }
 
 # Runs alternate between the tools, so a change in the machine's load hits both alike.
+# Nothing of an earlier run may be compared: its reports, manifest copy and exit codes go first.
 for tool in $tools; do
     : > "$out/$tag-$tool.times"
-    rm -f "$out/$tag-$tool".json "$out/$tag-$tool"-*.log.status
+    rm -f "$out/$tag-$tool".json "$out/$tag-$tool"-*.log.status "$out/$tag-$tool"-manifest.json "$out/$tag-compare.txt"
 done
+failed=0
 for i in $(seq 1 "$runs"); do
     for tool in $tools; do
         log="$out/$tag-$tool-$i.log"
         if [ "$tool" = infection ]; then
             cmd="XDEBUG_MODE=$infection_xdebug_mode php $php_args /infection/$phar_name --configuration=$config --threads=$threads --no-progress --no-interaction --logger-json=/bench/$tag-infection.json $infection_args > /bench/$tag-infection-$i.log 2>&1"
         else
-            cmd="php $php_args /strain/bin/strain --configuration=$config --threads=$threads --tmp-dir=/work/strain --log-json=/bench/$tag-strain.json --no-progress $strain_args > /bench/$tag-strain-$i.log 2>&1; c=\$?; cp /work/strain/cache/manifest.json /bench/$tag-strain-manifest.json; (exit \$c)"
+            cmd="php $php_args /strain/bin/strain --configuration=$config --threads=$threads --tmp-dir=/work/strain --log-json=/bench/$tag-strain.json --no-progress $strain_args > /bench/$tag-strain-$i.log 2>&1; c=\$?; if [ -f /work/strain/cache/manifest.json ]; then cp /work/strain/cache/manifest.json /bench/$tag-strain-manifest.json; fi; (exit \$c)"
         fi
         seconds="$(timed "$cmd" 2>>"$log.status")"
         echo "$seconds" >> "$out/$tag-$tool.times"
-        printf '%-9s run %d: %8.2f s (%s)\n' "$tool" "$i" "$seconds" "$(tail -1 "$log.status")"
+        status="$(tail -1 "$log.status")"
+        printf '%-9s run %d: %8.2f s (%s)\n' "$tool" "$i" "$seconds" "$status"
+        [ "$status" = exit=0 ] || failed=1
     done
 done
+# A run that failed did not do the work the others did: its time must not enter a median.
+if [ "$failed" -ne 0 ]; then
+    echo "A run ended with a non-zero exit code (see the logs in $out); no median and no comparison." >&2
+    exit 1
+fi
 for tool in $tools; do
     printf '%-9s median: %8.2f s\n' "$tool" "$(median < "$out/$tag-$tool.times")"
 done
