@@ -236,6 +236,41 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
 
+    /** The warm-up runs the mutation variants with no mutant active; a failure there is not a result to score. */
+    public function testFailingWarmUpAbortsTheRunAndNamesTheTests(): void
+    {
+        $config = 'phpunit.warmup-fails.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
+
+        self::assertSame(2, $code);
+        self::assertStringContainsString('warm-up', $err);
+        self::assertStringContainsString('Fixture\TestsWarmupFails\FailsWhenMutatingTest::testAdd', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /**
+     * State the warm-up leaves behind can make tests fail in every child whatever the mutant (false kills).
+     * One child with no mutant active runs every test the plan selects first; a failure there aborts the run.
+     */
+    public function testTestsFailingAfterTheWarmUpWithNoMutantAbortTheRun(): void
+    {
+        $config = 'phpunit.warm.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
+        self::assertSame(2, $code);
+        self::assertStringContainsString('Fixture\TestsWarm\WarmTest::testAddRegistersOnce', $err);
+        self::assertStringContainsString('--no-warm', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+
+        $results = $this->mutate(['--no-warm'], config: $config);
+        self::assertSame('escaped', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+    }
+
     /** Only the parent's kill at the hard deadline and the child's own alarm make a timeout. */
     public function testChildEndedBySigkillNotFromTheParentIsAnError(): void
     {

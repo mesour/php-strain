@@ -9,8 +9,13 @@ use RuntimeException;
 /**
  * Runs every planned mutant in its own forked child of an already booted process.
  *
+ * In the warm mode the parent first runs the whole suite once (the warm-up), then forks one child
+ * with no mutant active (the null mutant) that runs every test the plan selects; a failure in
+ * either aborts the run, since it would decide mutants by something other than the mutant.
+ *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
- * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed) and
+ * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; the
+ * null mutant's 'k' is followed by the tests that failed) and
  * then kills itself with SIGKILL, skipping PHP's shutdown (exit with 1, 0 or 2 is only a fallback).
  * The parent decides by that byte, never by how the child ended, because the code under test can
  * call exit() with any code. A tool failure aborts the whole run, it is never scored. A child that
@@ -55,6 +60,9 @@ final class ForkRunner
      */
     private array $live = [];
 
+    /** @var array<int, string> mutant id => what its child wrote after the verdict byte */
+    private array $messages = [];
+
     /** Signal number of a SIGINT or SIGTERM received while children run. */
     private ?int $interrupted = null;
 
@@ -80,12 +88,7 @@ final class ForkRunner
             return [];
         }
 
-        if ($this->warm) {
-            $noop = static function (): void {};
-            foreach ($this->adapter->build() as $class => $_tests) {
-                $this->adapter->runClass($class, null, $noop, $noop);
-            }
-        }
+        $warmUpSeconds = $this->warm ? $this->warmUp() : 0.0;
         // Children run from this build: each class suite can run only once per build, and each child has its own copy.
         self::checkPlanAgainst($toRun, $this->adapter->build());
 
@@ -105,6 +108,10 @@ final class ForkRunner
         $results = [];
 
         try {
+            if ($this->warm) {
+                $this->runNullMutant($toRun, 5 * $warmUpSeconds + 1.0);
+            }
+
             $next = 0;
             $count = count($toRun);
             while ($next < $count || $this->live !== []) {
@@ -130,6 +137,88 @@ final class ForkRunner
         }
 
         return $results;
+    }
+
+    /**
+     * Runs the whole suite once with no mutant active, so the children start from a warm process.
+     * The mutation variants must pass it as the recording variants did.
+     *
+     * @return float seconds it took
+     * @throws RuntimeException naming the tests that failed
+     */
+    private function warmUp(): float
+    {
+        $started = self::now();
+        $failures = [];
+        $noop = static function (): void {};
+        $onEnd = static function (string $id, Outcome $outcome) use (&$failures): void {
+            if ($outcome === Outcome::Fail || $outcome === Outcome::Warned) {
+                $failures[] = sprintf('%s (%s)', $id, $outcome->value);
+            }
+        };
+        foreach ($this->adapter->build() as $class => $_tests) {
+            if (!$this->adapter->runClass($class, null, $noop, $onEnd)) {
+                $failures[] = sprintf('%s (class-level hook errored)', $class);
+            }
+        }
+
+        if ($failures !== []) {
+            throw new RuntimeException(sprintf(
+                'Tests that passed in the recording run failed in the warm-up of the mutation run, with no mutant active: %s',
+                self::listOf($failures),
+            ));
+        }
+
+        return self::now() - $started;
+    }
+
+    /**
+     * Forks one child with no mutant active that runs every test the plan selects, as the children
+     * will: a failure there comes from the state the warm-up left behind, and would kill every mutant.
+     *
+     * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun
+     * @throws RuntimeException naming the tests that failed
+     */
+    private function runNullMutant(array $toRun, float $timeout): void
+    {
+        $selected = [];
+        foreach ($toRun as $mutant) {
+            foreach ($mutant['classes'] as $group) {
+                foreach ($group['tests'] as $test) {
+                    $selected[$group['class']][$test] = true;
+                }
+            }
+        }
+        $classes = [];
+        foreach ($selected as $class => $tests) {
+            $classes[] = ['class' => (string) $class, 'tests' => array_map('strval', array_keys($tests))];
+        }
+
+        $this->spawn(['id' => 0, 'timeout' => $timeout, 'classes' => $classes]);
+        while (($finished = $this->reap()) === []) {
+            $this->waitForChildOrDeadline();
+        }
+
+        $state = $finished[0];
+        if ($state === 'escaped') {
+            return;
+        }
+        $failures = $this->messages[0] ?? '';
+        throw new RuntimeException(sprintf(
+            'With no mutant active, tests fail when run again after the warm-up (%s). State the warm-up leaves'
+            . ' behind would decide every mutant those tests cover; run with --no-warm.',
+            $failures !== '' ? $failures : match ($state) {
+                'timeout' => sprintf('they did not finish within %.1f s', $timeout),
+                'killed' => 'the process ended while they ran',
+                default => 'the child ended without a verdict',
+            },
+        ));
+    }
+
+    /** @param list<string> $items */
+    private static function listOf(array $items): string
+    {
+        return implode(', ', array_slice($items, 0, 5)) . (count($items) > 5 ? sprintf(' and %d more', count($items) - 5) : '');
     }
 
     /**
@@ -160,13 +249,11 @@ final class ForkRunner
             return;
         }
 
-        $names = array_keys($missing);
         throw new RuntimeException(sprintf(
             '%d test(s) of the recording run are not in the suite PHPUnit builds for the mutation run'
-            . ' (does a data provider name its data sets differently in each process?): %s%s',
-            count($names),
-            implode(', ', array_slice($names, 0, 5)),
-            count($names) > 5 ? sprintf(' and %d more', count($names) - 5) : '',
+            . ' (does a data provider name its data sets differently in each process?): %s',
+            count($missing),
+            self::listOf(array_keys($missing)),
         ));
     }
 
@@ -240,19 +327,21 @@ final class ForkRunner
             M::$id = $mutant['id'];
             pcntl_alarm(max(1, (int) ceil($mutant['timeout'])));
 
+            // The null mutant (id 0) runs everything and names every failure; a mutant stops at the first.
+            $failures = [];
             $noop = static function (): void {};
-            $onEnd = static function (string $_id, Outcome $outcome) use ($finish): void {
+            $onEnd = static function (string $id, Outcome $outcome) use ($finish, $mutant, &$failures): void {
                 if ($outcome === Outcome::Fail || $outcome === Outcome::Warned) {
-                    $finish(self::KILLED);
+                    $mutant['id'] === 0 ? $failures[] = sprintf('%s (%s)', $id, $outcome->value) : $finish(self::KILLED);
                 }
             };
             foreach ($mutant['classes'] as $group) {
                 if (!$this->adapter->runClass($group['class'], $group['tests'], $noop, $onEnd)) {
-                    $finish(self::KILLED);
+                    $mutant['id'] === 0 ? $failures[] = sprintf('%s (class-level hook errored)', $group['class']) : $finish(self::KILLED);
                 }
             }
 
-            $finish(self::ESCAPED);
+            $failures === [] ? $finish(self::ESCAPED) : $finish(self::KILLED, self::listOf($failures));
         } catch (\Throwable $e) {
             $finish(self::ERROR, get_class($e) . ': ' . $e->getMessage());
         }
@@ -285,6 +374,7 @@ final class ForkRunner
             $this->listen($pid);
             $heard = $this->live[$pid]['heard'];
             $byte = $heard === '' ? null : $heard[0];
+            $this->messages[$child['id']] = substr($heard, 1);
             $deadlineKill = $this->live[$pid]['deadlineKill'];
             fclose($child['verdict']);
             unset($this->live[$pid]);
