@@ -91,7 +91,7 @@ Vedlejší řádky (dřívější měření před opravami z finální revize, o
 | totéž | 9 | 58,25 s (58,52 / 58,25 / 57,33) | 3,45 s (3,55 / 3,44 / 3,45) | 16,8× |
 
 Cíl ≥ 8× je splněný při obou počtech procesů i v nastavení nejvýhodnějším pro Infection.
-V měření před opravami se mezi nastaveními se medián Infection liší jen o pár sekund: při 1 procesu o 4,04 s mezi
+V měření před opravami se mezi nastaveními medián Infection liší jen o pár sekund: při 1 procesu o 4,04 s mezi
 Xdebugem a PCOV bez Xdebugu, při 9 procesech o 1,63 s. Úvodní běh trvá 1–2 s a zbytek času
 jdou procesy s mutanty; načtený, ale vypnutý Xdebug v nich v rámci šumu měřitelně nebrzdí
 (PCOV s Xdebugem 128,22 s a 57,15 s proti 128,21 s a 56,62 s bez něj).
