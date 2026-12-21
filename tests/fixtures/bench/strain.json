@@ -1,0 +1,15 @@
+{
+    "stats": {"totalMutantsCount": 3},
+    "escaped": [],
+    "timeouted": [],
+    "killed": [
+        {"mutator": {"mutatorName": "Plus", "originalFilePath": "/var/www/html/src/Calc.php", "originalStartLine": 8},
+         "diff": "--- Original\n+++ New\n@@ @@\n-        return $a + $b + 1;\n+        return $a + $b - 1;\n"},
+        {"mutator": {"mutatorName": "Plus", "originalFilePath": "/var/www/html/src/Calc.php", "originalStartLine": 8},
+         "diff": "--- Original\n+++ New\n@@ @@\n-        return $a + $b + 1;\n+        return $a - $b + 1;\n"},
+        {"mutator": {"mutatorName": "Minus", "originalFilePath": "/var/www/html/src/Calc.php", "originalStartLine": 12},
+         "diff": "--- Original\n+++ New\n@@ @@\n-        return $a - $b;\n+        return $a + $b;\n"}
+    ],
+    "errored": [],
+    "uncovered": []
+}

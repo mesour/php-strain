@@ -1,0 +1,21 @@
+{
+    "stats": {"totalMutantsCount": 4},
+    "escaped": [
+        {"id": "b", "mutator": {"mutatorName": "Minus", "originalFilePath": "/project/src/Calc.php", "originalStartLine": 12},
+         "diff": "@@ @@\n     {\n-        return $a - $b;\n+        return $a + $b;\n     }\n", "processOutput": ""},
+        {"id": "d", "mutator": {"mutatorName": "TrueValue", "originalFilePath": "/project/src/Flag.php", "originalStartLine": 7},
+         "diff": "@@ @@\n-        return true;\n+        return false;\n", "processOutput": ""}
+    ],
+    "timeouted": [],
+    "killed": [
+        {"id": "a", "mutator": {"mutatorName": "Plus", "originalFilePath": "/project/src/Calc.php", "originalStartLine": 8},
+         "diff": "@@ @@\n     {\n-        return $a + $b + 1;\n+        return $a - $b + 1;\n     }\n", "processOutput": ""},
+        {"id": "c", "mutator": {"mutatorName": "Plus", "originalFilePath": "/project/src/Calc.php", "originalStartLine": 8},
+         "diff": "@@ @@\n     {\n-        return $a + $b + 1;\n+        return $a + $b - 1;\n     }\n", "processOutput": ""}
+    ],
+    "killedByStaticAnalysis": [],
+    "errored": [],
+    "syntaxErrors": [],
+    "uncovered": [],
+    "ignored": []
+}
