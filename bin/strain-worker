@@ -6,7 +6,7 @@ declare(strict_types=1);
 // Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>
 //        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress]
 // record writes <cacheDir>/recording.json; mutate writes <cacheDir>/results.json with a state for every mutant.
-// Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment unsuitable.
+// Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
 
 use Strain\Runtime\BaselineFailed;
 use Strain\Runtime\ForkRunner;
@@ -14,6 +14,7 @@ use Strain\Runtime\MutationPlan;
 use Strain\Runtime\PhpUnitAdapter;
 use Strain\Runtime\RecordRun;
 use Strain\Runtime\SourceInterceptor;
+use Strain\Runtime\UnsupportedSuite;
 
 $runtime = __DIR__ . '/../src/Runtime/';
 // This tool's own autoloader is deliberately not used: the worker lives in the target project's world.
@@ -117,6 +118,9 @@ $writeJson = static function (string $target, array $data, int $flags = 0): void
 if ($mode === 'record') {
     try {
         $recording = (new RecordRun(PhpUnitAdapter::boot($phpunitXml)))->run();
+    } catch (UnsupportedSuite $e) {
+        fwrite(STDERR, $e->getMessage() . "\n");
+        exit(3);
     } catch (BaselineFailed $e) {
         fwrite(STDERR, "Baseline tests failed:\n");
         foreach ($e->failures as $failure) {
@@ -148,6 +152,9 @@ try {
             fwrite(STDERR, $marks[$state]);
         }
     });
+} catch (UnsupportedSuite $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(3);
 } catch (\Throwable $e) {
     fwrite(STDERR, ($progress ? "\n" : '') . 'Mutation run failed: ' . get_class($e) . ': ' . strtok($e->getMessage(), "\n") . "\n");
     exit(2);

@@ -205,6 +205,29 @@ final class RecordRunTest extends TestCase
         self::assertContains($plus[0]['id'], $recording['tests']['EarlyTest::testAdd']['points']);
     }
 
+    /**
+     * Tests in their own process, PHPT tests and PHPUnit extensions are not run the way PHPUnit runs
+     * them in the tool's process; they are named before anything runs instead of failing the baseline
+     * for no visible reason or being dropped.
+     */
+    public function testUnsupportedPhpunitFeaturesAreNamed(): void
+    {
+        [$code, , $err] = $this->worker('phpunit.unsupported.xml');
+
+        self::assertSame(3, $code, $err);
+        foreach ([
+            'processIsolation',
+            'Fixture\NotRunExtension',
+            'Fixture\TestsUnsupported\IsolatedTest::testAddInItsOwnProcess',
+            'Fixture\TestsUnsupported\IsolatedClassTest',
+            'tests-unsupported/add.phpt',
+        ] as $named) {
+            self::assertStringContainsString($named, $err);
+        }
+        self::assertStringNotContainsString('IsolatedTest::testAdd,', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
     public function testMissingExtensionsAreDetected(): void
     {
         self::assertSame([], RecordRun::missingExtensions(['Core', 'pcntl', 'POSIX']));

@@ -49,8 +49,10 @@ use PHPUnit\Event\TestSuite\Skipped as SuiteSkipped;
 use PHPUnit\Event\TestSuite\SkippedSubscriber as SuiteSkippedSubscriber;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\TestSuite;
+use PHPUnit\Metadata\Parser\Registry as MetadataRegistry;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use PHPUnit\Runner\IssueFilter;
+use PHPUnit\Runner\PhptTestCase;
 use PHPUnit\Runner\ResultCache\NullResultCache;
 use PHPUnit\Runner\TestSuiteSorter;
 use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
@@ -182,10 +184,25 @@ final class PhpUnitAdapter
      * Builds fresh test objects from the configuration, ordered and filtered as PHPUnit would.
      *
      * @return array<class-string, list<string>> class => test ids in PHPUnit order
+     * @throws UnsupportedSuite when the suite needs process isolation, runs PHPT tests or configures
+     *                          extensions, which only PHPUnit's own runner provides
      */
     public function build(): array
     {
-        return self::silently(function (): array {
+        $unsupported = [];
+        if ($this->configuration->processIsolation()) {
+            $unsupported[] = 'processIsolation="true" in the PHPUnit configuration';
+        }
+        if (!$this->configuration->noExtensions()) {
+            foreach ($this->configuration->extensionBootstrappers() as $extension) {
+                $unsupported[] = 'the PHPUnit extension ' . $extension['className'];
+            }
+            if ($this->configuration->hasPharExtensionDirectory()) {
+                $unsupported[] = 'PHPUnit extensions loaded from ' . $this->configuration->pharExtensionDirectory();
+            }
+        }
+
+        return self::silently(function () use ($unsupported): array {
             $configuration = $this->configuration;
             $suite = (new TestSuiteBuilder())->build($configuration);
 
@@ -207,7 +224,10 @@ final class PhpUnitAdapter
 
             $this->classSuites = [];
             $tests = [];
-            $this->collectClassSuites($suite, $tests);
+            $this->collectClassSuites($suite, $tests, $unsupported);
+            if ($unsupported !== []) {
+                throw new UnsupportedSuite($unsupported);
+            }
 
             $this->dependencies = $this->resolveDependencies($tests);
 
@@ -471,16 +491,20 @@ final class PhpUnitAdapter
         ($this->run['onEnd'])($id, $outcome, hrtime(true) / 1e6 - $this->currentStartedAt);
     }
 
-    /** @param array<class-string, array<string, TestCase>> $tests */
-    private function collectClassSuites(TestSuite $suite, array &$tests): void
+    /**
+     * @param array<class-string, array<string, TestCase>> $tests
+     * @param list<string> $unsupported receives the tests that cannot run in this process
+     */
+    private function collectClassSuites(TestSuite $suite, array &$tests, array &$unsupported): void
     {
         foreach ($suite as $test) {
             if (!$test instanceof TestSuite) {
-                continue; // .phpt tests are not supported
+                $unsupported[] = 'the PHPT test ' . ($test instanceof PhptTestCase ? $test->getName() : $test::class);
+                continue;
             }
 
             if (!$test->isForTestClass()) {
-                $this->collectClassSuites($test, $tests);
+                $this->collectClassSuites($test, $tests, $unsupported);
                 continue;
             }
 
@@ -491,7 +515,34 @@ final class PhpUnitAdapter
 
             $this->classSuites[$class] = $test;
             $tests[$class] = self::testCasesOf($test);
+            array_push($unsupported, ...self::isolatedTestsOf($class, $tests[$class]));
         }
+    }
+
+    /**
+     * Tests PHPUnit would run in a process of their own (#[RunInSeparateProcess],
+     * #[RunTestsInSeparateProcesses], #[RunClassInSeparateProcess] or the annotations).
+     *
+     * @param class-string $class
+     * @param array<string, TestCase> $cases
+     * @return list<string>
+     */
+    private static function isolatedTestsOf(string $class, array $cases): array
+    {
+        $parser = MetadataRegistry::parser();
+        $forClass = $parser->forClass($class);
+        if ($forClass->isRunClassInSeparateProcess()->isNotEmpty() || $forClass->isRunTestsInSeparateProcesses()->isNotEmpty()) {
+            return ["the tests of $class, which run in a separate process"];
+        }
+
+        $isolated = [];
+        foreach ($cases as $id => $case) {
+            if ($parser->forMethod($class, $case->name())->isRunInSeparateProcess()->isNotEmpty()) {
+                $isolated[] = "$id, which runs in a separate process";
+            }
+        }
+
+        return $isolated;
     }
 
     /** @return array<string, TestCase> test id => test, in run order */
