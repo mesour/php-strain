@@ -262,8 +262,8 @@ Kam jde čas php-strain na celé sadě:
 - Stejné dvě třídy pokrývají 908 mutantů; jejich testy trvají déle než strop časového limitu
   (10 s), takže každý z nich čeká na limit. Stejně se chová Infection (`min(5 + 5·t, 10)`).
 - Do prvního výsledku fáze mutací uběhne 189 s (zahřátí v procesu, který pak forkuje);
-  na Automations je to 0,18 s. Příčinu jsem nerozebíral; nejspíš zahřátí spouští testy
-  stejných těžkých tříd. Vstup pro plán 2.
+  na Automations je to 0,18 s. Tehdy jsem příčinu nerozebíral; rozpad z pozdějšího pokusu je
+  v oddílu „Výchozí stav pro levnější záznam“ níže. Vstup pro plán 2.
 
 ## Výchozí stav pro levnější záznam a dvě pozorování z pokusu (22. 12. 2026)
 
@@ -283,8 +283,14 @@ kód `main` (2509129, v `src/` a `bin/` beze změny i v 8c9f5dd), obraz `strain-
 | – forky a testy po něm | 1,15 s | 487,26 s | 515,39 s |
 | celkem | 3,30 s | 1545,16 s | 1576,15 s |
 
-Do prvního výsledku je to proti dřívějším 189 s dvojnásobek: přibyl nulový mutant, který znovu
-pouští všechny vybrané testy včetně obou tříd s invarianty.
+Do prvního výsledku je to proti dřívějším 189 s dvojnásobek. Na výchozím stavu to rozepsané
+není (`phases.php` měří jen čas do prvního výsledku). Domněnka: přibyl nulový mutant, který znovu
+pouští všechny vybrané testy včetně obou tříd s invarianty. Podporuje ji rozpad z pokusu,
+naměřený na větvi `spike/record-cost` s přidaným měřením času, ne na výchozím stavu (dva běhy,
+9 procesů; `/private/tmp/claude-501/s/983026788199/scratchpad/spike-record-cost.md`, část B):
+zahřátí 201,8 / 188,7 s, z toho `SkeletonInvariantsTest` 117,7 / 115,8 s a
+`OnePageInvariantsTest` 72,5 / 62,7 s; dítě nulového mutanta 190,9 / 186,9 s; vše ostatní
+do prvního výsledku pod 3 s.
 
 `php bench/same-run.php unit-1 unit-2`: body testů, body mimo testy i plán (s `--precise` i bez)
 jsou totožné, liší se stav jednoho mutanta (`76349472 killed→timeout`, viz níže). S
@@ -328,7 +334,10 @@ stropem tam vycházejí kratší.
 | 46202915 | ArrayItemRemoval, `src/Build/Variables/PaletteTradeClass.php:76` | timeout / timeout | killed / killed | pokus 1,98 s (2 s), výchozí 3,58 s (4 s) | limit podle rychlosti záznamu |
 | 76349472 | UnwrapSubstr, `src/Pages/PluginPageTailResolver.php:73` | killed / killed | killed / **timeout** | 1,00 s (1 s) | závod paměťového limitu s alarmem |
 
-Všichni čtyři jsou na hraně časového limitu; chyba v php-strain se nenašla. Reprodukce
+Dva z nich (76349472, 46202915) jsou na hraně časového limitu a reprodukce to ukazuje; u nich
+se chyba v php-strain nenašla. Další dva (6619163, 6619171) na hraně nejsou: dítě doběhne hluboko
+pod alarmem. U nich šlo o jednorázové zdržení neznámé příčiny a závěr „chyba v php-strain
+není“ stojí jen na tom, že se zdržení nereprodukuje. Reprodukce
 (`/private/tmp/claude-501/s/983026788199/scratchpad/task1/repro/run.sh`: zkompiluje jen jeden soubor kódem `main`, zaznamená pokrývající
 třídy a pustí mutanta samotného s `--jobs=1` se skutečným limitem a s limitem zvednutým):
 
@@ -349,7 +358,9 @@ třídy a pustí mutanta samotného s `--jobs=1` se skutečným limitem a s limi
   Příčinu toho zdržení (zátěž stroje, paměť VM) jsem nezjistil; nereprodukuje se.
 
 Seznam pro `--ignore` při srovnání stavů celé sady s výchozím stavem:
-`76349472,46202915,6619163,6619171`.
+`76349472,46202915,6619163,6619171`. U 76349472 a 46202915 je výjimka zdůvodněná hranou limitu,
+u 6619163 a 6619171 je jen prozatímní: zmizí, pokud se příčina zdržení najde, a pokud se
+zdržení objeví znovu, je potřeba je rozebrat.
 
 ## Unsupported podle mutátoru (celé `src`, vstup pro plán 2)
 
