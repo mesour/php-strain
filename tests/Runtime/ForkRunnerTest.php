@@ -313,7 +313,7 @@ final class ForkRunnerTest extends TestCase
 
         $quick = $this->cache . '/markers-quick';
         mkdir($quick);
-        $skipping = $this->mutate(['--warm-max-test=0.1'], ['FIXTURE_WARM_MARKERS' => $quick], $config);
+        $skipping = $this->mutate(['--warm-max-test=0.2'], ['FIXTURE_WARM_MARKERS' => $quick], $config);
         $all = $this->cache . '/markers-all';
         mkdir($all);
         $warmingAll = $this->mutate([], ['FIXTURE_WARM_MARKERS' => $all], $config);
@@ -337,7 +337,7 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(2, $code, 'warmed by the default threshold, the test runs twice in the null mutant');
         self::assertStringContainsString('Fixture\TestsWarmSlowOnce\OnceSlowTest::testSlowRegistersOnce', $err);
 
-        $skipping = $this->mutate(['--warm-max-test=0.1'], config: $config);
+        $skipping = $this->mutate(['--warm-max-test=0.2'], config: $config);
         self::assertSame($this->mutate(['--no-warm'], config: $config), $skipping);
         self::assertSame('escaped', $skipping[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
