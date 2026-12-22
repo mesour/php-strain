@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Runtime;
+
+/**
+ * Chooses the tests the warm-up runs: only the quick ones. The warm-up only loads code into the
+ * parent before it forks, so a test that takes long buys little and costs its whole time; the run
+ * with no mutant active still runs every test the plan selects, the left-out ones included.
+ */
+final class WarmUpPlan
+{
+    /** Longest recorded time of a test, or of a class's own overhead, that the warm-up still runs. */
+    public const MAX_TEST_SECONDS = 1.0;
+
+    /**
+     * Leaves out every test whose recorded time is over the threshold, every test that depends on a
+     * left-out test (also through other tests) and every test of a class whose recorded overhead is over
+     * it. A class with no test left is not in the result; the order of the recording is kept.
+     *
+     * @param array{tests?: array<string, array{class?: string, ms?: float, depends?: list<string>}>, classes?: array<string, array{overheadMs?: float}>} $recording
+     * @return array<string, list<string>> class => test ids
+     */
+    public static function select(array $recording, float $maxTestSeconds = self::MAX_TEST_SECONDS): array
+    {
+        $maxMs = $maxTestSeconds * 1000.0;
+        $tests = $recording['tests'] ?? [];
+        $classes = $recording['classes'] ?? [];
+
+        $left = []; // test id => true when the warm-up leaves it out
+        foreach ($tests as $id => $test) {
+            $class = (string) ($test['class'] ?? '');
+            if ((float) ($test['ms'] ?? 0.0) > $maxMs || (float) ($classes[$class]['overheadMs'] ?? 0.0) > $maxMs) {
+                $left[(string) $id] = true;
+            }
+        }
+
+        // The recorded dependencies are transitive, but a chain is followed anyway, whatever its order.
+        do {
+            $changed = false;
+            foreach ($tests as $id => $test) {
+                $id = (string) $id;
+                if (isset($left[$id])) {
+                    continue;
+                }
+                foreach ($test['depends'] ?? [] as $dependency) {
+                    if (isset($left[(string) $dependency])) {
+                        $left[$id] = true;
+                        $changed = true;
+                        break;
+                    }
+                }
+            }
+        } while ($changed);
+
+        $selected = [];
+        foreach ($tests as $id => $test) {
+            if (!isset($left[(string) $id])) {
+                $selected[(string) ($test['class'] ?? '')][] = (string) $id;
+            }
+        }
+
+        return $selected;
+    }
+}
