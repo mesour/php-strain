@@ -293,8 +293,11 @@ final class ForkRunnerTest extends TestCase
 
         [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
         self::assertSame(2, $code);
-        self::assertStringContainsString('Fixture\TestsWarm\WarmTest::testAddRegistersOnce', $err);
-        self::assertStringContainsString('--no-warm', $err);
+        self::assertStringContainsString(
+            'With no mutant active, tests fail when run again after the warm-up (Fixture\TestsWarm\WarmTest::testAddRegistersOnce (fail)).'
+            . ' State the warm-up leaves behind would decide every mutant those tests cover; run with --no-warm.',
+            $err,
+        );
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
 
         $results = $this->mutate(['--no-warm'], config: $config);
@@ -340,6 +343,31 @@ final class ForkRunnerTest extends TestCase
         $skipping = $this->mutate(['--warm-max-test=0.2'], config: $config);
         self::assertSame($this->mutate(['--no-warm'], config: $config), $skipping);
         self::assertSame('escaped', $skipping[$this->mutantOn('return $a + $b;', 'Plus')]);
+    }
+
+    /**
+     * A test the warm-up left out never ran in this process before the null mutant, so its failure there is not
+     * state the warm-up left behind: the message says so and does not advise --no-warm, which would score the
+     * mutants by that failure.
+     */
+    public function testLeftOutTestFailingWithNoMutantIsNotBlamedOnTheWarmUp(): void
+    {
+        $config = 'phpunit.warm-slow-fails.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--warm-max-test=0.2'], config: $config);
+
+        self::assertSame(2, $code, $err);
+        self::assertStringContainsString(
+            'Tests that passed in the recording run failed in the mutation run with no mutant active, where the warm-up'
+            . ' did not run them: Fixture\TestsWarmSlowFails\SlowFailsWhenMutatingTest::testSlowAdd (fail).'
+            . ' They would decide every mutant they cover.',
+            $err,
+        );
+        self::assertStringNotContainsString('after the warm-up', $err);
+        self::assertStringNotContainsString('--no-warm', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
     }
 
     /**
