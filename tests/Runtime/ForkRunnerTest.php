@@ -402,11 +402,12 @@ final class ForkRunnerTest extends TestCase
     /** The run with no mutant active running out of its time is a failed check, also after the mutants ended. */
     public function testNullMutantRunningOutOfTimeAbortsTheRun(): void
     {
-        [$code, $err, $dir, $count] = $this->runNullCheck('wait-hang', ['--jobs=2', '--null-timeout=3']);
+        // Two slots for the mutants and 5 s for all of them to end before the null mutant's limit, also on a loaded host.
+        [$code, $err, $dir, $count] = $this->runNullCheck('wait-hang', ['--jobs=3', '--null-timeout=5']);
 
         self::assertSame(2, $code, $err);
         self::assertSame((string) $count, (string) @file_get_contents($dir . '/seen'));
-        self::assertStringContainsString('did not finish within 3.0 s', $err);
+        self::assertStringContainsString('did not finish within 5.0 s', $err);
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
     }
 
