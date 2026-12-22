@@ -12,36 +12,52 @@ final class MTest extends TestCase
     protected function tearDown(): void
     {
         M::$id = 0;
-        M::takeHits();
-        M::takeProbes();
+        M::take();
     }
 
-    public function testHitReturnsFalseAndRecordsUniqueIdsOnce(): void
+    public function testTakeReturnsSortedUniqueHitsAndProbesAndEmptiesTheArray(): void
     {
-        self::assertFalse(M::hit(3, 5));
-        self::assertFalse(M::hit(3));
+        self::assertFalse(M::$r[5] = M::$r[3] = false);
+        M::$r[-7] = true;
+        self::assertFalse(M::$r[3] = false);
+        M::$r[-2] = true;
+        M::$r[-7] = true;
 
-        self::assertSame([3, 5], M::takeHits());
-        self::assertSame([], M::takeHits());
+        self::assertSame(['hits' => [3, 5], 'probes' => [2, 7]], M::take());
+        self::assertSame([], M::$r);
+        self::assertSame(['hits' => [], 'probes' => []], M::take());
     }
 
-    public function testProbesAreRecordedUniqueAndDrained(): void
+    public function testHitsAndProbesOfTheSameNumberAreIndependent(): void
     {
-        M::probe(7);
-        M::probe(2);
-        M::probe(7);
+        M::$r[1] = false;
+        M::$r[-2] = true;
+        M::$r[-1] = true;
 
-        self::assertSame([7, 2], M::takeProbes());
-        self::assertSame([], M::takeProbes());
+        self::assertSame(['hits' => [1], 'probes' => [1, 2]], M::take());
     }
 
-    public function testHitsAndProbesAreIndependent(): void
+    /** A reference bound before take() (a function still on the stack) must write into what the next take() sees. */
+    public function testReferenceBoundBeforeTakeKeepsWritingIntoTheArray(): void
     {
-        M::hit(1);
-        M::probe(2);
+        $r = &M::$r;
+        $r[4] = false;
+        self::assertSame(['hits' => [4], 'probes' => []], M::take());
 
-        self::assertSame([1], M::takeHits());
-        self::assertSame([2], M::takeProbes());
+        $r[9] = false;
+        $r[-3] = true;
+        self::assertSame(['hits' => [9], 'probes' => [3]], M::take());
+
+        $suspended = (static function (): \Generator {
+            $r = &M::$r;
+            $r[-1] = true;
+            yield;
+            $r[-2] = true;
+        })();
+        $suspended->current();
+        self::assertSame(['hits' => [], 'probes' => [1]], M::take());
+        $suspended->next();
+        self::assertSame(['hits' => [], 'probes' => [2]], M::take());
     }
 
     public function testNoMutantIsActiveByDefault(): void
