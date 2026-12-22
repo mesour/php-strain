@@ -18,6 +18,10 @@ and compares their results mutant by mutant. Results for klivo-cms are in
   (run inside the bench container, from the project directory).
 - `same-run.php <dirA> <dirB> [--ignore=id,id,…]` – whether two php-strain runs did the same work; see
   below.
+- `patch-times.php <recording.json> <times from recording.json>` – replaces the test and class times
+  of a recording by those of another run (matched by key, keys on one side only are listed, exit 1),
+  so a mutate step on it gets the other run's time limits and its states can be compared with
+  `same-run.php` without mutants at the edge of their limit changing state.
 
 ## Comparing two php-strain runs
 

@@ -54,12 +54,29 @@ bez `XDEBUG_MODE` vůbec a proces s mutantem měl totéž: žádný `PHPRC`, Xde
 Oba nástroje měřené střídavě hned po sobě, `run.sh` celý (všech 12 běhů skončilo s exit 0; `run.sh`
 teď medián s neúspěšným během odmítne).
 
-Po opravách z finální revize (commit `037752a`):
+Po levnějším záznamu a rychlejším startu (22. 12. 2026, commit `e8fc879`; stejné nastavení
+Infection i postup, `run.sh` celý, všech 12 běhů s exit 0; Infection se nezměnil, přeměřený je ve
+stejném sezení, aby oba nástroje viděly stejný stav stroje):
 
 | procesů | Infection (běhy) | Infection medián | php-strain (běhy) | php-strain medián | zrychlení |
 |---|---|---|---|---|---|
-| 1 | 174,44 / 144,96 / 137,27 s | 144,96 s | 7,08 / 7,08 / 6,53 s | 7,08 s | **20,4×** |
-| 9 | 59,64 / 57,18 / 55,77 s | 57,18 s | 3,70 / 3,48 / 3,52 s | 3,52 s | **16,2×** |
+| 1 | 131,18 / 131,22 / 130,69 s | 131,18 s | 6,33 / 7,44 / 6,08 s | 6,33 s | **20,7×** |
+| 9 | 56,14 / 56,20 / 56,16 s | 56,16 s | 3,50 / 3,53 / 3,59 s | 3,53 s | **15,9×** |
+
+Na Automations záznam ani start fáze mutací skoro nic nestojí (záznam 0,3 s, do prvního výsledku
+0,2 s), takže změna tu nemá co zrychlit; rozdíly proti staršímu řádku jsou v rozptylu běhů.
+Infection měl tentokrát malý rozptyl (130,7–131,2 s proti 137–174 s), php-strain s 1 procesem 6,08–7,44 s proti
+6,53–7,08 s. Přepočteno na spuštěný mutant (1369 forků proti 1578 procesům Infection, stejné počty
+jako dřív) asi **17,9×** (1 proces) a **13,8×** (9 procesů). Shoda stavů s Infection zůstává
+**100,00 %** (2161 z 2161) při 1 i 9 procesech, stejné počty párů ve všech třech krocích, 44
+`PublicVisibility` jen v php-strain jako dřív; `--check-warm` 0 rozdílů (viz níže).
+
+Starší řádek, po opravách z finální revize (commit `037752a`):
+
+| procesů | Infection (běhy) | Infection medián | php-strain (běhy) | php-strain medián | zrychlení |
+|---|---|---|---|---|---|
+| 1 | 174,44 / 144,96 / 137,27 s | 144,96 s | 7,08 / 7,08 / 6,53 s | 7,08 s | 20,4× |
+| 9 | 59,64 / 57,18 / 55,77 s | 57,18 s | 3,70 / 3,48 / 3,52 s | 3,52 s | 16,2× |
 
 Před opravami z finální revize (stejné nastavení; u 1 procesu doběhly všechny tři dvojice běhů, ale
 závěrečný krok `run.sh` selhal, protože jsem skript upravil za běhu, a medián je spočítaný
@@ -198,12 +215,14 @@ a `:114`. Infection je vyhodnotil mimo jiné takto: PublicVisibility 93 zabito, 
 
 ### `--check-warm`
 
-`bin/strain --check-warm` na Automations (před opravami i po nich, 9 procesů): „Warm and cold
-runs agree on every mutant.“, exit 0. **0 rozdílů.**
+`bin/strain --check-warm` na Automations (před opravami i po nich, 9 procesů; znovu po levnějším
+záznamu a rychlejším startu, commit `e8fc879`, jeden běh): „Warm and cold runs agree on every
+mutant.“, exit 0. **0 rozdílů.**
 
 ## Celá unit sada
 
-Měřeno před opravami z finální revize a po nich neopakováno.
+Měřeno před opravami z finální revize a po nich neopakováno; php-strain přeměřený po levnějším
+záznamu a rychlejším startu je v oddílu „Levnější záznam a rychlejší start: výsledek“ níže.
 
 Zdroj `src`, testsuite `Unit`. V kopii bez prostředí (databáze, `.env`, kontejner služeb) padá
 26 testů ze 7 souborů; tyto soubory (28 testů) jsou vyřazené vlastním `phpunit.xml` benchmarku.
@@ -362,6 +381,120 @@ Seznam pro `--ignore` při srovnání stavů celé sady s výchozím stavem:
 u 6619163 a 6619171 je jen prozatímní: zmizí, pokud se příčina zdržení najde, a pokud se
 zdržení objeví znovu, je potřeba je rozebrat.
 
+## Levnější záznam a rychlejší start: výsledek (22. 12. 2026)
+
+Kód `main` `e8fc879` (úkoly 2–6 podle
+`docs/superpowers/specs/2026-12-22-levnejsi-zaznam-a-start-design.md`). Stejný postup jako u
+výchozího stavu: obraz `strain-bench-pcov-noxdebug`, `bench/phases.php` s 9 procesy, každý běh
+v novém kontejneru, běhy po sobě, nic dalšího z mé strany souběžně. Na Dockeru běžely cizí
+kontejnery jako dřív (nejvytíženější kolem 3–4 % jednoho jádra), load average na začátku a konci
+běhů 3,6–6,8 (většinu dělají samotné běhy s 9 procesy; u výchozího stavu zapsaný není). Uložené
+výstupy jsou v `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task7/`.
+
+### Co se změnilo a proč
+
+- **Značky v záznamové variantě** (úkoly 2–4): místo volání `M::hit()`/`M::probe()` na každém
+  místě mutace a v každém příkazu je to přímý zápis do pole `M::$r`; ve funkci se dvěma a více
+  značkami přes místní odkaz na to pole, a značí se jen sondy, na které se odkazuje nějaký mutant.
+  Volání statické metody v horkých smyčkách obou tříd s invarianty stálo kolem 6× čas čistého
+  testu; teď je čas v testech záznamu 248,9 / 257,7 s, tedy asi 2,4× čisté sady z pokusu (105,7 s)
+  a asi 2,1–2,2× čisté sady z prvního měření (117 s). Mutovaná varianta se nemění.
+- **Zahřátí bez pomalých testů** (úkol 5): zahřívací běh v rodiči vynechá testy, které v záznamu
+  trvaly přes 1 s, testy, které na nich závisejí, a všechny testy tříd s režií přes 1 s. Dřív
+  zahřátí pouštělo i obě třídy s invarianty (v pokusu zahřátí 189–202 s).
+- **Nulový mutant vedle mutantů** (úkol 6): kontrola, že bez aktivního mutanta všechny vybrané testy
+  projdou, už neběží sama před prvním mutantem (v pokusu její dítě 187–191 s), ale zabere jeden
+  z 9 procesů. Její selhání nebo překročení limitu ukončí běh (exit 2, žádné výsledky) i poté, co už mutanti doběhli,
+  takže kontrola po zahřátí podle úkolu 6 a jeho testů oslabená není (v tomto měření to zvlášť
+  ověřené není; nulový mutant ve všech bězích prošel, jinak by běh skončil s exit 2).
+
+### Celá unit sada, rozpad fází (9 procesů)
+
+Dva běhy nového kódu proti dvěma během výchozího stavu, každý číslo z jednoho běhu (žádné mediány):
+
+| fáze | výchozí, běh 1 | výchozí, běh 2 | nový, běh 1 | nový, běh 2 |
+|---|---|---|---|---|
+| kompilace (1642 souborů, 77 489 mutantů) | 43,92 s | 47,88 s | 45,14 s | 47,84 s |
+| záznam (7038 testů) | 638,61 s (637,18 s v testech) | 633,13 s (631,71 s) | **250,23 s** (248,94 s) | **259,14 s** (257,67 s) |
+| mutace (38 106 spuštěných mutantů) | 862,63 s | 895,14 s | 541,31 s | 542,22 s |
+| – do prvního výsledku | 375,37 s | 379,75 s | **11,58 s** | **11,94 s** |
+| – forky a testy po něm | 487,26 s | 515,39 s | 529,73 s | 530,28 s |
+| celkem | 1545,16 s | 1576,15 s | **836,68 s** | **849,20 s** |
+
+Celkový čas klesl asi o 46 % (z 1545–1576 s na 837–849 s), záznam o 59–61 %, čas do prvního výsledku
+z asi 377 s na asi 12 s. Úsek „forky a testy po prvním výsledku“ je o 14–43 s delší. Nerozebíral
+jsem proč; domněnka (neměřená): nulový mutant teď asi 190 s drží jeden z 9 procesů, což odpovídá
+zhruba 21 s, a limity pod stropem jsou kratší (viz níže), což by naopak mělo čas zkracovat.
+
+Pro srovnání z pokusu (`/private/tmp/claude-501/s/983026788199/scratchpad/spike-record-cost.md`,
+dva běhy, jiný postup – samotný záznamový běh bez kompilace): čistá sada 105,7 s, nejlepší
+varianta značek 246,8 s, mutovaná varianta 187,2 s. Nový záznam (250,2 / 259,1 s) tedy odpovídá
+pokusu.
+
+Na Automations (jeden běh, 9 procesů): kompilace 1,62 s, záznam 0,24 s, mutace 1,33 s, z toho
+0,17 s do prvního výsledku, celkem 3,19 s (výchozí stav 1,66 / 0,30 / 1,34 / 0,20 / 3,30 s).
+
+### Cíle
+
+| cíl (design, oddíl 3) | výsledek |
+|---|---|
+| záznamový běh ≤ 300 s | **splněno**: 250,23 s a 259,14 s (dva běhy) |
+| od startu fáze mutací do prvního výsledku ≤ 30 s | **splněno**: 11,58 s a 11,94 s (dva běhy) |
+| celkový čas změřený vedle dnešních hodnot | 836,68 / 849,20 s proti 1545,16 / 1576,15 s |
+
+### Stejná práce jako předtím
+
+Ověřené přes `bench/same-run.php` proti výchozímu stavu (`baseline-main/automations`, u celé sady
+`baseline-main/unit-1`; body testů, body mimo testy, plán s `--precise` i bez, stavy mutantů):
+
+- **Automations**: totožné bez jakéhokoli `--ignore` (exit 0). Shoda s Infection 100,00 %,
+  `--check-warm` 0 rozdílů (viz oddíl Automations).
+- **Celá sada se stejnými limity**: aby se skutečné rozdíly neschovaly za mutanty na hraně limitu
+  (limit je `min(10 s, 5 × zaznamenaný čas + režie tříd + 1 s)` a rychlejší záznam ho zkracuje),
+  proběhl jeden ověřovací běh bez měření času: kompilace a záznam novým kódem, pak
+  `bench/patch-times.php` přepsal v novém `recording.json` časy všech 7038 testů a 790 tříd
+  hodnotami z `baseline-main/unit-1` (všechny klíče na obou stranách sedí) a teprve nad tím běžela
+  fáze mutací. Výsledek: **totožné i bez `--ignore`** (exit 0), všech 77 489 stavů stejných.
+- **Celá sada se skutečnými časy** (oba měřené běhy): plán i body totožné; s
+  `--ignore=76349472,46202915,6619163,6619171` exit 0 v obou. Bez `--ignore` se v běhu 1 liší
+  jeden mutant, v běhu 2 žádný:
+
+| id | mutátor, místo | výchozí 1 | nový 1 | nový 2 | limit výchozí → nový 1 / nový 2 (alarm) | zařazení |
+|---|---|---|---|---|---|---|
+| 46202915 | ArrayItemRemoval, `src/Build/Variables/PaletteTradeClass.php:76` | killed | **timeout** | killed | 3,58 s (4 s) → 1,98 s (2 s) / 2,08 s (3 s) | hrana limitu |
+
+  Je to mutant z pozorování 2: worker se samotným mutantem končí `killed` za 1,87–1,92 s včetně
+  startu, zahřátí a nulového mutanta, a v obou bězích pokusu s alarmem 2 s skončil `timeout`.
+  Teď s alarmem 2 s (běh 1) `timeout`, s alarmem 3 s (běh 2) a 4 s (ověřovací běh se stejnými
+  limity jako výchozí stav) `killed`. Stav se tedy řídí alarmem, ne plánem.
+- Sledovaní mutanti: 6619163 a 6619171 byli `escaped` ve všech třech bězích (limit 1,49 s ve
+  výchozím stavu i v ověřovacím běhu, 1,46 s v běhu 1, 1,60 s v běhu 2; alarm vždy 2 s);
+  zdržení z pokusu se neopakovalo. 76349472 byl `killed` ve všech třech (limit 1,00 s).
+- Limity se skutečnými časy: z 38 106 spuštěných mutantů má kratší alarm 939 (běh 1) / 896 (běh 2),
+  delší 26 / 27; na stropu 10 s je jich 920 / 937 místo 1313. Jiný stav než 46202915 z toho
+  nevzešel.
+
+### Pro další plán
+
+- **Záznam ve více procesech.** Záznam běží v jednom procesu a i po zrychlení je to 250–259 s, asi
+  30 % celkového času při 9 procesech.
+- **Pamatování záznamu mezi běhy.** Při nezměněném kódu i testech by záznam nemusel běžet vůbec.
+- **Mutovaná varianta asi 1,8× čistého kódu** (pokus: 187,2 s proti 105,7 s, dva běhy, záznamový
+  běh nad mutovanými variantami). Děti s mutanty tak v horkém kódu běží pomaleji než čistý kód;
+  kolik to dělá v celé fázi mutací, změřené není.
+- **Mutanti čekající na strop limitu.** Mutanti pokrytí jen testy nad stropem 10 s (hlavně obě
+  třídy s invarianty) čekají na alarm; ve výchozím stavu to byl úsek asi 200 s navíc (pozorování 1).
+  Teď je na stropu 920–937 mutantů (dřív 1313); celkový počet `timeout` je 252 / 251 proti
+  251 / 252 ve výchozím stavu. Kolik času ten úsek teď stojí, `phases.php` nerozepisuje.
+- Mutanti na hraně limitu: rychlejší záznam zkrátil limity pod stropem, 46202915 se tím v jednom
+  ze dvou běhů přehoupl na `timeout`. Pro srovnávání běhů je `bench/patch-times.php`; pro uživatele
+  to znamená, že skóre mutanta těsně u limitu závisí na rychlosti záznamového běhu (stejně jako
+  u Infection na rychlosti úvodního běhu).
+
+Co změřené není: Infection na celé sadě (ne-cíl), rozpad času do prvního výsledku na zahřátí,
+přestavbu a prvního mutanta (`phases.php` to nerozepisuje), příčina delšího úseku po prvním
+výsledku, víc než dva běhy celé sady.
+
 ## Unsupported podle mutátoru (celé `src`, vstup pro plán 2)
 
 9291 z 77 489 mutantů (12 %): 8946 tvar, 345 konstantní kontext.
@@ -420,9 +553,10 @@ ladilo pět oprav popsaných výše, a veřejné projekty z kap. 8 specifikace z
 
 | cíl | výsledek |
 |---|---|
-| zrychlení ≥ 8× (Automations, stejné procesy) | splněno: 20,4× (1 proces), 16,2× (9 procesů) s Infection v nejvýhodnějším nastavení (PCOV, bez Xdebugu); přepočteno na spuštěný mutant 17,7× a 14,0×; před opravami 17,4× a 16,1× (na spuštěný mutant 15,1× a 14,0×), v ostatních nastaveních 16,3× až 18,5× |
+| zrychlení ≥ 8× (Automations, stejné procesy) | splněno: po levnějším záznamu (`e8fc879`) 20,7× (1 proces), 15,9× (9 procesů) s Infection v nejvýhodnějším nastavení (PCOV, bez Xdebugu), na spuštěný mutant 17,9× a 13,8×; starší řádek 20,4× a 16,2× (na spuštěný mutant 17,7× a 14,0×); před opravami 17,4× a 16,1× (na spuštěný mutant 15,1× a 14,0×), v ostatních nastaveních 16,3× až 18,5× |
 | ≥ 99 % mutantů Infection | splněno na Automations: 100 % (párování jen podle obsahu diffu) |
 | žádné mutanty navíc | splněno s výhradou: php-strain vytváří 44 `PublicVisibility` navíc; nepočítají se jen proto, že jsou `unsupported` |
 | shoda stavu ≥ 99 % | splněno na Automations: 100,00 % (Infection s PCOV, 2161 z 2161); před opravami 99,91 % s Xdebugem (oba rozdíly vysvětlené) |
 | `--check-warm` | 0 rozdílů |
 | celá unit sada, zrychlení ≥ 5× | **neprokázáno** (měřeno před opravami): Infection nedoběhl (paměť), doložená dolní mez 1,69×; php-strain 1390 s, z toho záznam 634 s |
+| celá unit sada po levnějším záznamu (design 2026-12-22) | záznam 250 / 259 s (cíl ≤ 300 s splněn), do prvního výsledku 11,6 / 11,9 s (cíl ≤ 30 s splněn), celkem 837 / 849 s proti 1545 / 1576 s (dva běhy, 9 procesů); stavy a plán totožné s výchozím stavem, jediný rozdíl 46202915 na hraně limitu |
