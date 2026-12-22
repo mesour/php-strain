@@ -24,18 +24,12 @@ final class MutationPlan
     public static function build(array $mutants, array $recording, bool $precise, float $maxTimeout): array
     {
         $order = []; // testId => position in the original order
-        $class = [];
-        $ms = [];
-        $depends = [];
         $byPoint = []; // mutant id => list<testId>
         $probeHit = []; // probe id => true
 
         foreach (($recording['tests'] ?? []) as $testId => $test) {
             $testId = (string) $testId;
             $order[$testId] = count($order);
-            $class[$testId] = (string) ($test['class'] ?? '');
-            $ms[$testId] = (float) ($test['ms'] ?? 0.0);
-            $depends[$testId] = array_map('strval', $test['depends'] ?? []);
             foreach ($test['points'] ?? [] as $point) {
                 $byPoint[$point][] = $testId;
             }
@@ -65,44 +59,72 @@ final class MutationPlan
                 continue;
             }
 
-            $selected = [];
-            foreach ($hits as $testId) {
-                $selected[$testId] = true;
-                foreach ($depends[$testId] as $dependency) {
-                    if (isset($order[$dependency])) {
-                        $selected[$dependency] = true;
-                    }
-                }
-            }
-            $ids = array_keys($selected);
-            usort($ids, static fn (string|int $a, string|int $b): int => $order[$a] <=> $order[$b]);
-
-            $groups = [];
-            $sums = [];
-            $total = 0.0;
-            foreach ($ids as $testId) {
-                $testId = (string) $testId;
-                $groups[$class[$testId]][] = $testId;
-                $sums[$class[$testId]] = ($sums[$class[$testId]] ?? 0.0) + $ms[$testId];
-                $total += $ms[$testId];
-            }
-            // Stable sort keeps first-appearance order for equal sums.
-            $names = array_keys($groups);
-            usort($names, static fn (string|int $a, string|int $b): int => $sums[$a] <=> $sums[$b]);
-            $classes = [];
-            foreach ($names as $name) {
-                $classes[] = ['class' => (string) $name, 'tests' => $groups[$name]];
-                // The child runs the class-level hooks of every class it selects.
-                $total += (float) ($recording['classes'][$name]['overheadMs'] ?? 0.0);
-            }
+            $group = self::classesFor($hits, $recording);
 
             $toRun[] = [
                 'id' => $id,
-                'timeout' => min($maxTimeout, 5 * $total / 1000 + 1.0),
-                'classes' => $classes,
+                'timeout' => min($maxTimeout, 5 * $group['ms'] / 1000 + 1.0),
+                'classes' => $group['classes'],
             ];
         }
 
         return ['decided' => $decided, 'toRun' => $toRun];
+    }
+
+    /**
+     * The tests one mutant runs, grouped by class: the given tests plus their recorded dependencies (only
+     * those in the recording), in the order of the recording, classes ordered by the smallest sum of test
+     * times first (stable). `ms` is the recorded time of the tests plus the overhead of every class, what
+     * the timeout of a child is derived from.
+     *
+     * @param list<string> $testIds
+     * @param array<string, mixed> $recording recording.json
+     * @return array{classes: list<array{class: string, tests: list<string>}>, ms: float}
+     */
+    public static function classesFor(array $testIds, array $recording): array
+    {
+        $tests = $recording['tests'] ?? [];
+        $order = [];
+        foreach (array_keys($tests) as $position => $id) {
+            $order[(string) $id] = $position;
+        }
+
+        $selected = [];
+        foreach ($testIds as $testId) {
+            $testId = (string) $testId;
+            if (!isset($order[$testId])) {
+                continue;
+            }
+            $selected[$testId] = true;
+            foreach ($tests[$testId]['depends'] ?? [] as $dependency) {
+                if (isset($order[(string) $dependency])) {
+                    $selected[(string) $dependency] = true;
+                }
+            }
+        }
+        $ids = array_map('strval', array_keys($selected));
+        usort($ids, static fn (string $a, string $b): int => $order[$a] <=> $order[$b]);
+
+        $groups = [];
+        $sums = [];
+        $total = 0.0;
+        foreach ($ids as $testId) {
+            $class = (string) ($tests[$testId]['class'] ?? '');
+            $ms = (float) ($tests[$testId]['ms'] ?? 0.0);
+            $groups[$class][] = $testId;
+            $sums[$class] = ($sums[$class] ?? 0.0) + $ms;
+            $total += $ms;
+        }
+        // Stable sort keeps first-appearance order for equal sums.
+        $names = array_keys($groups);
+        usort($names, static fn (string|int $a, string|int $b): int => $sums[$a] <=> $sums[$b]);
+        $classes = [];
+        foreach ($names as $name) {
+            $classes[] = ['class' => (string) $name, 'tests' => $groups[$name]];
+            // The child runs the class-level hooks of every class it selects.
+            $total += (float) ($recording['classes'][$name]['overheadMs'] ?? 0.0);
+        }
+
+        return ['classes' => $classes, 'ms' => $total];
     }
 }

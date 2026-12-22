@@ -145,4 +145,52 @@ final class MutationPlanTest extends TestCase
 
         self::assertEqualsWithDelta(1.01, $plan['toRun'][0]['timeout'], 1e-9);
     }
+
+    public function testClassesForATestWithNoDependencies(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 30.0, [])], 'classes' => ['A' => ['overheadMs' => 5.0]]];
+
+        $plan = MutationPlan::classesFor(['A::t'], $recording);
+
+        self::assertSame([['class' => 'A', 'tests' => ['A::t']]], $plan['classes']);
+        self::assertEqualsWithDelta(35.0, $plan['ms'], 1e-9);
+    }
+
+    public function testClassesForPutsADependencyInTheSameClassBeforeTheTest(): void
+    {
+        $recording = ['tests' => [
+            'A::dep' => self::test('A', 10.0, []),
+            'A::t' => self::test('A', 20.0, [], [], ['A::dep']),
+        ]];
+
+        $plan = MutationPlan::classesFor(['A::t'], $recording);
+
+        self::assertSame([['class' => 'A', 'tests' => ['A::dep', 'A::t']]], $plan['classes']);
+        self::assertEqualsWithDelta(30.0, $plan['ms'], 1e-9);
+    }
+
+    public function testClassesForOrdersClassesBySumOfTimes(): void
+    {
+        $recording = ['tests' => [
+            'B::dep' => self::test('B', 50.0, []),
+            'A::t' => self::test('A', 20.0, [], [], ['B::dep']),
+        ], 'classes' => ['A' => ['overheadMs' => 1.0], 'B' => ['overheadMs' => 2.0]]];
+
+        $plan = MutationPlan::classesFor(['A::t'], $recording);
+
+        self::assertSame([
+            ['class' => 'A', 'tests' => ['A::t']],
+            ['class' => 'B', 'tests' => ['B::dep']],
+        ], $plan['classes']);
+        self::assertEqualsWithDelta(73.0, $plan['ms'], 1e-9);
+    }
+
+    public function testClassesForSkipsADependencyMissingFromTheRecording(): void
+    {
+        $recording = ['tests' => ['A::t' => self::test('A', 20.0, [], [], ['Gone::t'])]];
+
+        $plan = MutationPlan::classesFor(['A::t'], $recording);
+
+        self::assertSame([['class' => 'A', 'tests' => ['A::t']]], $plan['classes']);
+    }
 }
