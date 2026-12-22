@@ -121,6 +121,18 @@ Mutovaná varianta kódu se nemění.
   odpovídat žádnému dřívějšímu stavu a nekalibruje se. Správnost se neověřuje shodou množiny,
   ale shodou stavů mutantů (oddíl 6).
 
+**Zjištění závěrečné kontroly (22. 12. 2026).** Věta „Přeskočené testy ověří kontrolní průchod“
+neplatí pro skrytou závislost na pořadí (test spoléhá na stav po jiném testu bez `#[Depends]`/
+`@depends`). Reprodukce: dva testy po 1,1 s v jedné třídě, druhý čte statickou proměnnou, kterou
+nastaví první; zahřátí oba vynechá, dítě mutanta spustí jen druhý a ten selže bez přičinění
+mutanta, takže mutant pokrytý jen jím vyjde `killed` (dřív správně `escaped`), kdežto kontrolní
+průchod spustí oba po sobě v jednom procesu a projde. `--check-warm` to nepozná, protože teplý
+i studený běh teď dají totéž; v rozporu je to i s anti-cílem v oddílu 3. Na celé unit sadě
+klivo-cms se to, pokud je změřeno, neprojevilo (se stejnými limity všechny stavy totožné).
+Rozvrh se v tomto kole nemění a omezení je popsané v README a v benchmarkovém dokumentu.
+Kandidát na opravu, zatím nerozhodnutý: každý vynechaný test ověřit zvlášť ve vlastním procesu
+(s jeho deklarovanými závislostmi) místo uvnitř jednoho kontrolního potomka.
+
 ### 5.3 Kontrolní průchod bez mutanta souběžně s mutanty
 
 - Potomek bez mutanta dál spouští všechny testy, které plán vybírá, a jeho selhání dál ukončí

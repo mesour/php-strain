@@ -67,7 +67,7 @@ Na Automations záznam ani start fáze mutací skoro nic nestojí (záznam 0,3 s
 0,2 s), takže změna tu nemá co zrychlit; rozdíly proti staršímu řádku jsou v rozptylu běhů.
 Infection měl tentokrát malý rozptyl (130,7–131,2 s proti 137–174 s), php-strain s 1 procesem 6,08–7,44 s proti
 6,53–7,08 s. Přepočteno na spuštěný mutant (1369 forků proti 1578 procesům Infection, stejné počty
-jako dřív) asi **17,9×** (1 proces) a **13,8×** (9 procesů). Shoda stavů s Infection zůstává
+jako dřív) asi **18,0×** (1 proces) a **13,8×** (9 procesů). Shoda stavů s Infection zůstává
 **100,00 %** (2161 z 2161) při 1 i 9 procesech, stejné počty párů ve všech třech krocích, 44
 `PublicVisibility` jen v php-strain jako dřív; `--check-warm` 0 rozdílů (viz níže).
 
@@ -218,6 +218,10 @@ a `:114`. Infection je vyhodnotil mimo jiné takto: PublicVisibility 93 zabito, 
 `bin/strain --check-warm` na Automations (před opravami i po nich, 9 procesů; znovu po levnějším
 záznamu a rychlejším startu, commit `e8fc879`, jeden běh): „Warm and cold runs agree on every
 mutant.“, exit 0. **0 rozdílů.**
+
+Od chvíle, kdy zahřátí vynechává pomalé testy (úkol 5), `--check-warm` nepozná skrytou závislost
+na pořadí mezi vynechanými testy: teplý i studený běh ji vyhodnotí stejně špatně (viz „Pro další
+plán“ u výsledku z 22. 12. 2026).
 
 ## Celá unit sada
 
@@ -405,8 +409,13 @@ výstupy jsou v `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/t
 - **Nulový mutant vedle mutantů** (úkol 6): kontrola, že bez aktivního mutanta všechny vybrané testy
   projdou, už neběží sama před prvním mutantem (v pokusu její dítě 187–191 s), ale zabere jeden
   z 9 procesů. Její selhání nebo překročení limitu ukončí běh (exit 2, žádné výsledky) i poté, co už mutanti doběhli,
-  takže kontrola po zahřátí podle úkolu 6 a jeho testů oslabená není (v tomto měření to zvlášť
-  ověřené není; nulový mutant ve všech bězích prošel, jinak by běh skončil s exit 2).
+  takže pro testy, které zahřátí spustí, kontrola po zahřátí podle úkolu 6 a jeho testů oslabená
+  není (v tomto měření to zvlášť ověřené není; nulový mutant ve všech bězích prošel, jinak by běh
+  skončil s exit 2). Pro testy, které zahřátí vynechá, je slabší: závisí-li takový test na jiném
+  testu bez deklarace (`#[Depends]`/`@depends`), nulový mutant to nepozná a mutanti pokrytí jen
+  tímto testem vyjdou `killed`, i když je nic nezabilo (zjištění závěrečné kontroly, viz
+  „Pro další plán“). Celé unit sady klivo-cms se to, pokud je změřeno, netýká: se stejnými limity
+  bylo všech 77 489 stavů totožných s výchozím stavem.
 
 ### Celá unit sada, rozpad fází (9 procesů)
 
@@ -450,7 +459,7 @@ Ověřené přes `bench/same-run.php` proti výchozímu stavu (`baseline-main/au
 - **Automations**: totožné bez jakéhokoli `--ignore` (exit 0). Shoda s Infection 100,00 %,
   `--check-warm` 0 rozdílů (viz oddíl Automations).
 - **Celá sada se stejnými limity**: aby se skutečné rozdíly neschovaly za mutanty na hraně limitu
-  (limit je `min(10 s, 5 × zaznamenaný čas + režie tříd + 1 s)` a rychlejší záznam ho zkracuje),
+  (limit je `min(10 s, 5 × (čas testů + režie tříd) + 1 s)` ze zaznamenaných časů a rychlejší záznam ho zkracuje),
   proběhl jeden ověřovací běh bez měření času: kompilace a záznam novým kódem, pak
   `bench/patch-times.php` přepsal v novém `recording.json` časy všech 7038 testů a 790 tříd
   hodnotami z `baseline-main/unit-1` (všechny klíče na obou stranách sedí) a teprve nad tím běžela
@@ -486,6 +495,14 @@ Ověřené přes `bench/same-run.php` proti výchozímu stavu (`baseline-main/au
   třídy s invarianty) čekají na alarm; ve výchozím stavu to byl úsek asi 200 s navíc (pozorování 1).
   Teď je na stropu 920–937 mutantů (dřív 1313); celkový počet `timeout` je 252 / 251 proti
   251 / 252 ve výchozím stavu. Kolik času ten úsek teď stojí, `phases.php` nerozepisuje.
+- **Vynechané testy se skrytou závislostí na pořadí** (zjištění závěrečné kontroly, 22. 12. 2026).
+  Test, který zahřátí vynechá (přes 1 s, nebo ve třídě s režií přes 1 s) a který bez deklarace
+  (`#[Depends]`/`@depends`) spoléhá na stav po jiném testu, v dítěti mutanta selže bez přičinění
+  mutanta; mutanti pokrytí jen jím vyjdou `killed`, i když je nic nezabilo. Kontrolní průchod to
+  nevidí, protože spouští všechny vybrané testy po sobě v jednom procesu, a `--check-warm` také ne,
+  protože teplý i studený běh teď dají totéž. Celé unit sady klivo-cms se to, pokud je změřeno,
+  netýká (se stejnými limity všechny stavy totožné). Kandidát na opravu, zatím nerozhodnutý:
+  každý vynechaný test ověřit zvlášť ve vlastním procesu (s jeho deklarovanými závislostmi).
 - Mutanti na hraně limitu: rychlejší záznam zkrátil limity pod stropem, 46202915 se tím v jednom
   ze dvou běhů přehoupl na `timeout`. Pro srovnávání běhů je `bench/patch-times.php`; pro uživatele
   to znamená, že skóre mutanta těsně u limitu závisí na rychlosti záznamového běhu (stejně jako
@@ -553,7 +570,7 @@ ladilo pět oprav popsaných výše, a veřejné projekty z kap. 8 specifikace z
 
 | cíl | výsledek |
 |---|---|
-| zrychlení ≥ 8× (Automations, stejné procesy) | splněno: po levnějším záznamu (`e8fc879`) 20,7× (1 proces), 15,9× (9 procesů) s Infection v nejvýhodnějším nastavení (PCOV, bez Xdebugu), na spuštěný mutant 17,9× a 13,8×; starší řádek 20,4× a 16,2× (na spuštěný mutant 17,7× a 14,0×); před opravami 17,4× a 16,1× (na spuštěný mutant 15,1× a 14,0×), v ostatních nastaveních 16,3× až 18,5× |
+| zrychlení ≥ 8× (Automations, stejné procesy) | splněno: po levnějším záznamu (`e8fc879`) 20,7× (1 proces), 15,9× (9 procesů) s Infection v nejvýhodnějším nastavení (PCOV, bez Xdebugu), na spuštěný mutant 18,0× a 13,8×; starší řádek 20,4× a 16,2× (na spuštěný mutant 17,7× a 14,0×); před opravami 17,4× a 16,1× (na spuštěný mutant 15,1× a 14,0×), v ostatních nastaveních 16,3× až 18,5× |
 | ≥ 99 % mutantů Infection | splněno na Automations: 100 % (párování jen podle obsahu diffu) |
 | žádné mutanty navíc | splněno s výhradou: php-strain vytváří 44 `PublicVisibility` navíc; nepočítají se jen proto, že jsou `unsupported` |
 | shoda stavu ≥ 99 % | splněno na Automations: 100,00 % (Infection s PCOV, 2161 z 2161); před opravami 99,91 % s Xdebugem (oba rozdíly vysvětlené) |
