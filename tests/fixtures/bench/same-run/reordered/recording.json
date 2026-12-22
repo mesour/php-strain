@@ -1,0 +1,9 @@
+{
+    "tests": {
+        "BTest::testThree": {"class": "BTest", "ms": 3.0, "points": [5], "probes": [10], "depends": []},
+        "ATest::testOne": {"class": "ATest", "ms": 4.0, "points": [5, 1], "probes": [10], "depends": []},
+        "ATest::testTwo": {"class": "ATest", "ms": 2.5, "points": [], "probes": [11], "depends": []}
+    },
+    "classes": {"BTest": {"overheadMs": 0.7}, "ATest": {"overheadMs": 1.2}},
+    "outsidePoints": [6]
+}

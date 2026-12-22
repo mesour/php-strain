@@ -1,0 +1,12 @@
+{
+    "files": {},
+    "mutants": [
+        {"id": 1, "file": "/project/src/A.php", "line": 3, "mutator": "Plus", "probe": 10, "state": "ok", "reason": null, "diff": ""},
+        {"id": 2, "file": "/project/src/A.php", "line": 7, "mutator": "Minus", "probe": 11, "state": "ok", "reason": null, "diff": ""},
+        {"id": 3, "file": "/project/src/A.php", "line": 9, "mutator": "TrueValue", "probe": 0, "state": "unsupported", "reason": "x", "diff": ""},
+        {"id": 4, "file": "/project/src/A.php", "line": 12, "mutator": "Plus", "probe": 12, "state": "ok", "reason": null, "diff": ""},
+        {"id": 5, "file": "/project/src/A.php", "line": 4, "mutator": "Minus", "probe": 10, "state": "ok", "reason": null, "diff": ""},
+        {"id": 6, "file": "/project/src/A.php", "line": 15, "mutator": "Plus", "probe": 14, "state": "ok", "reason": null, "diff": ""}
+    ],
+    "skippedFiles": []
+}

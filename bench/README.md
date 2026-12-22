@@ -16,6 +16,26 @@ and compares their results mutant by mutant. Results for klivo-cms are in
 - `compare.php <infection.json> <strain.json> [<strain manifest.json>]` – the comparison.
 - `phases.php <infection.json5> <threads> <tmp dir>` – php-strain's steps one by one with their times
   (run inside the bench container, from the project directory).
+- `same-run.php <dirA> <dirB> [--ignore=id,id,…]` – whether two php-strain runs did the same work; see
+  below.
+
+## Comparing two php-strain runs
+
+`same-run.php` takes two directories, each with the `manifest.json`, `recording.json` and `results.json`
+of one run (copied from `<tmp dir>/cache`, e.g. after `phases.php`), and prints how many differ, with
+the ids of at most 20 of each kind:
+
+- tests whose recorded points differ (compared as sets), and points reached outside tests in one run only;
+- the plan, built by `MutationPlan::build` from each run's own files, not precise and precise: per mutant
+  the state decided up front, or the set of tests selected for it (durations, and so timeouts and the
+  order of classes, do not count);
+- the mutants' states in `results.json`.
+
+Probes are compared only through the plan, so a probe no mutant's plan depends on may be missing from
+one run. `--ignore` leaves the named mutants out of every comparison (as points of tests too), for
+mutants known to change state between runs. Exit code 0: identical, 1: different, 2: a file is missing.
+
+    php bench/same-run.php /bench/baseline/unit-1 /bench/baseline/unit-2 --ignore=123,456
 
 ## How the tools are run
 
