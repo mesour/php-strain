@@ -96,4 +96,83 @@ final class WarmUpPlan
 
         return 10 * $ms / 1000 + 60.0;
     }
+
+    /**
+     * The runs of the tests nobody else checks, each in a child with no mutant active, the way a mutant
+     * covered only by that test would run it. A "selected" test is one that is in the classes of at least
+     * one element of $toRun. Element 0 (`alone` null, first) runs every selected test the warm-up ran, in
+     * the order of first appearance in $toRun, and is missing when there is none. Every other selected test
+     * has an element of its own (`alone` = its id, classes as MutationPlan::classesFor gives them), numbered
+     * -1, -2, ... from the longest timeout (recording order on a tie). A timeout is ten times the recorded
+     * time of the element's tests and the overhead of their classes plus 60 s: generous on purpose, as
+     * running out of it throws the whole run away, while a child that hangs costs only the wait.
+     *
+     * @param array<string, mixed> $recording
+     * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun from MutationPlan
+     * @param array<string, list<string>> $warmUpTests from select()
+     * @return list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string}>
+     */
+    public static function checks(array $recording, array $toRun, array $warmUpTests): array
+    {
+        $warmed = [];
+        foreach ($warmUpTests as $ids) {
+            foreach ($ids as $id) {
+                $warmed[(string) $id] = true;
+            }
+        }
+
+        $selected = []; // class => test id => true, in order of first appearance
+        $selectedIds = [];
+        foreach ($toRun as $mutant) {
+            foreach ($mutant['classes'] as $group) {
+                foreach ($group['tests'] as $test) {
+                    $selected[$group['class']][(string) $test] = true;
+                    $selectedIds[(string) $test] = true;
+                }
+            }
+        }
+
+        $checks = [];
+        $classes = [];
+        $ms = 0.0;
+        foreach ($selected as $class => $tests) {
+            $kept = array_values(array_map('strval', array_filter(
+                array_keys($tests),
+                static fn (string|int $test): bool => isset($warmed[(string) $test]),
+            )));
+            if ($kept === []) {
+                continue;
+            }
+            $classes[] = ['class' => (string) $class, 'tests' => $kept];
+            $ms += (float) ($recording['classes'][(string) $class]['overheadMs'] ?? 0.0);
+            foreach ($kept as $test) {
+                $ms += (float) ($recording['tests'][$test]['ms'] ?? 0.0);
+            }
+        }
+        if ($classes !== []) {
+            $checks[] = ['id' => 0, 'timeout' => 10 * $ms / 1000 + 60.0, 'classes' => $classes, 'alone' => null];
+        }
+
+        $alone = [];
+        foreach (array_keys($recording['tests'] ?? []) as $position => $test) {
+            $test = (string) $test;
+            if (!isset($selectedIds[$test]) || isset($warmed[$test])) {
+                continue;
+            }
+            $plan = MutationPlan::classesFor([$test], $recording);
+            $alone[] = [
+                'position' => $position,
+                'timeout' => 10 * $plan['ms'] / 1000 + 60.0,
+                'classes' => $plan['classes'],
+                'alone' => $test,
+            ];
+        }
+        usort($alone, static fn (array $a, array $b): int => [$b['timeout'], $a['position']] <=> [$a['timeout'], $b['position']]);
+        foreach ($alone as $index => $check) {
+            $checks[] = ['id' => -($index + 1), 'timeout' => $check['timeout'], 'classes' => $check['classes'], 'alone' => $check['alone']];
+        }
+
+        return $checks;
+    }
 }
+

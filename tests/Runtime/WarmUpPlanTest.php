@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Strain\Tests\Runtime;
 
 use PHPUnit\Framework\TestCase;
+use Strain\Runtime\MutationPlan;
 use Strain\Runtime\WarmUpPlan;
 
 final class WarmUpPlanTest extends TestCase
@@ -142,4 +143,109 @@ final class WarmUpPlanTest extends TestCase
     {
         self::assertSame([], WarmUpPlan::select(['tests' => [], 'classes' => [], 'outsidePoints' => []]));
     }
+
+    /**
+     * @param list<string> $tests
+     * @return array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}
+     */
+    private static function mutant(int $id, array $tests, array $recording): array
+    {
+        return ['id' => $id, 'timeout' => 1.0, 'classes' => MutationPlan::classesFor($tests, $recording)['classes']];
+    }
+
+    public function testChecksOfAnEmptyPlanAreEmpty(): void
+    {
+        self::assertSame([], WarmUpPlan::checks(self::recording([]), [], []));
+    }
+
+    public function testChecksWithNothingLeftOutAreTheNullMutantOnly(): void
+    {
+        $recording = self::recording(['A::a' => self::test('A', 100.0), 'B::b' => self::test('B', 200.0)], ['A' => 10.0, 'B' => 20.0]);
+        $toRun = [self::mutant(1, ['A::a'], $recording), self::mutant(2, ['B::b', 'A::a'], $recording)];
+
+        $checks = WarmUpPlan::checks($recording, $toRun, ['A' => ['A::a'], 'B' => ['B::b']]);
+
+        self::assertCount(1, $checks);
+        self::assertSame(0, $checks[0]['id']);
+        self::assertNull($checks[0]['alone']);
+        self::assertSame([['class' => 'A', 'tests' => ['A::a']], ['class' => 'B', 'tests' => ['B::b']]], $checks[0]['classes']);
+        self::assertEqualsWithDelta(10 * 330 / 1000 + 60.0, $checks[0]['timeout'], 1e-9);
+    }
+
+    public function testALeftOutSelectedTestGetsItsOwnCheck(): void
+    {
+        $recording = self::recording(['A::a' => self::test('A', 100.0), 'S::s' => self::test('S', 1500.0)], ['S' => 100.0]);
+        $toRun = [self::mutant(1, ['A::a'], $recording), self::mutant(2, ['S::s'], $recording)];
+
+        $checks = WarmUpPlan::checks($recording, $toRun, ['A' => ['A::a']]);
+
+        self::assertCount(2, $checks);
+        self::assertSame([['class' => 'A', 'tests' => ['A::a']]], $checks[0]['classes']);
+        self::assertSame(-1, $checks[1]['id']);
+        self::assertSame('S::s', $checks[1]['alone']);
+        self::assertSame([['class' => 'S', 'tests' => ['S::s']]], $checks[1]['classes']);
+        self::assertEqualsWithDelta(76.0, $checks[1]['timeout'], 1e-9);
+    }
+
+    public function testNoNullMutantWhenEverySelectedTestIsLeftOut(): void
+    {
+        $recording = self::recording(['S::s' => self::test('S', 1500.0)]);
+
+        $checks = WarmUpPlan::checks($recording, [self::mutant(1, ['S::s'], $recording)], []);
+
+        self::assertCount(1, $checks);
+        self::assertSame(-1, $checks[0]['id']);
+    }
+
+    public function testALeftOutTestSelectedOnlyAsADependencyHasItsOwnCheck(): void
+    {
+        $recording = self::recording([
+            'S::dep' => self::test('S', 1500.0),
+            'A::a' => self::test('A', 100.0, ['S::dep']),
+        ]);
+        $toRun = [self::mutant(1, ['A::a'], $recording)];
+
+        $checks = WarmUpPlan::checks($recording, $toRun, []);
+
+        self::assertSame([-1, -2], array_column($checks, 'id'));
+        // A::a's own check also runs its dependency, so it is the longer one.
+        self::assertSame(['A::a', 'S::dep'], array_column($checks, 'alone'));
+    }
+
+    public function testALeftOutTestWithADependencyInAnotherClassKeepsBothClasses(): void
+    {
+        $recording = self::recording([
+            'B::dep' => self::test('B', 50.0),
+            'S::s' => self::test('S', 1500.0, ['B::dep']),
+        ]);
+        $toRun = [self::mutant(1, ['S::s'], $recording)];
+
+        $checks = WarmUpPlan::checks($recording, $toRun, ['B' => ['B::dep']]);
+
+        $alone = array_values(array_filter($checks, static fn (array $c): bool => $c['alone'] === 'S::s'));
+        self::assertSame([['class' => 'B', 'tests' => ['B::dep']], ['class' => 'S', 'tests' => ['S::s']]], $alone[0]['classes']);
+        self::assertNull($checks[0]['alone']);
+        self::assertSame([['class' => 'B', 'tests' => ['B::dep']]], $checks[0]['classes']);
+    }
+
+    public function testALeftOutTestNoMutantSelectsHasNoCheck(): void
+    {
+        $recording = self::recording(['A::a' => self::test('A', 100.0), 'S::s' => self::test('S', 1500.0)]);
+
+        $checks = WarmUpPlan::checks($recording, [self::mutant(1, ['A::a'], $recording)], ['A' => ['A::a']]);
+
+        self::assertSame([0], array_column($checks, 'id'));
+    }
+
+    public function testLeftOutChecksStartWithTheLongest(): void
+    {
+        $recording = self::recording(['S::two' => self::test('S', 2000.0), 'T::five' => self::test('T', 5000.0)]);
+        $toRun = [self::mutant(1, ['S::two'], $recording), self::mutant(2, ['T::five'], $recording)];
+
+        $checks = WarmUpPlan::checks($recording, $toRun, []);
+
+        self::assertSame([-1, -2], array_column($checks, 'id'));
+        self::assertSame(['T::five', 'S::two'], array_column($checks, 'alone'));
+    }
 }
+
