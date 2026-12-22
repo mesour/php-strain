@@ -92,6 +92,24 @@ final class RecordRunTest extends TestCase
         }
     }
 
+    /** The output does not depend on the order in which points and probes were reached (ClassHooksTest reaches max() after the provider reached double()). */
+    public function testPointsProbesAndOutsidePointsAreAscending(): void
+    {
+        $recording = $this->record('phpunit.xml');
+
+        $sorted = static function (array $numbers): array {
+            sort($numbers);
+
+            return $numbers;
+        };
+        self::assertNotSame([], $recording['outsidePoints']);
+        self::assertSame($sorted($recording['outsidePoints']), $recording['outsidePoints']);
+        foreach ($recording['tests'] as $id => $test) {
+            self::assertSame($sorted($test['points']), $test['points'], $id);
+            self::assertSame($sorted($test['probes']), $test['probes'], $id);
+        }
+    }
+
     public function testFailingBaselineExitsWithCode2AndNamesTheTests(): void
     {
         [$code, , $err] = $this->worker('phpunit.outcomes.xml');

@@ -70,8 +70,7 @@ final class SchemataRewriterTest extends TestCase
     protected function tearDown(): void
     {
         M::$id = 0;
-        M::takeHits();
-        M::takeProbes();
+        M::take();
     }
 
     public function testEachSwitchableMutantIdAppearsExactlyOnceInMutateVariant(): void
@@ -174,8 +173,7 @@ final class SchemataRewriterTest extends TestCase
 
         // $a > 1 is false, so "$b > 2" is skipped by short-circuit evaluation.
         $record::f(0, 5, 0);
-        $hits = M::takeHits();
-        $probes = M::takeProbes();
+        ['hits' => $hits, 'probes' => $probes] = M::take();
 
         $skippedFrom = strpos($code, '$b > 2');
         $skippedTo = $skippedFrom + strlen('$b > 2') - 1;
@@ -201,6 +199,66 @@ final class SchemataRewriterTest extends TestCase
         self::assertGreaterThan(0, $seenEvaluated);
         self::assertStringNotContainsString('probe(', $r->mutateCode);
         self::assertStringNotContainsString('hit(', $r->mutateCode);
+    }
+
+    #[DataProvider('fixtures')]
+    public function testRecordVariantWritesIntoTheArrayInsteadOfCallingM(string $code): void
+    {
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+
+        self::assertStringNotContainsString('M::hit(', $r->recordCode);
+        self::assertStringNotContainsString('M::probe(', $r->recordCode);
+        self::assertStringContainsString('\\Strain\\Runtime\\M::$r[', $r->recordCode);
+    }
+
+    /**
+     * The points and probes the record variant reports, per input, as offsets from the slot's first
+     * number: the values the form with M::hit() and M::probe() reported, sorted.
+     *
+     * @param array<string, array{list<int>, list<int>}> $expected input as JSON => [points, probes]
+     */
+    #[DataProvider('recordedReach')]
+    public function testRecordVariantReportsTheSamePointsAndProbesAsBefore(string $code, array $expected): void
+    {
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $record = $this->load($r->recordCode);
+        M::take();
+        $offset = static fn (array $numbers): array => array_map(static fn (int $n): int => $n - SchemataRewriter::SLOT_SIZE, $numbers);
+
+        foreach (self::INPUTS as $in) {
+            $record::f(...$in);
+            ['hits' => $hits, 'probes' => $probes] = M::take();
+            self::assertSame($expected[json_encode($in)], [$offset($hits), $offset($probes)], json_encode($in));
+        }
+    }
+
+    /** @return iterable<string, array{string, array<string, array{list<int>, list<int>}>}> */
+    public static function recordedReach(): iterable
+    {
+        $all = range(1, 14);
+        $secondSkipped = [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+        $thirdSkipped = [1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14];
+        yield 'boolean expression' => [self::BOOLEAN, [
+            '[5,5,0]' => [$thirdSkipped, [1]],
+            '[0,5,0]' => [$secondSkipped, [1]],
+            '[5,0,0]' => [$all, [1]],
+            '[0,0,3]' => [$secondSkipped, [1]],
+            '[5,5,3]' => [$thirdSkipped, [1]],
+            '[2,3,4]' => [$thirdSkipped, [1]],
+            '[-2,1,2]' => [$secondSkipped, [1]],
+        ]];
+
+        $continues = [range(1, 13), range(1, 6)];
+        $neverContinues = [[1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13], range(1, 5)];
+        yield 'loop with statements' => [self::LOOP, [
+            '[5,5,0]' => $continues,
+            '[0,5,0]' => $neverContinues,
+            '[5,0,0]' => $neverContinues,
+            '[0,0,3]' => $continues,
+            '[5,5,3]' => $continues,
+            '[2,3,4]' => $neverContinues,
+            '[-2,1,2]' => $continues,
+        ]];
     }
 
     public function testStatementMutantIsSwitchedWithIf(): void

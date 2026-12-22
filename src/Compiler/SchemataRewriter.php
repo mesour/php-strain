@@ -32,8 +32,8 @@ use PhpParser\Token;
 /**
  * Embeds every mutant of a file as a runtime switch on \Strain\Runtime\M.
  *
- * Produces two variants of the file: the record variant reports which switches
- * and statements were reached and never mutates; the mutate variant runs the
+ * Produces two variants of the file: the record variant writes which switches
+ * and statements were reached into M::$r and never mutates; the mutate variant runs the
  * mutant whose id is in M::$id. Sites that cannot be switched are left as they
  * are and reported as unsupported.
  *
@@ -191,7 +191,7 @@ final class SchemataRewriter
             $probe = $stmt->getAttribute(self::PROBE);
             $result = $this->walk($stmt, true);
             if ($this->record && $probe !== null) {
-                $out[] = new Stmt\Expression($this->call('probe', [$probe]));
+                $out[] = new Stmt\Expression($this->probeMark($probe));
             }
             array_push($out, ...(is_array($result) ? $result : [$result]));
         }
@@ -277,7 +277,7 @@ final class SchemataRewriter
     private function switchExpr(Expr $original, array $mutants): Expr
     {
         if ($this->record) {
-            return new Expr\Ternary($this->call('hit', array_keys($mutants)), new Expr\ConstFetch(new Name('null')), $original);
+            return new Expr\Ternary($this->hitMark(array_keys($mutants)), new Expr\ConstFetch(new Name('null')), $original);
         }
 
         if (count($mutants) === 1) {
@@ -300,7 +300,7 @@ final class SchemataRewriter
     private function switchStmt(Stmt $original, array $mutants): array
     {
         if ($this->record) {
-            return [new Stmt\Expression($this->call('hit', array_keys($mutants))), $original];
+            return [new Stmt\Expression($this->hitMark(array_keys($mutants))), $original];
         }
 
         $branches = [];
@@ -667,15 +667,30 @@ final class SchemataRewriter
     }
 
     /**
-     * @param list<int> $numbers
+     * `M::$r[id1] = M::$r[id2] = false`: records the mutants as reached and is false, so it can
+     * sit in a condition.
+     *
+     * @param non-empty-list<int> $ids
      */
-    private function call(string $method, array $numbers): Expr\StaticCall
+    private function hitMark(array $ids): Expr
     {
-        return new Expr\StaticCall(
-            new FullyQualified(self::SWITCH_CLASS),
-            $method,
-            array_map(fn (int $n) => new Arg(new Int_($n)), $numbers),
-        );
+        $mark = new Expr\ConstFetch(new Name('false'));
+        foreach (array_reverse($ids) as $id) {
+            $mark = new Expr\Assign($this->marks(new Int_($id)), $mark);
+        }
+
+        return $mark;
+    }
+
+    /** `M::$r[-P] = true`: records the probe as reached. */
+    private function probeMark(int $probe): Expr
+    {
+        return new Expr\Assign($this->marks(new Int_(-$probe)), new Expr\ConstFetch(new Name('true')));
+    }
+
+    private function marks(Expr $key): Expr\ArrayDimFetch
+    {
+        return new Expr\ArrayDimFetch(new Expr\StaticPropertyFetch(new FullyQualified(self::SWITCH_CLASS), 'r'), $key);
     }
 
     private function isActive(int $id): Expr

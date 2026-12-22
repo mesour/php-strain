@@ -22,6 +22,8 @@ final class ClassHooksTest extends TestCase
     public static function tearDownAfterClass(): void
     {
         self::$tearDownAfterClassCalls++;
+        // Reaches max() outside any test after the provider reached double(), which comes later in Calc.
+        self::$calc?->max(1, 2);
         self::$calc = null;
     }
 

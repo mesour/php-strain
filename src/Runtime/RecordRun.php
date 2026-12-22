@@ -35,7 +35,8 @@ final class RecordRun
 
     /**
      * `classes` holds, per class, the time its run took beyond its tests (class-level hooks, building
-     * and tearing down test objects), which a child pays for every class it selects.
+     * and tearing down test objects), which a child pays for every class it selects. Points, probes
+     * and outside points are ascending.
      *
      * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>}>, classes: array<string, array{overheadMs: float}>, outsidePoints: list<int>}
      * @throws BaselineFailed when a test failed or warned or a class-level hook errored
@@ -44,10 +45,9 @@ final class RecordRun
     {
         $outside = [];
         $takeOutside = static function () use (&$outside): void {
-            foreach (M::takeHits() as $id) {
+            foreach (M::take()['hits'] as $id) {
                 $outside[$id] = true;
             }
-            M::takeProbes();
         };
 
         $takeOutside();
@@ -67,8 +67,7 @@ final class RecordRun
                 $takeOutside,
                 static function (string $id, Outcome $outcome, float $ms) use ($class, $dependencies, &$tests, &$failures, &$testsMs): void {
                     $testsMs += $ms;
-                    $hits = M::takeHits();
-                    $probes = M::takeProbes();
+                    ['hits' => $hits, 'probes' => $probes] = M::take();
                     if ($outcome === Outcome::Fail || $outcome === Outcome::Warned) {
                         $failures[] = sprintf('%s (%s)', $id, $outcome->value);
                     }
@@ -92,6 +91,9 @@ final class RecordRun
             throw new BaselineFailed($failures);
         }
 
-        return ['tests' => $tests, 'classes' => $overheads, 'outsidePoints' => array_keys($outside)];
+        $outsidePoints = array_keys($outside);
+        sort($outsidePoints);
+
+        return ['tests' => $tests, 'classes' => $overheads, 'outsidePoints' => $outsidePoints];
     }
 }
