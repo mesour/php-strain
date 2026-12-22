@@ -265,6 +265,92 @@ Kam jde čas php-strain na celé sadě:
   na Automations je to 0,18 s. Příčinu jsem nerozebíral; nejspíš zahřátí spouští testy
   stejných těžkých tříd. Vstup pro plán 2.
 
+## Výchozí stav pro levnější záznam a dvě pozorování z pokusu (22. 12. 2026)
+
+Výchozí stav pro práci podle `docs/superpowers/specs/2026-12-22-levnejsi-zaznam-a-start-design.md`:
+kód `main` (2509129, v `src/` a `bin/` beze změny i v 8c9f5dd), obraz `strain-bench-pcov-noxdebug`,
+`bench/phases.php` s 9 procesy, každý běh v novém kontejneru, běhy po sobě. Uložené
+`manifest.json`, `recording.json`, `results.json` a `phases.txt` jsou v
+`/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/baseline-main/` (`automations/`,
+`unit-1/`, `unit-2/`). Na Dockeru běžely cizí kontejnery jako dřív.
+
+| fáze | Automations | celá sada, běh 1 | celá sada, běh 2 |
+|---|---|---|---|
+| kompilace | 1,66 s (65 souborů, 2453 mutantů) | 43,92 s (1642 souborů, 77 489 mutantů) | 47,88 s |
+| záznam | 0,30 s (299 testů) | 638,61 s (7038 testů, 637,18 s v testech) | 633,13 s (631,71 s v testech) |
+| mutace (spuštěno 1369 / 38 106 mutantů) | 1,34 s | 862,63 s | 895,14 s |
+| – do prvního výsledku | 0,20 s | 375,37 s | 379,75 s |
+| – forky a testy po něm | 1,15 s | 487,26 s | 515,39 s |
+| celkem | 3,30 s | 1545,16 s | 1576,15 s |
+
+Do prvního výsledku je to proti dřívějším 189 s dvojnásobek: přibyl nulový mutant, který znovu
+pouští všechny vybrané testy včetně obou tříd s invarianty.
+
+`php bench/same-run.php unit-1 unit-2`: body testů, body mimo testy i plán (s `--precise` i bez)
+jsou totožné, liší se stav jednoho mutanta (`76349472 killed→timeout`, viz níže). S
+`--ignore=76349472` vychází totožnost.
+
+### Pozorování 1: úsek asi 246 s skoro bez výsledků
+
+V pokusu (`/private/tmp/claude-501/s/983026788199/scratchpad/spike/out/mutate-local-needed-benchcfg-unit-1.log`) přicházelo po 5000 výsledcích za
+41, 45, **247**, 40, 46, 34 a 55 s; pomalý je úsek 10 000–15 000. Děti se spouštějí v pořadí plánu,
+takže pořadí výsledků odpovídá pořadí v `toRun` (±9). Rozpad podle pořadí v plánu (alarm dítěte je
+`max(1, ceil(timeout))` s):
+
+| pozice v plánu | `timeout` (pokus, běh 1) | součet alarmů / 9 | `timeout` (výchozí stav, běh 1) | součet alarmů / 9 |
+|---|---|---|---|---|
+| 0–4999 | 11 | 4,2 s | 9 | 3,8 s |
+| 5000–9999 | 27 | 18,7 s | 27 | 19,1 s |
+| **10 000–14 999** | **198** | **215,2 s** | **197** | **215,3 s** |
+| 15 000–38 105 | 18 | 4,0 s | 18 | 4,0 s |
+
+Domněnka „254 × 10 s / 9 procesů“ platí v podstatě, ne v číslech: ne všech 254 mutantů čeká
+10 s a ne všichni leží v úseku. Ve výchozím stavu skončilo `timeout` 251 mutantů, z toho 209 se
+stropem 10 s; 208 z nich pokrývá `SkeletonInvariantsTest` (3 testy, v záznamu 418 s) nebo
+`OnePageInvariantsTest` (5 testů, 206 s), tedy testy daleko nad stropem. Zbylých 42 má limit
+1,00–7,28 s (součet 50 s). V úseku 10 000–15 000 leží 197 timeoutů se součtem alarmů 1938 s, na
+9 procesů 215 s; úsek trval o asi 200 s déle než ostatní (247 s proti průměrným 44 s).
+Čekání na limit tedy úsek vysvětluje. Neopravuje se (Infection s `min(5 + 5·t, 10)` čeká stejně);
+patří do seznamu pro další plán (např. dřívější rozhodnutí u mutantů pokrytých jen testy nad
+stropem).
+
+### Pozorování 2: stavy, které se mezi běhy liší
+
+Ze dvou běhů pokusu (`/private/tmp/claude-501/s/983026788199/scratchpad/spike/out/results-local-needed-benchcfg-unit-{1,2}.json`) a dvou běhů
+výchozího stavu se liší čtyři mutanti. Manifesty pokusu a výchozího stavu jsou shodné (id, soubor,
+řádek, mutátor, stav, diff); záznam pokusu je ale rychlejší (jiná forma značek), takže limity pod
+stropem tam vycházejí kratší.
+
+| id | mutátor, místo | pokus 1 / 2 | výchozí 1 / 2 | limit (alarm) | příčina |
+|---|---|---|---|---|---|
+| 6619163 | UnwrapTrim, `src/Ai/Markdown/FrontMatterParser.php:33` | timeout / escaped | escaped / escaped | 1,48–1,49 s (2 s) | přechodné zdržení, viz níže |
+| 6619171 | UnwrapTrim, `src/Ai/Markdown/FrontMatterParser.php:45` | timeout / escaped | escaped / escaped | 1,48–1,49 s (2 s) | totéž |
+| 46202915 | ArrayItemRemoval, `src/Build/Variables/PaletteTradeClass.php:76` | timeout / timeout | killed / killed | pokus 1,98 s (2 s), výchozí 3,58 s (4 s) | limit podle rychlosti záznamu |
+| 76349472 | UnwrapSubstr, `src/Pages/PluginPageTailResolver.php:73` | killed / killed | killed / **timeout** | 1,00 s (1 s) | závod paměťového limitu s alarmem |
+
+Všichni čtyři jsou na hraně časového limitu; chyba v php-strain se nenašla. Reprodukce
+(`/private/tmp/claude-501/s/983026788199/scratchpad/task1/repro/run.sh`: zkompiluje jen jeden soubor kódem `main`, zaznamená pokrývající
+třídy a pustí mutanta samotného s `--jobs=1` se skutečným limitem a s limitem zvednutým):
+
+- **76349472**: mutant vrací z `parentOf()` cestu beze změny, smyčka v `resolve()` (ř. 42–59) se
+  nikdy nezastaví a mock repozitáře si ukládá volání, dokud nedojde `memory_limit` z
+  `phpunit.xml` (1024 MiB). Dítě pak skončí fatální chybou, tedy `killed`. Samotné dítě s
+  limitem zvednutým končí `killed` za 1,6 / 3,4 / 7,5 s při `memory_limit` 512 / 1024 / 2048 MiB
+  (čas roste s limitem); se skutečným limitem 1 s končí třikrát ze tří `timeout`. V celé sadě
+  zabírá rodič po zahřátí pravděpodobně víc paměti, takže dítě dojde k limitu rychleji; o výsledku
+  rozhoduje závod mezi pamětí a alarmem 1 s: ve 3 ze 4 běhů vyhrála paměť.
+- **46202915**: worker se samotným mutantem končí `killed` za 1,87–1,92 s včetně startu, zahřátí
+  a nulového mutanta (4 ze 4 pokusů, s limitem i bez). S alarmem 4 s (záznam `main`) je to vždy `killed`, s alarmem 2 s (rychlejší
+  záznam pokusu) těsně `timeout`. **Důsledek pro další úkoly:** zrychlený záznam zkrátí limity
+  pod stropem, takže stavy mutantů na hraně se mohou změnit, aniž by se změnil plán.
+- **6619163, 6619171**: samotné dítě doběhne `escaped` za zlomek sekundy (celý worker 0,59–0,69 s
+  včetně startu, zahřátí a nulového mutanta, 12 ze 12 pokusů), daleko pod alarmem 2 s; `timeout` se objevil
+  jen v běhu 1 pokusu u dvou sousedních mutantů, tedy nejspíš u dvou souběžných dětí zároveň.
+  Příčinu toho zdržení (zátěž stroje, paměť VM) jsem nezjistil; nereprodukuje se.
+
+Seznam pro `--ignore` při srovnání stavů celé sady s výchozím stavem:
+`76349472,46202915,6619163,6619171`.
+
 ## Unsupported podle mutátoru (celé `src`, vstup pro plán 2)
 
 9291 z 77 489 mutantů (12 %): 8946 tvar, 345 konstantní kontext.
