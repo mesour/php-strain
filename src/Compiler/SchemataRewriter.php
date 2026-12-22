@@ -33,7 +33,8 @@ use PhpParser\Token;
  * Embeds every mutant of a file as a runtime switch on \Strain\Runtime\M.
  *
  * Produces two variants of the file: the record variant writes which switches
- * and statements were reached into M::$r and never mutates; the mutate variant runs the
+ * and statements were reached into M::$r (a function with two or more marks through a local
+ * reference to it, see leaveFunction()) and never mutates; the mutate variant runs the
  * mutant whose id is in M::$id. Sites that cannot be switched are left as they
  * are and reported as unsupported.
  *
@@ -57,6 +58,15 @@ final class SchemataRewriter
         Param::class, Stmt\ClassConst::class, Const_::class, Stmt\Property::class,
         AttributeGroup::class, Stmt\EnumCase::class, Stmt\Static_::class, Stmt\Declare_::class,
     ];
+
+    /** The local variable a function binds to M::$r when it writes its marks through it. */
+    private const LOCAL = '__strain';
+
+    /** A function with fewer marks than this writes them into M::$r directly (the binding costs more). */
+    private const LOCAL_MIN_MARKS = 2;
+
+    /** Functions that read or write the caller's local variables by name (lower case). */
+    private const SEE_LOCALS = ['get_defined_vars', 'compact', 'extract'];
 
     /** Statements that only declare something: never probed, never switched. */
     private const DECLARATIONS = [
@@ -99,6 +109,14 @@ final class SchemataRewriter
 
     /** @var array<string, Stmt\Function_> functions the file declares, by lower-case fully qualified name */
     private array $functions = [];
+
+    /**
+     * Functions around the current node in the record variant, innermost last: whether it may use the
+     * local form, and the marks of its own code (written into M::$r until the function is left).
+     *
+     * @var list<array{bool, list<Expr\ArrayDimFetch>}>
+     */
+    private array $frames = [];
 
     public function __construct()
     {
@@ -154,6 +172,7 @@ final class SchemataRewriter
         $this->probes = [];
         $this->probeCount = 0;
         $this->path = [];
+        $this->frames = [];
 
         $stmts = $this->parser->parse($code) ?? [];
         $this->tokens = $this->parser->getTokens();
@@ -205,6 +224,9 @@ final class SchemataRewriter
     private function walk(Node $node, bool $inBlock): Node|array
     {
         $this->path[] = [$node, $inBlock];
+        if ($this->record && $node instanceof Node\FunctionLike) {
+            $this->frames[] = [!$node instanceof Expr\ArrowFunction && !self::seesLocals($node), []];
+        }
 
         foreach ($node->getSubNodeNames() as $name) {
             $child = $node->$name;
@@ -224,10 +246,97 @@ final class SchemataRewriter
             }
         }
 
+        if ($this->record && $node instanceof Node\FunctionLike) {
+            $this->leaveFunction($node);
+        }
         $result = $this->switchSites($node);
         array_pop($this->path);
 
         return $result;
+    }
+
+    /**
+     * Gives the function just walked the local form when it may use it and has enough marks of its own:
+     * `$__strain = &M::$r;` before its first statement, printed right after the body's opening brace (the
+     * first statement's line marker still brings that statement to its line), and every own mark through it.
+     */
+    private function leaveFunction(Node\FunctionLike $function): void
+    {
+        [$local, $marks] = array_pop($this->frames);
+        if (!$local || count($marks) < self::LOCAL_MIN_MARKS || !is_array($function->stmts ?? null)) {
+            return;
+        }
+
+        foreach ($marks as $mark) {
+            $mark->var = new Expr\Variable(self::LOCAL);
+        }
+        array_unshift($function->stmts, new Stmt\Expression(new Expr\AssignRef(
+            new Expr\Variable(self::LOCAL),
+            new Expr\StaticPropertyFetch(new FullyQualified(self::SWITCH_CLASS), 'r'),
+        )));
+    }
+
+    /**
+     * Whether the function's own code (its parameters and body with nested arrow functions, which share
+     * its variables by name, and the variables nested closures capture; not the bodies of nested closures,
+     * functions and classes) could see a local variable bound by the record variant: it reads or writes
+     * variables by name (get_defined_vars, compact, extract, also through call_user_func with the name
+     * as a literal, which PHP compiles as a direct call), runs code in its scope (eval, include, require),
+     * uses a variable variable, or a variable of that name.
+     */
+    private static function seesLocals(Node\FunctionLike $function): bool
+    {
+        $nodes = [...$function->getParams(), ...($function instanceof Expr\Closure ? $function->uses : []),
+            ...($function instanceof Expr\ArrowFunction ? [$function->expr] : $function->getStmts() ?? [])];
+
+        while ($nodes !== []) {
+            $node = array_pop($nodes);
+            if (is_array($node)) {
+                array_push($nodes, ...$node);
+                continue;
+            }
+            if (!$node instanceof Node || $node instanceof Stmt\ClassLike || $node instanceof Stmt\Function_) {
+                continue;
+            }
+            if ($node instanceof Expr\Closure) {
+                array_push($nodes, ...$node->uses);
+                continue;
+            }
+            if ($node instanceof Expr\Eval_ || $node instanceof Expr\Include_
+                || ($node instanceof Expr\Variable && (!is_string($node->name) || $node->name === self::LOCAL))
+                || ($node instanceof Expr\FuncCall && self::callSeesLocals($node))) {
+                return true;
+            }
+            foreach ($node->getSubNodeNames() as $name) {
+                $nodes[] = $node->$name;
+            }
+        }
+
+        return false;
+    }
+
+    private static function callSeesLocals(Expr\FuncCall $call): bool
+    {
+        if (!$call->name instanceof Name) {
+            // `$f()` cannot call these: PHP refuses a dynamic call of them.
+            return false;
+        }
+        $name = $call->name->getLast();
+        if (in_array(strtolower($name), self::SEE_LOCALS, true)) {
+            return true;
+        }
+        if (!in_array(strtolower($name), ['call_user_func', 'call_user_func_array'], true)) {
+            return false;
+        }
+        $callback = $call->args[0] ?? null;
+        foreach ($call->args as $arg) {
+            if ($arg instanceof Arg && $arg->name?->toString() === 'callback') {
+                $callback = $arg;
+            }
+        }
+
+        return $callback instanceof Arg && $callback->value instanceof String_
+            && in_array(strtolower(ltrim($callback->value->value, '\\')), self::SEE_LOCALS, true);
     }
 
     /**
@@ -688,9 +797,17 @@ final class SchemataRewriter
         return new Expr\Assign($this->marks(new Int_(-$probe)), new Expr\ConstFetch(new Name('true')));
     }
 
+    /**
+     * `M::$r[key]`; inside a function, which may turn it into `$__strain[key]` when it is left.
+     */
     private function marks(Expr $key): Expr\ArrayDimFetch
     {
-        return new Expr\ArrayDimFetch(new Expr\StaticPropertyFetch(new FullyQualified(self::SWITCH_CLASS), 'r'), $key);
+        $mark = new Expr\ArrayDimFetch(new Expr\StaticPropertyFetch(new FullyQualified(self::SWITCH_CLASS), 'r'), $key);
+        if ($this->frames !== []) {
+            $this->frames[count($this->frames) - 1][1][] = $mark;
+        }
+
+        return $mark;
     }
 
     private function isActive(int $id): Expr

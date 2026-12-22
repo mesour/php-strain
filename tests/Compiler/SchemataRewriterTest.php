@@ -208,7 +208,259 @@ final class SchemataRewriterTest extends TestCase
 
         self::assertStringNotContainsString('M::hit(', $r->recordCode);
         self::assertStringNotContainsString('M::probe(', $r->recordCode);
-        self::assertStringContainsString('\\Strain\\Runtime\\M::$r[', $r->recordCode);
+        self::assertMatchesRegularExpression('/\\\\Strain\\\\Runtime\\\\M::\$r\[|\$__strain\[/', $r->recordCode);
+    }
+
+    /**
+     * A function, method or closure with at least two marks writes them through a local reference bound
+     * by its first statement; one with a single mark, an arrow function and code outside functions
+     * write into M::$r directly.
+     */
+    public function testFunctionsWithTwoMarksWriteThroughALocalReference(): void
+    {
+        $code = <<<'PHP'
+            <?php
+            $top = 1;
+            $top2 = 2;
+            function two($a) { $x = $a; return $x; }
+            function one($a) { return $a; }
+            function none() {}
+            abstract class F {
+                abstract public function body();
+                public static function f($a) { return $a > 1; }
+                public function g() {
+                    $h = fn ($x) => $x + 1;
+                    return $h;
+                }
+                public function __construct(private int $p) { $this->p = $p + 1; }
+            }
+            PHP;
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+
+        self::assertSame([
+            'file' => 'static', 'two' => 'local', 'one' => 'static', 'none' => 'none', 'body' => 'none',
+            'f' => 'local', 'g' => 'local', 'fn1' => 'static', '__construct' => 'local',
+        ], self::forms($r->recordCode));
+        self::assertStringContainsString('{ $__strain =& \\Strain\\Runtime\\M::$r; $__strain[-', $r->recordCode);
+        self::assertStringNotContainsString('__strain', $r->mutateCode);
+    }
+
+    /**
+     * A function whose own code (nested arrow functions included) can see or reach its local variables
+     * by name keeps the static form; the same construct in a nested closure or class does not decide
+     * the form of the outer function.
+     */
+    #[DataProvider('constructsThatSeeLocals')]
+    public function testConstructThatSeesLocalsKeepsTheStaticForm(string $statement, ?string $expression): void
+    {
+        $forms = static fn (string $code): array => self::forms((new SchemataRewriter())->rewrite('/x/F.php', "<?php\n" . $code, [], 1)->recordCode);
+
+        self::assertSame(['outer' => 'static'], $forms("function outer(\$a) { \$before = \$a; $statement return \$before; }"));
+        self::assertSame(
+            ['outer' => 'local', 'closure1' => 'static'],
+            $forms("function outer(\$a) { \$before = \$a; \$inner = function () use (\$a) { \$y = 1; $statement }; return \$before; }"),
+        );
+        self::assertSame(
+            ['outer' => 'local', 'm' => 'static'],
+            $forms("function outer(\$a) { \$before = \$a; \$o = new class { public function m() { \$y = 1; $statement } }; return \$before; }"),
+        );
+        if ($expression !== null) {
+            self::assertSame(
+                ['outer' => 'static', 'fn1' => 'none'],
+                $forms("function outer(\$a) { \$before = \$a; \$f = fn () => $expression; return \$before; }"),
+            );
+        }
+    }
+
+    /** @return iterable<string, array{string, ?string}> */
+    public static function constructsThatSeeLocals(): iterable
+    {
+        $expressions = [
+            'get_defined_vars' => 'get_defined_vars()',
+            'compact' => "compact('a')",
+            'fully qualified compact' => "\\compact('a')",
+            'upper-case compact' => "COMPACT('a')",
+            'extract' => "extract(['a' => 2])",
+            'call_user_func of compact' => "call_user_func('compact', 'a')",
+            'call_user_func_array of get_defined_vars' => "call_user_func_array('Get_Defined_Vars', [])",
+            'eval' => "eval('return 1;')",
+            'include' => "include 'x.php'",
+            'include_once' => "include_once 'x.php'",
+            'require' => "require 'x.php'",
+            'require_once' => "require_once 'x.php'",
+            'variable variable' => '$$a',
+            'variable with an expression name' => "\${'a'}",
+            'the local reference' => '$__strain',
+            'the local reference in a string' => '"x $__strain"',
+        ];
+        foreach ($expressions as $name => $expression) {
+            yield $name => [$expression . ';', $expression];
+        }
+        yield 'global declaration of the local reference' => ['global $__strain;', null];
+        yield 'static declaration of the local reference' => ['static $__strain;', null];
+        yield 'loop variable named like the local reference' => ['foreach ([1] as $__strain) {}', null];
+    }
+
+    /** A parameter or a captured variable named like the local reference keeps the static form. */
+    public function testParameterOrUseNamedLikeTheLocalReferenceKeepsTheStaticForm(): void
+    {
+        $forms = static fn (string $code): array => self::forms((new SchemataRewriter())->rewrite('/x/F.php', "<?php\n" . $code, [], 1)->recordCode);
+
+        self::assertSame(['outer' => 'static'], $forms('function outer($__strain) { $a = 1; return $a; }'));
+        // The closure captures the outer function's variable of that name, so both keep the static form.
+        self::assertSame(
+            ['outer' => 'static', 'closure1' => 'static'],
+            $forms('function outer($a) { $b = $a; $f = function () use (&$__strain) { $x = 1; return $x; }; return $f; }'),
+        );
+        // Constructs that do not see local variables leave the local form alone.
+        self::assertSame(['outer' => 'local'], $forms('function outer($a) { $b = func_get_args(); return $b; }'));
+    }
+
+    /** get_defined_vars() and compact() give the same in the record variant as in the original. */
+    public function testFunctionsReadingTheirVariablesSeeTheSameInTheRecordVariant(): void
+    {
+        $code = (string) file_get_contents(dirname(__DIR__) . '/fixtures/rewriter/locals.php');
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+
+        self::assertSame([
+            '__construct' => 'local', 'f' => 'local', 'closure1' => 'local', 'closure2' => 'static',
+            'fn1' => 'static', 'scaled' => 'local', 'bump' => 'local', 'steps' => 'local', 'own' => 'static',
+        ], self::forms($r->recordCode));
+        $original = $this->load($code);
+        $record = $this->load($r->recordCode);
+        foreach (self::INPUTS as $in) {
+            self::assertSame(self::outcome(static fn () => $original::f(...$in)), self::outcome(static fn () => $record::f(...$in)));
+        }
+    }
+
+    /** A generator keeps writing into what M::take() reads after the array was emptied between its steps. */
+    public function testGeneratorResumedAfterTakeWritesIntoTheNextTake(): void
+    {
+        $code = "<?php\nclass F {\n    public static function gen(\$a) {\n        \$x = \$a + 1;\n        yield \$x;\n        \$y = \$x * 2;\n        yield \$y;\n    }\n}\n";
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        self::assertSame(['gen' => 'local'], self::forms($r->recordCode));
+        $after = self::idsOf($r, 'Multiplication');
+        $record = $this->load($r->recordCode);
+        M::take();
+
+        $gen = $record::gen(3);
+        self::assertSame(4, $gen->current());
+        $first = M::take();
+        $gen->next();
+        self::assertSame(8, $gen->current());
+        $second = M::take();
+
+        self::assertSame([], array_intersect($after, $first['hits']));
+        self::assertSame($after, array_values(array_intersect($after, $second['hits'])));
+        self::assertCount(2, $first['probes']);
+        self::assertCount(2, $second['probes']);
+    }
+
+    /** Frames of a recursion still on the stack when M::take() runs write into the next take. */
+    public function testRecursionInterruptedByTakeWritesIntoTheNextTake(): void
+    {
+        $code = "<?php\nclass F {\n    public static function rec(\$n, \$cb) {\n        if (\$n > 0) {\n            self::rec(\$n - 1, \$cb);\n        }\n        \$cb(\$n);\n        return \$n * 2;\n    }\n}\n";
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        self::assertSame(['rec' => 'local'], self::forms($r->recordCode));
+        $after = self::idsOf($r, 'Multiplication');
+        $record = $this->load($r->recordCode);
+        M::take();
+
+        $middle = null;
+        self::assertSame(4, $record::rec(2, static function (int $n) use (&$middle): void {
+            if ($n === 0) {
+                $middle = M::take();
+            }
+        }));
+        $last = M::take();
+
+        self::assertSame([], array_intersect($after, $middle['hits']));
+        self::assertSame($after, array_values(array_intersect($after, $last['hits'])));
+        // the call of the callback and the return, reached again by the two outer frames
+        self::assertCount(2, $last['probes']);
+    }
+
+    /** @return list<int> ids of the switched mutants of the mutator */
+    private static function idsOf(\Strain\Compiler\RewriteResult $r, string $mutator): array
+    {
+        $ids = [];
+        foreach ($r->mutants as $m) {
+            if ($m->mutator === $mutator && $m->state === MutantRecord::OK) {
+                $ids[] = $m->id;
+            }
+        }
+        self::assertNotSame([], $ids, $mutator);
+
+        return $ids;
+    }
+
+    /**
+     * The form of the marks of each function of a record variant, by name, closures and arrow functions
+     * numbered in the order they start ("closure1", "fn1"), and of the code outside functions ("file"):
+     * "local" (first statement binds $__strain, every own mark writes through it, at least two),
+     * "static" (every own mark writes into M::$r), "none" (no marks), or what is wrong.
+     *
+     * @return array<string, string>
+     */
+    private static function forms(string $recordCode): array
+    {
+        $stmts = (new ParserFactory())->createForHostVersion()->parse($recordCode) ?? [];
+        $forms = [];
+        $file = self::form(null, $stmts);
+        if ($file !== 'none') {
+            $forms['file'] = $file;
+        }
+        $closures = $arrows = 0;
+        foreach ((new \PhpParser\NodeFinder())->findInstanceOf($stmts, Node\FunctionLike::class) as $function) {
+            $name = match (true) {
+                $function instanceof Node\Expr\Closure => 'closure' . ++$closures,
+                $function instanceof Node\Expr\ArrowFunction => 'fn' . ++$arrows,
+                default => $function->name->toString(),
+            };
+            $forms[$name] = self::form($function, $function instanceof Node\Expr\ArrowFunction ? [$function->expr] : $function->getStmts() ?? []);
+        }
+
+        return $forms;
+    }
+
+    /**
+     * @param list<Node> $body
+     */
+    private static function form(?Node\FunctionLike $function, array $body): string
+    {
+        $first = $body[0] ?? null;
+        $prologue = $function !== null && $first instanceof Node\Stmt\Expression && $first->expr instanceof Node\Expr\AssignRef
+            && $first->expr->var instanceof Node\Expr\Variable && $first->expr->var->name === '__strain'
+            && $first->expr->expr instanceof Node\Expr\StaticPropertyFetch && $first->expr->expr->class->toString() === 'Strain\\Runtime\\M'
+            && $first->expr->expr->name->toString() === 'r';
+        $local = $static = 0;
+        $own = static function (array $nodes) use (&$own, &$local, &$static): void {
+            foreach ($nodes as $node) {
+                if (is_array($node)) {
+                    $own($node);
+                    continue;
+                }
+                if (!$node instanceof Node || $node instanceof Node\FunctionLike || $node instanceof Node\Stmt\ClassLike) {
+                    continue;
+                }
+                if ($node instanceof Node\Expr\ArrayDimFetch) {
+                    if ($node->var instanceof Node\Expr\Variable && $node->var->name === '__strain') {
+                        $local++;
+                    } elseif ($node->var instanceof Node\Expr\StaticPropertyFetch && $node->var->name->toString() === 'r') {
+                        $static++;
+                    }
+                }
+                $own(array_map(static fn (string $name): mixed => $node->$name, $node->getSubNodeNames()));
+            }
+        };
+        $own($body);
+
+        return match (true) {
+            $prologue && $static === 0 && $local >= 2 => 'local',
+            !$prologue && $local === 0 && $static > 0 => 'static',
+            !$prologue && $local === 0 && $static === 0 => 'none',
+            default => sprintf('prologue %s, %d local, %d static', $prologue ? 'yes' : 'no', $local, $static),
+        };
     }
 
     /**
@@ -504,6 +756,8 @@ final class SchemataRewriterTest extends TestCase
             PHP;
         $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
         self::assertNotSame([], array_filter($r->mutants, static fn (MutantRecord $m): bool => $m->state === 'ok'));
+        // The method and the closure bind the local reference before their first statement.
+        self::assertSame(['f' => 'local', 'closure1' => 'local'], self::forms($r->recordCode));
 
         $original = $this->load($code);
         foreach ([$r->recordCode, $r->mutateCode] as $variant) {
