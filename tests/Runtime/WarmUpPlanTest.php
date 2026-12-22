@@ -116,6 +116,28 @@ final class WarmUpPlanTest extends TestCase
         self::assertArrayNotHasKey('A', $selected);
     }
 
+    public function testTheNullMutantTimeoutCountsEachSelectedTestAndItsClassOnce(): void
+    {
+        $recording = self::recording([
+            'A::t1' => self::test('A', 100.0),
+            'A::t2' => self::test('A', 200.0),
+            'B::t' => self::test('B', 50.0),
+            'C::unselected' => self::test('C', 9999.0),
+        ], ['A' => 30.0, 'B' => 20.0, 'C' => 5000.0]);
+        $toRun = [
+            ['id' => 1, 'timeout' => 1.0, 'classes' => [['class' => 'A', 'tests' => ['A::t1', 'A::t2']]]],
+            ['id' => 2, 'timeout' => 1.0, 'classes' => [['class' => 'A', 'tests' => ['A::t1']], ['class' => 'B', 'tests' => ['B::t']]]],
+        ];
+
+        // 10 × (100 + 200 + 50 + 30 + 20) ms + 60 s
+        self::assertEqualsWithDelta(64.0, WarmUpPlan::nullMutantTimeout($recording, $toRun), 1e-9);
+    }
+
+    public function testTheNullMutantTimeoutOfNoTestsIsTheFixedPart(): void
+    {
+        self::assertSame(60.0, WarmUpPlan::nullMutantTimeout(['tests' => [], 'classes' => [], 'outsidePoints' => []], []));
+    }
+
     public function testAnEmptyRecordingSelectsNothing(): void
     {
         self::assertSame([], WarmUpPlan::select(['tests' => [], 'classes' => [], 'outsidePoints' => []]));
