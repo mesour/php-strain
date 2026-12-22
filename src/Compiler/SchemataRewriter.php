@@ -34,7 +34,8 @@ use PhpParser\Token;
  *
  * Produces two variants of the file: the record variant writes which switches
  * and statements were reached into M::$r (a function with two or more marks through a local
- * reference to it, see leaveFunction()) and never mutates; the mutate variant runs the
+ * reference to it, see leaveFunction()) and never mutates. Every statement is numbered as a
+ * probe, but only those some mutant refers to as its probe are marked. The mutate variant runs the
  * mutant whose id is in M::$id. Sites that cannot be switched are left as they
  * are and reported as unsupported.
  *
@@ -96,6 +97,9 @@ final class SchemataRewriter
 
     /** @var array<int, int> site index => probe of the nearest enclosing statement */
     private array $probes = [];
+
+    /** @var array<int, true> probes some site refers to, the only ones the record variant marks */
+    private array $neededProbes = [];
 
     private int $slot = 0;
 
@@ -170,6 +174,7 @@ final class SchemataRewriter
         $this->record = $record;
         $this->reasons = [];
         $this->probes = [];
+        $this->neededProbes = [];
         $this->probeCount = 0;
         $this->path = [];
         $this->frames = [];
@@ -209,7 +214,8 @@ final class SchemataRewriter
         foreach ($stmts as $stmt) {
             $probe = $stmt->getAttribute(self::PROBE);
             $result = $this->walk($stmt, true);
-            if ($this->record && $probe !== null) {
+            // Every site whose nearest statement this is was met while walking it.
+            if ($this->record && $probe !== null && isset($this->neededProbes[$probe])) {
                 $out[] = new Stmt\Expression($this->probeMark($probe));
             }
             array_push($out, ...(is_array($result) ? $result : [$result]));
@@ -365,6 +371,7 @@ final class SchemataRewriter
         $mutants = [];
         foreach ($indexes as $i) {
             $this->probes[$i] = $this->enclosingProbe();
+            $this->neededProbes[$this->probes[$i]] = true;
             $reason = $this->unsupportedReason($node, $this->sites[$i]->mutated);
             if ($reason !== null) {
                 $this->reasons[$i] = $reason;

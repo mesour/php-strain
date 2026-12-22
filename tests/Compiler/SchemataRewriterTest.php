@@ -213,8 +213,8 @@ final class SchemataRewriterTest extends TestCase
 
     /**
      * A function, method or closure with at least two marks writes them through a local reference bound
-     * by its first statement; one with a single mark, an arrow function and code outside functions
-     * write into M::$r directly.
+     * by its first statement; one with a single mark (the probe of a statement whose mutants all sit in
+     * an arrow function), an arrow function and code outside functions write into M::$r directly.
      */
     public function testFunctionsWithTwoMarksWriteThroughALocalReference(): void
     {
@@ -223,7 +223,7 @@ final class SchemataRewriterTest extends TestCase
             $top = 1;
             $top2 = 2;
             function two($a) { $x = $a; return $x; }
-            function one($a) { return $a; }
+            function one($a) { return fn ($x) => $x + $a; }
             function none() {}
             abstract class F {
                 abstract public function body();
@@ -235,11 +235,13 @@ final class SchemataRewriterTest extends TestCase
                 public function __construct(private int $p) { $this->p = $p + 1; }
             }
             PHP;
-        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        // Infection mutates only methods and closures; the functions outside classes get sites of their own.
+        $sites = [...$this->sites($code), ...self::sitesAt($code, '$top = 1', '$x = $a', '$x + $a')];
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $sites, 1);
 
         self::assertSame([
-            'file' => 'static', 'two' => 'local', 'one' => 'static', 'none' => 'none', 'body' => 'none',
-            'f' => 'local', 'g' => 'local', 'fn1' => 'static', '__construct' => 'local',
+            'file' => 'static', 'two' => 'local', 'one' => 'static', 'fn1' => 'static', 'none' => 'none',
+            'body' => 'none', 'f' => 'local', 'g' => 'local', 'fn2' => 'static', '__construct' => 'local',
         ], self::forms($r->recordCode));
         self::assertStringContainsString('{ $__strain =& \\Strain\\Runtime\\M::$r; $__strain[-', $r->recordCode);
         self::assertStringNotContainsString('__strain', $r->mutateCode);
@@ -253,7 +255,9 @@ final class SchemataRewriterTest extends TestCase
     #[DataProvider('constructsThatSeeLocals')]
     public function testConstructThatSeesLocalsKeepsTheStaticForm(string $statement, ?string $expression): void
     {
-        $forms = static fn (string $code): array => self::forms((new SchemataRewriter())->rewrite('/x/F.php', "<?php\n" . $code, [], 1)->recordCode);
+        // A mutant on `$before = $a` (and on `$y = 1`) gives the function a hit and a probe.
+        $forms = static fn (string $code): array => self::forms((new SchemataRewriter())
+            ->rewrite('/x/F.php', "<?php\n" . $code, self::sitesAt("<?php\n" . $code, '$before = $a', '$y = 1'), 1)->recordCode);
 
         self::assertSame(['outer' => 'static'], $forms("function outer(\$a) { \$before = \$a; $statement return \$before; }"));
         self::assertSame(
@@ -304,7 +308,8 @@ final class SchemataRewriterTest extends TestCase
     /** A parameter or a captured variable named like the local reference keeps the static form. */
     public function testParameterOrUseNamedLikeTheLocalReferenceKeepsTheStaticForm(): void
     {
-        $forms = static fn (string $code): array => self::forms((new SchemataRewriter())->rewrite('/x/F.php', "<?php\n" . $code, [], 1)->recordCode);
+        $forms = static fn (string $code): array => self::forms((new SchemataRewriter())
+            ->rewrite('/x/F.php', "<?php\n" . $code, self::sitesAt("<?php\n" . $code, '$a = 1', '$b = $a', '$x = 1', '$b = func_get_args()'), 1)->recordCode);
 
         self::assertSame(['outer' => 'static'], $forms('function outer($__strain) { $a = 1; return $a; }'));
         // The closure captures the outer function's variable of that name, so both keep the static form.
@@ -352,8 +357,9 @@ final class SchemataRewriterTest extends TestCase
 
         self::assertSame([], array_intersect($after, $first['hits']));
         self::assertSame($after, array_values(array_intersect($after, $second['hits'])));
-        self::assertCount(2, $first['probes']);
-        self::assertCount(2, $second['probes']);
+        // the statement before each yield; the yields have no mutant, so no probe
+        self::assertCount(1, $first['probes']);
+        self::assertCount(1, $second['probes']);
     }
 
     /** Frames of a recursion still on the stack when M::take() runs write into the next take. */
@@ -511,6 +517,103 @@ final class SchemataRewriterTest extends TestCase
             '[2,3,4]' => $neverContinues,
             '[-2,1,2]' => $continues,
         ]];
+    }
+
+    /**
+     * The record variant marks only the statements some mutant refers to as its probe, whatever its
+     * state; every statement keeps its number, so the mutants' probes are the ones every statement
+     * marked before. A function's form counts the marks it is left with.
+     */
+    public function testRecordVariantMarksOnlyTheProbesOfMutants(): void
+    {
+        $code = <<<'PHP'
+            <?php
+            class F {
+                public static function f($a) {
+                    $s = [];
+                    $t = $a + 1;
+                    echo '';
+                    $e = \end(array_filter($a));
+                    foreach ($s as $x) {
+                        $u = $x;
+                    }
+                    return $t;
+                }
+
+                public static function g($a) {
+                    $u = $a;
+                    return $u;
+                }
+
+                public static function h($a): void {
+                    $e = \end(array_filter($a));
+                    echo '';
+                }
+            }
+            PHP;
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $offset = static fn (int $n): int => $n === 0 ? 0 : $n - SchemataRewriter::SLOT_SIZE;
+
+        // id => [mutator, probe, state], the probes as every statement was numbered and marked before
+        $mutants = [];
+        foreach ($r->mutants as $m) {
+            $mutants[$offset($m->id)] = [$m->mutator, $offset($m->probe), $m->state];
+        }
+        self::assertSame([
+            1 => ['DecrementInteger', 2, 'ok'], 2 => ['IncrementInteger', 2, 'ok'], 3 => ['Plus', 2, 'ok'],
+            4 => ['UnwrapArrayFilter', 4, 'unsupported'], 5 => ['Foreach_', 5, 'ok'], 6 => ['ReturnRemoval', 6, 'ok'],
+            7 => ['PublicVisibility', 0, 'unsupported'], 8 => ['ReturnRemoval', 9, 'ok'],
+            9 => ['PublicVisibility', 0, 'unsupported'], 10 => ['UnwrapArrayFilter', 10, 'unsupported'],
+            11 => ['PublicVisibility', 0, 'unsupported'],
+        ], $mutants);
+        self::assertSame([2, 4, 5, 6, 9, 10], array_map($offset, self::probesIn($r->recordCode)));
+        // h is left with the probe of its first statement, so it writes into M::$r directly.
+        self::assertSame(['f' => 'local', 'g' => 'local', 'h' => 'static'], self::forms($r->recordCode));
+
+        $record = $this->load($r->recordCode);
+        M::take();
+        $record::g(3);
+        self::assertSame(['hits' => [8 + SchemataRewriter::SLOT_SIZE], 'probes' => [9 + SchemataRewriter::SLOT_SIZE]], M::take());
+
+        // Infection does not mutate functions outside classes: a file without mutants has no probe.
+        $none = "<?php\nfunction z(\$a) { \$b = \$a + 1; return \$b; }\n\$c = z(1);\n";
+        self::assertSame([], $this->sites($none));
+        self::assertSame([], self::probesIn((new SchemataRewriter())->rewrite('/x/F.php', $none, [], 1)->recordCode));
+    }
+
+    /**
+     * A site on the expression each snippet is at its first occurrence in the code (those not in the
+     * code are skipped), with a mutated node equal to the original, for code Infection does not mutate.
+     *
+     * @return list<MutationSite>
+     */
+    private static function sitesAt(string $code, string ...$snippets): array
+    {
+        $stmts = (new ParserFactory())->createForHostVersion()->parse($code) ?? [];
+        $sites = [];
+        foreach ($snippets as $snippet) {
+            $start = strpos($code, $snippet);
+            if ($start === false) {
+                continue;
+            }
+            $end = $start + strlen($snippet) - 1;
+            $node = (new \PhpParser\NodeFinder())->findFirst($stmts, static fn (Node $n): bool => $n instanceof Node\Expr
+                && $n->getStartFilePos() === $start && $n->getEndFilePos() === $end);
+            self::assertNotNull($node, $snippet);
+            $sites[] = new MutationSite('Same', $node::class, $start, $end, $node->getStartLine(), $node);
+        }
+
+        return $sites;
+    }
+
+    /** @return list<int> the probes a record variant marks, ascending */
+    private static function probesIn(string $recordCode): array
+    {
+        preg_match_all('/\[-(\d+)\] = true/', $recordCode, $matches);
+        $probes = array_map('intval', $matches[1]);
+        sort($probes);
+
+        return $probes;
     }
 
     public function testStatementMutantIsSwitchedWithIf(): void

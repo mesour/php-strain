@@ -16,7 +16,7 @@ use RuntimeException;
 final class ProjectCompiler
 {
     /** Part of every cache key: bump when the rewriter output changes. */
-    private const VERSION = 'strain-7';
+    private const VERSION = 'strain-8';
 
     private readonly string $settingsJson;
 
