@@ -11,8 +11,9 @@ use RuntimeException;
  *
  * In the warm mode the parent first runs the suite once (the warm-up; the worker leaves out slow tests,
  * see WarmUpPlan), then forks one child with no mutant active (the null mutant) that runs every test the
- * plan selects; a failure in either aborts the run, since it would decide mutants by something other
- * than the mutant.
+ * plan selects, beside the mutants' children (alone first with one job); a failure in either aborts the
+ * run, even after every mutant has reported, since it would decide mutants by something other than the
+ * mutant.
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
  * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; the
@@ -70,12 +71,15 @@ final class ForkRunner
     /**
      * @param array<string, list<string>>|null $warmUpTests class => tests the warm-up runs (see WarmUpPlan);
      *                                                     null = the whole suite
+     * @param float|null $nullMutantTimeout seconds the null mutant may take (see WarmUpPlan::nullMutantTimeout);
+     *                                      null = five times the warm-up plus one second
      */
     public function __construct(
         private readonly PhpUnitAdapter $adapter,
         private readonly int $jobs,
         private readonly bool $warm,
         private readonly ?array $warmUpTests = null,
+        private readonly ?float $nullMutantTimeout = null,
     ) {
         if ($jobs < 1) {
             throw new \InvalidArgumentException('At least one job is needed.');
@@ -120,8 +124,13 @@ final class ForkRunner
         $results = [];
 
         try {
-            if ($this->warm) {
-                $this->runNullMutant($toRun, 5 * $warmUpSeconds + 1.0);
+            // The null mutant (id 0) takes one of the jobs and the mutants start beside it; with one job it
+            // runs first and alone, as it holds the only one. The run does not end before the null mutant does,
+            // and its failure aborts the run, also when every mutant has already reported.
+            $nullMutant = $this->warm ? self::nullMutant($toRun, $this->nullMutantTimeout ?? 5 * $warmUpSeconds + 1.0) : null;
+            $checking = $nullMutant !== null;
+            if ($nullMutant !== null) {
+                $this->spawn($nullMutant);
             }
 
             $next = 0;
@@ -132,14 +141,23 @@ final class ForkRunner
                 }
 
                 $finished = $this->reap();
+                if ($nullMutant !== null && array_key_exists(0, $finished)) {
+                    self::checkNullMutant($finished[0], $this->messages[0] ?? '', $nullMutant['timeout']);
+                    $checking = false;
+                }
                 foreach ($finished as $id => $state) {
-                    $results[$id] = $state;
-                    $onResult($id, $state);
+                    if ($id !== 0) {
+                        $results[$id] = $state;
+                        $onResult($id, $state);
+                    }
                 }
 
                 if ($finished === [] && $this->live !== []) {
                     $this->waitForChildOrDeadline();
                 }
+            }
+            if ($checking) {
+                throw new RuntimeException('The run with no mutant active ended without a result.');
             }
         } finally {
             $this->killAll();
@@ -194,13 +212,13 @@ final class ForkRunner
     }
 
     /**
-     * Forks one child with no mutant active that runs every test the plan selects, as the children
-     * will: a failure there comes from the state the warm-up left behind, and would kill every mutant.
+     * The child with no mutant active, which runs every test the plan selects, as the children do: a failure
+     * there comes from the state the warm-up left behind, and would decide every mutant those tests cover.
      *
      * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun
-     * @throws RuntimeException naming the tests that failed
+     * @return array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}
      */
-    private function runNullMutant(array $toRun, float $timeout): void
+    private static function nullMutant(array $toRun, float $timeout): array
     {
         $selected = [];
         foreach ($toRun as $mutant) {
@@ -215,16 +233,18 @@ final class ForkRunner
             $classes[] = ['class' => (string) $class, 'tests' => array_map('strval', array_keys($tests))];
         }
 
-        $this->spawn(['id' => 0, 'timeout' => $timeout, 'classes' => $classes]);
-        while (($finished = $this->reap()) === []) {
-            $this->waitForChildOrDeadline();
-        }
+        return ['id' => 0, 'timeout' => $timeout, 'classes' => $classes];
+    }
 
-        $state = $finished[0];
+    /**
+     * @param string $failures what the null mutant's child wrote after its verdict: the tests that failed
+     * @throws RuntimeException naming the tests that failed, unless the null mutant passed (escaped)
+     */
+    private static function checkNullMutant(string $state, string $failures, float $timeout): void
+    {
         if ($state === 'escaped') {
             return;
         }
-        $failures = $this->messages[0] ?? '';
         throw new RuntimeException(sprintf(
             'With no mutant active, tests fail when run again after the warm-up (%s). State the warm-up leaves'
             . ' behind would decide every mutant those tests cover; run with --no-warm.',
@@ -401,7 +421,11 @@ final class ForkRunner
             unset($this->live[$pid]);
 
             if ($byte === self::ERROR) {
-                throw new RuntimeException(sprintf('The tool failed while running mutant #%d: %s', $child['id'], substr($heard, 1)));
+                throw new RuntimeException(sprintf(
+                    'The tool failed while running %s: %s',
+                    $child['id'] === 0 ? 'the tests with no mutant active' : 'mutant #' . $child['id'],
+                    substr($heard, 1),
+                ));
             }
             $signal = $waited === $pid && pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : null;
 

@@ -62,6 +62,22 @@ final class RunCommandTest extends TestCase
         self::assertStringContainsString('OutcomesTest', $this->stderr);
     }
 
+    /** A failed check after the warm-up leaves no summary and no report behind. */
+    public function testFailingCheckAfterTheWarmUpExitsWith2WithoutSummaryOrReport(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.warm.xml');
+
+        $code = $this->runCli(['--no-progress', '--log-json=' . $this->tmp . '/report.json'], $dir);
+
+        self::assertSame(2, $code, $this->stderr);
+        self::assertStringContainsString('Fixture\TestsWarm\WarmTest::testAddRegistersOnce', $this->stderr);
+        self::assertStringNotContainsString('Mutation Score Indicator', $this->stdout);
+        self::assertSame('', $this->stdout);
+        self::assertFileDoesNotExist($this->tmp . '/report.json');
+        self::assertFileDoesNotExist($this->tmp . '/work/cache/results.json');
+    }
+
     public function testPreciseChangesTheNotCoveredCountAndTheDefaultModeDerivesItWithoutASecondRun(): void
     {
         $dir = $this->tmp . '/short-circuit';
@@ -273,7 +289,7 @@ final class RunCommandTest extends TestCase
     private function linkProject(string $dir, string $phpunit, ?string $infectionJson = null): void
     {
         mkdir($dir);
-        foreach (['src', 'tests', 'tests-outcomes', 'bootstrap.php', 'vendor'] as $name) {
+        foreach (['src', 'tests', 'tests-outcomes', 'tests-warm', 'bootstrap.php', 'vendor'] as $name) {
             symlink(self::fixture() . '/' . $name, $dir . '/' . $name);
         }
         $infectionJson === null

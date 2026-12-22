@@ -342,6 +342,58 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('escaped', $skipping[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
 
+    /**
+     * The run with no mutant active takes one of the jobs and the mutants start beside it: here it waits until
+     * every mutant has ended and been reaped, which could never happen if the mutants waited for it.
+     */
+    public function testMutantsRunAndFinishWhileTheNullMutantRuns(): void
+    {
+        [$code, $err, $dir, $count] = $this->runNullCheck('wait', ['--jobs=2']);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame((string) $count, (string) @file_get_contents($dir . '/seen'));
+        self::assertCount(1, glob($dir . '/null.*'));
+        self::assertMatchesRegularExpression('/^[.MTE]{' . $count . '}\n$/', $err);
+        self::assertCount(count($this->mutants), $this->results());
+    }
+
+    /** A failure of the run with no mutant active aborts the run even after every mutant has reported. */
+    public function testNullMutantFailingAfterTheMutantsFinishedAbortsTheRun(): void
+    {
+        [$code, $err, $dir, $count] = $this->runNullCheck('wait-fail', ['--jobs=3']);
+
+        self::assertSame(2, $code, $err);
+        self::assertSame((string) $count, (string) @file_get_contents($dir . '/seen'));
+        // Every mutant reported its mark before the run failed.
+        self::assertMatchesRegularExpression('/^[.MTE]{' . $count . '}\n/', $err);
+        self::assertStringContainsString('Fixture\TestsNullCheck\NullCheckTest::testAdd (fail)', $err);
+        self::assertStringContainsString('--no-warm', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /** The run with no mutant active running out of its time is a failed check, also after the mutants ended. */
+    public function testNullMutantRunningOutOfTimeAbortsTheRun(): void
+    {
+        [$code, $err, $dir, $count] = $this->runNullCheck('wait-hang', ['--jobs=2', '--null-timeout=3']);
+
+        self::assertSame(2, $code, $err);
+        self::assertSame((string) $count, (string) @file_get_contents($dir . '/seen'));
+        self::assertStringContainsString('did not finish within 3.0 s', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /** With one job the run with no mutant active runs first and alone: never two children at a time. */
+    public function testWithOneJobTheNullMutantRunsAlone(): void
+    {
+        [$code, $err, $dir] = $this->runNullCheck('lock', ['--jobs=1']);
+
+        self::assertSame(0, $code, $err);
+        self::assertCount(1, glob($dir . '/null.*'));
+        self::assertNotSame([], glob($dir . '/m.*'));
+        self::assertSame([], glob($dir . '/overlap.*'));
+        self::assertCount(count($this->mutants), $this->results());
+    }
+
     /** Only the parent's kill at the hard deadline and the child's own alarm make a timeout. */
     public function testChildEndedBySigkillNotFromTheParentIsAnError(): void
     {
@@ -441,7 +493,7 @@ final class ForkRunnerTest extends TestCase
 
     public function testOptionsWithoutTheirValueOrWithAnUnexpectedValueExitWithCode2(): void
     {
-        foreach (['--jobs', '--timeout', '--jobs=', '--no-warm=1', '--precise=yes', '--warm-max-test', '--warm-max-test=', '--warm-max-test=0', '--warm-max-test=-1', '--warm-max-test=fast'] as $option) {
+        foreach (['--jobs', '--timeout', '--jobs=', '--no-warm=1', '--precise=yes', '--warm-max-test', '--warm-max-test=', '--warm-max-test=0', '--warm-max-test=-1', '--warm-max-test=fast', '--null-timeout', '--null-timeout=0', '--null-timeout=x'] as $option) {
             [$code, , $err] = $this->worker(['mutate', '--no-progress', $option]);
 
             self::assertSame(2, $code, $option);
@@ -488,6 +540,34 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('', $out);
 
         return $this->results();
+    }
+
+    /**
+     * Records the null-check fixture and runs the mutate mode over it with progress, its run with no mutant
+     * active acting by $mode (see NullCheckTest).
+     *
+     * @param list<string> $options
+     * @return array{int, string, string, int} exit code, stderr, marker directory, number of mutants to run
+     */
+    private function runNullCheck(string $mode, array $options): array
+    {
+        $config = 'phpunit.null-check.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        $count = count(MutationPlan::build($this->mutants, $this->recording(), false, 10.0)['toRun']);
+        self::assertGreaterThan(2, $count);
+
+        $dir = $this->cache . '/null-check';
+        mkdir($dir);
+        [$code, $out, $err] = $this->worker(['mutate', ...$options], [
+            'FIXTURE_NULL_DIR' => $dir,
+            'FIXTURE_NULL_MODE' => $mode,
+            'FIXTURE_NULL_MUTANTS' => (string) $count,
+            'FIXTURE_HARNESS_PID' => (string) getmypid(),
+        ], $config);
+        self::assertSame('', $out);
+
+        return [$code, $err, $dir, $count];
     }
 
     /** @return array<int, string> */

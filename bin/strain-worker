@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 // Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>
-//        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S]
+//        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S]
 // record writes <cacheDir>/recording.json; mutate writes <cacheDir>/results.json with a state for every mutant.
 // Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
 
@@ -34,7 +34,7 @@ foreach (array_slice($argv, 2) as $arg) {
 }
 
 // Options of each mode: true = needs a value (--name=value), false = a bare flag.
-$allowed = ['record' => [], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false]][$mode] ?? null;
+$allowed = ['record' => [], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false]][$mode] ?? null;
 $optionsValid = $allowed !== null;
 foreach ($options as $name => $value) {
     $optionsValid = $optionsValid && isset($allowed[$name]) && $allowed[$name] === ($value !== null);
@@ -43,10 +43,13 @@ $jobs = filter_var($options['jobs'] ?? '1', FILTER_VALIDATE_INT, ['options' => [
 $timeout = filter_var($options['timeout'] ?? '10', FILTER_VALIDATE_FLOAT);
 // Longest recorded time of a test the warm-up still runs; only tests set it, bin/strain keeps the default.
 $warmMaxTest = isset($options['warm-max-test']) ? filter_var($options['warm-max-test'], FILTER_VALIDATE_FLOAT) : null;
+// Time limit of the run with no mutant active; only tests set it, otherwise it comes from the recording.
+$nullTimeout = isset($options['null-timeout']) ? filter_var($options['null-timeout'], FILTER_VALIDATE_FLOAT) : null;
 if (!$optionsValid || count($positional) !== 3 || $jobs === false || $timeout === false || $timeout <= 0
-    || $warmMaxTest === false || ($warmMaxTest !== null && $warmMaxTest <= 0)) {
+    || $warmMaxTest === false || ($warmMaxTest !== null && $warmMaxTest <= 0)
+    || $nullTimeout === false || ($nullTimeout !== null && $nullTimeout <= 0)) {
     fwrite(STDERR, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>\n"
-        . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S]\n");
+        . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S]\n");
     exit(2);
 }
 
@@ -155,6 +158,7 @@ try {
         $jobs,
         !array_key_exists('no-warm', $options),
         WarmUpPlan::select($recording, $warmMaxTest ?? WarmUpPlan::MAX_TEST_SECONDS),
+        $nullTimeout ?? WarmUpPlan::nullMutantTimeout($recording, $plan['toRun']),
     );
     $ran = $runner->run($plan['toRun'], static function (int $id, string $state) use ($progress, $marks): void {
         if ($progress) {
