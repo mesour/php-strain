@@ -287,6 +287,10 @@ final class SchemataRewriterTest extends TestCase
             'extract' => "extract(['a' => 2])",
             'call_user_func of compact' => "call_user_func('compact', 'a')",
             'call_user_func_array of get_defined_vars' => "call_user_func_array('Get_Defined_Vars', [])",
+            'call_user_func with a named callback' => "call_user_func(args: 'a', callback: 'compact')",
+            'string-literal callee' => "'get_defined_vars'()",
+            'fully qualified string-literal callee' => "'\\\\Compact'('a')",
+            'string-literal call_user_func' => "'call_user_func'('compact', 'a')",
             'eval' => "eval('return 1;')",
             'include' => "include 'x.php'",
             'include_once' => "include_once 'x.php'",
@@ -303,6 +307,29 @@ final class SchemataRewriterTest extends TestCase
         yield 'global declaration of the local reference' => ['global $__strain;', null];
         yield 'static declaration of the local reference' => ['static $__strain;', null];
         yield 'loop variable named like the local reference' => ['foreach ([1] as $__strain) {}', null];
+    }
+
+    /**
+     * A call through an aliased import is the function the import names: one that sees local variables keeps
+     * the static form, also through an aliased call_user_func; and the record variant sees what the original does.
+     */
+    #[DataProvider('aliasedCallsThatSeeLocals')]
+    public function testAliasedImportOfAFunctionThatSeesLocalsKeepsTheStaticForm(string $import, string $call): void
+    {
+        $code = "<?php\nnamespace Aliased;\n$import\nfunction outer(\$a) { \$before = \$a + 1; \$name = '__strain'; return $call; }\n";
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, self::sitesAt($code, '$a + 1'), 1);
+
+        self::assertSame(['outer' => 'static'], self::forms($r->recordCode));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function aliasedCallsThatSeeLocals(): iterable
+    {
+        yield 'get_defined_vars' => ['use function get_defined_vars as gdv;', 'gdv()'];
+        yield 'compact' => ['use function compact as c;', 'c($name)'];
+        yield 'extract' => ['use function extract as x;', "x(['before' => 2])"];
+        yield 'call_user_func' => ['use function call_user_func as cuf;', "cuf('get_defined_vars')"];
+        yield 'call_user_func_array' => ['use function call_user_func_array as cufa;', "cufa('compact', [\$name])"];
     }
 
     /** A parameter or a captured variable named like the local reference keeps the static form. */

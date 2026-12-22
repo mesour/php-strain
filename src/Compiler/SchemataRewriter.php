@@ -286,8 +286,8 @@ final class SchemataRewriter
      * Whether the function's own code (its parameters and body with nested arrow functions, which share
      * its variables by name, and the variables nested closures capture; not the bodies of nested closures,
      * functions and classes) could see a local variable bound by the record variant: it reads or writes
-     * variables by name (get_defined_vars, compact, extract, also through call_user_func with the name
-     * as a literal, which PHP compiles as a direct call), runs code in its scope (eval, include, require),
+     * variables by name (get_defined_vars, compact, extract, also through an aliased import, a string-literal
+     * callee or call_user_func with the name as a literal, which PHP compiles as a direct call), runs code in its scope (eval, include, require),
      * uses a variable variable, or a variable of that name.
      */
     private static function seesLocals(Node\FunctionLike $function): bool
@@ -323,11 +323,17 @@ final class SchemataRewriter
 
     private static function callSeesLocals(Expr\FuncCall $call): bool
     {
-        if (!$call->name instanceof Name) {
+        if ($call->name instanceof Name) {
+            // An aliased import (`use function compact as c`) calls the function it names.
+            $resolved = $call->name->getAttribute('resolvedName');
+            $name = ($resolved instanceof Name ? $resolved : $call->name)->getLast();
+        } elseif ($call->name instanceof String_) {
+            // `'compact'()`: PHP compiles a literal callee as a direct call.
+            $name = ltrim($call->name->value, '\\');
+        } else {
             // `$f()` cannot call these: PHP refuses a dynamic call of them.
             return false;
         }
-        $name = $call->name->getLast();
         if (in_array(strtolower($name), self::SEE_LOCALS, true)) {
             return true;
         }
