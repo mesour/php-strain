@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 // Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>
-//        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress]
+//        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S]
 // record writes <cacheDir>/recording.json; mutate writes <cacheDir>/results.json with a state for every mutant.
 // Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
 
@@ -15,6 +15,7 @@ use Strain\Runtime\PhpUnitAdapter;
 use Strain\Runtime\RecordRun;
 use Strain\Runtime\SourceInterceptor;
 use Strain\Runtime\UnsupportedSuite;
+use Strain\Runtime\WarmUpPlan;
 
 $runtime = __DIR__ . '/../src/Runtime/';
 // This tool's own autoloader is deliberately not used: the worker lives in the target project's world.
@@ -33,16 +34,19 @@ foreach (array_slice($argv, 2) as $arg) {
 }
 
 // Options of each mode: true = needs a value (--name=value), false = a bare flag.
-$allowed = ['record' => [], 'mutate' => ['jobs' => true, 'timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false]][$mode] ?? null;
+$allowed = ['record' => [], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false]][$mode] ?? null;
 $optionsValid = $allowed !== null;
 foreach ($options as $name => $value) {
     $optionsValid = $optionsValid && isset($allowed[$name]) && $allowed[$name] === ($value !== null);
 }
 $jobs = filter_var($options['jobs'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $timeout = filter_var($options['timeout'] ?? '10', FILTER_VALIDATE_FLOAT);
-if (!$optionsValid || count($positional) !== 3 || $jobs === false || $timeout === false || $timeout <= 0) {
+// Longest recorded time of a test the warm-up still runs; only tests set it, bin/strain keeps the default.
+$warmMaxTest = isset($options['warm-max-test']) ? filter_var($options['warm-max-test'], FILTER_VALIDATE_FLOAT) : null;
+if (!$optionsValid || count($positional) !== 3 || $jobs === false || $timeout === false || $timeout <= 0
+    || $warmMaxTest === false || ($warmMaxTest !== null && $warmMaxTest <= 0)) {
     fwrite(STDERR, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>\n"
-        . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress]\n");
+        . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S]\n");
     exit(2);
 }
 
@@ -146,7 +150,12 @@ $progress = !array_key_exists('no-progress', $options);
 $marks = ['killed' => '.', 'escaped' => 'M', 'timeout' => 'T', 'error' => 'E'];
 try {
     $plan = MutationPlan::build($manifest['mutants'], $recording, array_key_exists('precise', $options), (float) $timeout);
-    $runner = new ForkRunner(PhpUnitAdapter::boot($phpunitXml), $jobs, !array_key_exists('no-warm', $options));
+    $runner = new ForkRunner(
+        PhpUnitAdapter::boot($phpunitXml),
+        $jobs,
+        !array_key_exists('no-warm', $options),
+        WarmUpPlan::select($recording, $warmMaxTest ?? WarmUpPlan::MAX_TEST_SECONDS),
+    );
     $ran = $runner->run($plan['toRun'], static function (int $id, string $state) use ($progress, $marks): void {
         if ($progress) {
             fwrite(STDERR, $marks[$state]);

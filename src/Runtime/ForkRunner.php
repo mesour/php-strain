@@ -9,9 +9,10 @@ use RuntimeException;
 /**
  * Runs every planned mutant in its own forked child of an already booted process.
  *
- * In the warm mode the parent first runs the whole suite once (the warm-up), then forks one child
- * with no mutant active (the null mutant) that runs every test the plan selects; a failure in
- * either aborts the run, since it would decide mutants by something other than the mutant.
+ * In the warm mode the parent first runs the suite once (the warm-up; the worker leaves out slow tests,
+ * see WarmUpPlan), then forks one child with no mutant active (the null mutant) that runs every test the
+ * plan selects; a failure in either aborts the run, since it would decide mutants by something other
+ * than the mutant.
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
  * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; the
@@ -66,10 +67,15 @@ final class ForkRunner
     /** Signal number of a SIGINT or SIGTERM received while children run. */
     private ?int $interrupted = null;
 
+    /**
+     * @param array<string, list<string>>|null $warmUpTests class => tests the warm-up runs (see WarmUpPlan);
+     *                                                     null = the whole suite
+     */
     public function __construct(
         private readonly PhpUnitAdapter $adapter,
         private readonly int $jobs,
         private readonly bool $warm,
+        private readonly ?array $warmUpTests = null,
     ) {
         if ($jobs < 1) {
             throw new \InvalidArgumentException('At least one job is needed.');
@@ -146,8 +152,9 @@ final class ForkRunner
     }
 
     /**
-     * Runs the whole suite once with no mutant active, so the children start from a warm process.
-     * The mutation variants must pass it as the recording variants did.
+     * Runs the suite once with no mutant active, so the children start from a warm process: all of it,
+     * or only the tests given to the constructor (a class with none of them does not run at all, not
+     * even its class-level hooks). The mutation variants must pass it as the recording variants did.
      *
      * @return float seconds it took
      * @throws RuntimeException naming the tests that failed
@@ -162,8 +169,16 @@ final class ForkRunner
                 $failures[] = sprintf('%s (%s)', $id, $outcome->value);
             }
         };
-        foreach ($this->adapter->build() as $class => $_tests) {
-            if (!$this->adapter->runClass($class, null, $noop, $onEnd)) {
+        foreach ($this->adapter->build() as $class => $built) {
+            $only = null;
+            if ($this->warmUpTests !== null) {
+                // A built test the selection does not name (one the recording lacks) is not warmed.
+                $only = array_values(array_intersect($built, $this->warmUpTests[$class] ?? []));
+                if ($only === []) {
+                    continue;
+                }
+            }
+            if (!$this->adapter->runClass($class, $only, $noop, $onEnd)) {
                 $failures[] = sprintf('%s (class-level hook errored)', $class);
             }
         }

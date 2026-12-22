@@ -301,6 +301,47 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('escaped', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
 
+    /**
+     * The warm-up leaves out tests recorded as slower than the threshold and the tests depending on them;
+     * the run with no mutant active still runs them, and the mutants end as they do with everything warmed.
+     */
+    public function testWarmUpLeavesOutSlowTestsAndTheTestsDependingOnThem(): void
+    {
+        $config = 'phpunit.warm-slow.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        $quick = $this->cache . '/markers-quick';
+        mkdir($quick);
+        $skipping = $this->mutate(['--warm-max-test=0.1'], ['FIXTURE_WARM_MARKERS' => $quick], $config);
+        $all = $this->cache . '/markers-all';
+        mkdir($all);
+        $warmingAll = $this->mutate([], ['FIXTURE_WARM_MARKERS' => $all], $config);
+
+        // The worker is this process's child, so a test whose parent is this process ran in the warm-up.
+        self::assertSame(['fast'], self::markedIn($quick, warmUp: true));
+        self::assertSame(['dependent', 'fast', 'slow'], self::markedIn($quick, warmUp: false));
+        self::assertSame(['dependent', 'fast', 'slow'], self::markedIn($all, warmUp: true));
+        self::assertSame($warmingAll, $skipping);
+        self::assertSame('killed', $skipping[$this->mutantOn('return $a + $b;', 'Plus')]);
+    }
+
+    /** A slow test that fails when run again in one process is not run by the warm-up, so the null mutant runs it first. */
+    public function testSlowTestFailingOnlyWhenRunAgainPassesTheNullMutantWhenNotWarmed(): void
+    {
+        $config = 'phpunit.warm-slow-once.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
+        self::assertSame(2, $code, 'warmed by the default threshold, the test runs twice in the null mutant');
+        self::assertStringContainsString('Fixture\TestsWarmSlowOnce\OnceSlowTest::testSlowRegistersOnce', $err);
+
+        $skipping = $this->mutate(['--warm-max-test=0.1'], config: $config);
+        self::assertSame($this->mutate(['--no-warm'], config: $config), $skipping);
+        self::assertSame('escaped', $skipping[$this->mutantOn('return $a + $b;', 'Plus')]);
+    }
+
     /** Only the parent's kill at the hard deadline and the child's own alarm make a timeout. */
     public function testChildEndedBySigkillNotFromTheParentIsAnError(): void
     {
@@ -400,7 +441,7 @@ final class ForkRunnerTest extends TestCase
 
     public function testOptionsWithoutTheirValueOrWithAnUnexpectedValueExitWithCode2(): void
     {
-        foreach (['--jobs', '--timeout', '--jobs=', '--no-warm=1', '--precise=yes'] as $option) {
+        foreach (['--jobs', '--timeout', '--jobs=', '--no-warm=1', '--precise=yes', '--warm-max-test', '--warm-max-test=', '--warm-max-test=0', '--warm-max-test=-1', '--warm-max-test=fast'] as $option) {
             [$code, , $err] = $this->worker(['mutate', '--no-progress', $option]);
 
             self::assertSame(2, $code, $option);
@@ -495,6 +536,27 @@ final class ForkRunnerTest extends TestCase
             }
         }
         self::fail("no $mutator mutant on a line containing $needle");
+    }
+
+    /**
+     * Names of the fixture tests that left a marker in $dir from the warm-up (their parent is this
+     * process) or from elsewhere (a child of the worker), sorted and without repeats.
+     *
+     * @return list<string>
+     */
+    private static function markedIn(string $dir, bool $warmUp): array
+    {
+        $names = [];
+        foreach (array_diff((array) scandir($dir), ['.', '..']) as $file) {
+            [$name, , $parent] = explode('.', (string) $file);
+            if (((int) $parent === getmypid()) === $warmUp) {
+                $names[$name] = true;
+            }
+        }
+        $names = array_keys($names);
+        sort($names);
+
+        return $names;
     }
 
     /** @return list<int> pids whose parent is $pid */
