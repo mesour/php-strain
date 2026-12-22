@@ -23,13 +23,12 @@ final class MutationPlan
      */
     public static function build(array $mutants, array $recording, bool $precise, float $maxTimeout): array
     {
-        $order = []; // testId => position in the original order
+        $index = self::index($recording);
         $byPoint = []; // mutant id => list<testId>
         $probeHit = []; // probe id => true
 
         foreach (($recording['tests'] ?? []) as $testId => $test) {
             $testId = (string) $testId;
-            $order[$testId] = count($order);
             foreach ($test['points'] ?? [] as $point) {
                 $byPoint[$point][] = $testId;
             }
@@ -59,7 +58,7 @@ final class MutationPlan
                 continue;
             }
 
-            $group = self::classesFor($hits, $recording);
+            $group = self::group($hits, $index, $recording);
 
             $toRun[] = [
                 'id' => $id,
@@ -83,12 +82,54 @@ final class MutationPlan
      */
     public static function classesFor(array $testIds, array $recording): array
     {
-        $tests = $recording['tests'] ?? [];
-        $order = [];
-        foreach (array_keys($tests) as $position => $id) {
-            $order[(string) $id] = $position;
+        return self::group($testIds, self::index($recording), $recording);
+    }
+
+    /**
+     * classesFor() of each element of $sets, keys kept; the recording is indexed once for all of them.
+     *
+     * @template K of array-key
+     * @param array<K, list<string>> $sets
+     * @param array<string, mixed> $recording recording.json
+     * @return array<K, array{classes: list<array{class: string, tests: list<string>}>, ms: float}>
+     */
+    public static function classesForEach(array $sets, array $recording): array
+    {
+        $index = self::index($recording);
+
+        return array_map(static fn (array $testIds): array => self::group($testIds, $index, $recording), $sets);
+    }
+
+    /**
+     * What group() looks up for every test of the recording, built once per recording rather than per mutant.
+     *
+     * @param array<string, mixed> $recording
+     * @return array{order: array<string, int>, class: array<string, string>, ms: array<string, float>, depends: array<string, list<string>>}
+     */
+    private static function index(array $recording): array
+    {
+        $index = ['order' => [], 'class' => [], 'ms' => [], 'depends' => []];
+        foreach (array_keys($recording['tests'] ?? []) as $position => $id) {
+            $test = $recording['tests'][$id];
+            $id = (string) $id;
+            $index['order'][$id] = $position;
+            $index['class'][$id] = (string) ($test['class'] ?? '');
+            $index['ms'][$id] = (float) ($test['ms'] ?? 0.0);
+            $index['depends'][$id] = array_map('strval', $test['depends'] ?? []);
         }
 
+        return $index;
+    }
+
+    /**
+     * @param list<string> $testIds
+     * @param array{order: array<string, int>, class: array<string, string>, ms: array<string, float>, depends: array<string, list<string>>} $index from index()
+     * @param array<string, mixed> $recording
+     * @return array{classes: list<array{class: string, tests: list<string>}>, ms: float}
+     */
+    private static function group(array $testIds, array $index, array $recording): array
+    {
+        $order = $index['order'];
         $selected = [];
         foreach ($testIds as $testId) {
             $testId = (string) $testId;
@@ -96,9 +137,9 @@ final class MutationPlan
                 continue;
             }
             $selected[$testId] = true;
-            foreach ($tests[$testId]['depends'] ?? [] as $dependency) {
-                if (isset($order[(string) $dependency])) {
-                    $selected[(string) $dependency] = true;
+            foreach ($index['depends'][$testId] as $dependency) {
+                if (isset($order[$dependency])) {
+                    $selected[$dependency] = true;
                 }
             }
         }
@@ -109,8 +150,8 @@ final class MutationPlan
         $sums = [];
         $total = 0.0;
         foreach ($ids as $testId) {
-            $class = (string) ($tests[$testId]['class'] ?? '');
-            $ms = (float) ($tests[$testId]['ms'] ?? 0.0);
+            $class = $index['class'][$testId];
+            $ms = $index['ms'][$testId];
             $groups[$class][] = $testId;
             $sums[$class] = ($sums[$class] ?? 0.0) + $ms;
             $total += $ms;

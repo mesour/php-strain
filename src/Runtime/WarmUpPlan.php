@@ -153,18 +153,20 @@ final class WarmUpPlan
             $checks[] = ['id' => 0, 'timeout' => 10 * $ms / 1000 + 60.0, 'classes' => $classes, 'alone' => null];
         }
 
-        $alone = [];
+        $leftOut = []; // position in the recording => [test id]
         foreach (array_keys($recording['tests'] ?? []) as $position => $test) {
             $test = (string) $test;
-            if (!isset($selectedIds[$test]) || isset($warmed[$test])) {
-                continue;
+            if (isset($selectedIds[$test]) && !isset($warmed[$test])) {
+                $leftOut[$position] = [$test];
             }
-            $plan = MutationPlan::classesFor([$test], $recording);
+        }
+        $alone = [];
+        foreach (MutationPlan::classesForEach($leftOut, $recording) as $position => $plan) {
             $alone[] = [
                 'position' => $position,
                 'timeout' => 10 * $plan['ms'] / 1000 + 60.0,
                 'classes' => $plan['classes'],
-                'alone' => $test,
+                'alone' => $leftOut[$position][0],
             ];
         }
         usort($alone, static fn (array $a, array $b): int => [$b['timeout'], $a['position']] <=> [$a['timeout'], $b['position']]);
@@ -175,4 +177,3 @@ final class WarmUpPlan
         return $checks;
     }
 }
-

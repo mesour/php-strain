@@ -205,6 +205,22 @@ final class WarmUpPlanTest extends TestCase
         ]);
         $toRun = [self::mutant(1, ['A::a'], $recording)];
 
+        // A::a is warmed here, so only its dependency is left out: no mutant selects S::dep on its own.
+        $checks = WarmUpPlan::checks($recording, $toRun, ['A' => ['A::a']]);
+
+        self::assertSame([0, -1], array_column($checks, 'id'));
+        self::assertSame([null, 'S::dep'], array_column($checks, 'alone'));
+        self::assertSame([['class' => 'S', 'tests' => ['S::dep']]], $checks[1]['classes']);
+    }
+
+    public function testALeftOutTestAndItsLeftOutDependencyEachHaveACheck(): void
+    {
+        $recording = self::recording([
+            'S::dep' => self::test('S', 1500.0),
+            'A::a' => self::test('A', 100.0, ['S::dep']),
+        ]);
+        $toRun = [self::mutant(1, ['A::a'], $recording)];
+
         $checks = WarmUpPlan::checks($recording, $toRun, []);
 
         self::assertSame([-1, -2], array_column($checks, 'id'));
@@ -247,5 +263,16 @@ final class WarmUpPlanTest extends TestCase
         self::assertSame([-1, -2], array_column($checks, 'id'));
         self::assertSame(['T::five', 'S::two'], array_column($checks, 'alone'));
     }
-}
 
+    public function testLeftOutChecksOfEqualTimeoutsKeepTheRecordingOrder(): void
+    {
+        $recording = self::recording(['X::first' => self::test('X', 2000.0), 'Y::second' => self::test('Y', 2000.0)]);
+        // The plan names them in the other order: the recording decides.
+        $toRun = [self::mutant(1, ['Y::second'], $recording), self::mutant(2, ['X::first'], $recording)];
+
+        $checks = WarmUpPlan::checks($recording, $toRun, []);
+
+        self::assertSame($checks[0]['timeout'], $checks[1]['timeout']);
+        self::assertSame(['X::first', 'Y::second'], array_column($checks, 'alone'));
+    }
+}
