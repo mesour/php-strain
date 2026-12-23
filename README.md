@@ -116,10 +116,20 @@ Covered Code MSI:                 85.71% (precise 85.71%)
 ```
 
 The first line is progress, one character per mutant run, in the order the children finish: `.` killed,
-`M` escaped, `T` timed out, `E` error. It goes to stderr, and `--no-progress` turns it off. What PHP logs on its
-own while the mutants run (a warning the tests leave to PHP, `error_log()`) is discarded when no `error_log` is
-set, where PHP would write it to stderr (as under `php.ini-production`), so the output is the same on every PHP
-configuration. An `error_log` you configure is left as it is.
+`M` escaped, `T` timed out, `E` error. It goes to stderr, and `--no-progress` turns it off.
+
+What the project prints while the mutants run never reaches this output: PHP's display and log of errors (where
+`display_errors` and `log_errors` send them when no `error_log` is set), `error_log()`, the tests' own writes to
+`STDOUT` and `STDERR`, and the output of processes the tests start. The mutation phase runs with its standard
+streams on `/dev/null`, in the process that builds the suite and runs the warm-up and in every child, and the tool
+reports over a channel of its own. So the output is the same on every PHP configuration. The streams stay open: a
+test may write to them as in PHPUnit's own run. An `error_log` file you configure gets PHP's log as usual.
+php-strain changes nothing of PHP's configuration: the recording run, the mutation phase and PHPUnit's own run see the
+same settings, for example the same `ini_get('error_log')`.
+
+When the mutation phase fails, the tool's message says why. An `exit()` or a fatal error with no mutant active (in
+the bootstrap or the warm-up) is named, the fatal error with its message, file and line. The recording run's output
+(its stderr, including what the project printed there) is shown only when the recording run fails.
 
 To see what survived, add `--show-mutations` (the absolute path is shortened here):
 

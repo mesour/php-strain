@@ -34,6 +34,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With two or more threads, a mutant that timed out although its recorded tests fit in its limit is re-run once,
   alone, at the end.
 - Installation as the Composer package `mesour/php-strain` (not yet published).
+- The mutation phase runs with its standard streams on `/dev/null` and reports over a channel of its own, so nothing
+  the project prints (PHP's display and log of errors, `error_log()`, the tests' writes to `STDOUT` and `STDERR`,
+  subprocesses) reaches the output, on every PHP configuration. The tests keep the streams open, as in PHPUnit's own
+  run, and PHP's configuration is the project's own in the recording run and the mutation phase. An `exit()` or a fatal
+  error with no mutant active is named, the fatal error with its message, file and line.
 - A configuration file with no `vendor/autoload.php` next to it is refused with exit code 3 and a message.
 
 ### Known limitations
