@@ -54,7 +54,8 @@ use PHPUnit\Runner\Baseline\CannotLoadBaselineException;
 use PHPUnit\Runner\Baseline\Reader as BaselineReader;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use PHPUnit\Runner\ErrorHandler;
-use PHPUnit\Runner\PhptTestCase;
+use PHPUnit\Runner\Phpt\TestCase as PhptTestCase;
+use PHPUnit\Runner\PhptTestCase as LegacyPhptTestCase;
 use PHPUnit\Runner\ResultCache\NullResultCache;
 use PHPUnit\Runner\TestSuiteSorter;
 use PHPUnit\Runner\Version;
@@ -77,7 +78,7 @@ use PHPUnit\TextUI\TestSuiteFilterProcessor;
 final class PhpUnitAdapter
 {
     /** @var list<int> PHPUnit major versions boot() accepts */
-    public const SUPPORTED_MAJORS = [11];
+    public const SUPPORTED_MAJORS = [11, 12];
 
     private static bool $booted = false;
 
@@ -607,7 +608,10 @@ final class PhpUnitAdapter
     {
         foreach ($suite as $test) {
             if (!$test instanceof TestSuite) {
-                $unsupported[] = 'the PHPT test ' . ($test instanceof PhptTestCase ? $test->getName() : $test::class);
+                // The class is Runner\PhptTestCase up to PHPUnit 11 and Runner\Phpt\TestCase from 12 (instanceof
+                // of a class that does not exist is false and loads nothing).
+                $unsupported[] = 'the PHPT test '
+                    . ($test instanceof PhptTestCase || $test instanceof LegacyPhptTestCase ? $test->getName() : $test::class);
                 continue;
             }
 

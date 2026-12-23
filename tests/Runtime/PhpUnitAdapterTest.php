@@ -243,7 +243,7 @@ final class PhpUnitAdapterTest extends TestCase
         foreach (['9.6.0' => self::PHPUNIT_9_AUTOLOAD, '14.0.1' => self::PHPUNIT_14_AUTOLOAD, '5.7.27' => self::PHPUNIT_5_AUTOLOAD] as $version => $autoload) {
             $message = $this->scenario('phpunit.xml', 'return "booted";', $autoload);
 
-            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 11.", $message, $version);
+            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 11, 12.", $message, $version);
         }
     }
 
@@ -251,7 +251,7 @@ final class PhpUnitAdapterTest extends TestCase
     {
         $message = $this->scenario('phpunit.xml', 'return "booted";', '<?php');
 
-        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 11.', $message);
+        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 11, 12.', $message);
     }
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void
