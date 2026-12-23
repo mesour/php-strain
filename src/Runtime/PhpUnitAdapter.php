@@ -71,8 +71,9 @@ use PHPUnit\TextUI\Configuration\TestSuiteBuilder;
 use PHPUnit\TextUI\TestSuiteFilterProcessor;
 
 /**
- * Builds the project's PHPUnit suite (PHPUnit 10, 11 or 12, see SUPPORTED_MAJORS) inside the current process and runs
- * chosen tests of one class (with its class-level fixtures), reporting each test through callbacks.
+ * Builds the project's PHPUnit suite (PHPUnit 10.5, 11.5, 12, see SUPPORTED_MAJORS and MINIMUM_MINORS) inside the
+ * current process and runs chosen tests of one class (with its class-level fixtures), reporting each test through
+ * callbacks.
  *
  * This is the only file that touches PHPUnit's internal API. It prints nothing: output of tests,
  * hooks, data providers and the bootstrap is discarded. It holds no open resources, so a process

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- With - -filter testConsumer: PHPUnit 11.5 skips it for its doc-comment @depends (1 skipped, 1 PHPUnit deprecation for
-     the doc-comment metadata, exit 0); PHPUnit 12.5 ignores the doc-comment and runs it: OK (1 test, 1 assertion), exit 0. -->
+     the doc-comment metadata, exit 0); PHPUnit 10.5 skips it too (1 skipped, no deprecation, exit 0); PHPUnit 12.5
+     ignores the doc-comment and runs it: OK (1 test, 1 assertion), exit 0. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap.php"

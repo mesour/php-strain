@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PHPUnit 10.5 and 11.5 just stop: they print nothing after its header, no result, and exits 0.
+<!-- PHPUnit 10.5 and 11.5 just stop: they print nothing after their header, no result, and exit 0.
      PHPUnit 12.5 prints "Fatal error: Premature end of PHP process when running …::testEndsTheProcess." and exits 2. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
