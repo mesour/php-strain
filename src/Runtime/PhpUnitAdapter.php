@@ -58,17 +58,12 @@ use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use PHPUnit\Runner\ErrorHandler;
 use PHPUnit\Runner\Phpt\TestCase as PhptTestCase;
 use PHPUnit\Runner\PhptTestCase as LegacyPhptTestCase;
-use PHPUnit\Runner\ResultCache\NullResultCache;
-use PHPUnit\Runner\TestSuiteSorter;
 use PHPUnit\Runner\Version;
 use PHPUnit\TestRunner\IssueFilter;
 use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
 use PHPUnit\TextUI\Configuration\Builder;
 use PHPUnit\TextUI\Configuration\Configuration;
-use PHPUnit\TextUI\Configuration\PhpHandler;
 use PHPUnit\TextUI\Configuration\SourceFilter;
-use PHPUnit\TextUI\Configuration\TestSuiteBuilder;
-use PHPUnit\TextUI\TestSuiteFilterProcessor;
 
 /**
  * Builds the project's PHPUnit suite (PHPUnit 10.5, 11.5, 12, see SUPPORTED_MAJORS and MINIMUM_MINORS) inside the
@@ -133,6 +128,7 @@ final class PhpUnitAdapter
         private readonly Configuration $configuration,
         private readonly array $failsOn,
         private readonly ?IssueFilter $issueFilter,
+        private readonly SuiteFactory $suiteFactory,
     ) {
     }
 
@@ -169,10 +165,11 @@ final class PhpUnitAdapter
             self::failingIssues($configuration),
             // PHPUnit 10.5 has no issue filter, see countsOnPhpunit10().
             class_exists(IssueFilter::class) ? new IssueFilter($configuration->source()) : null,
+            new SuiteFactory10(),
         );
 
-        self::silently(static function () use ($configuration): void {
-            (new PhpHandler())->handle($configuration->php());
+        self::silently(static function () use ($configuration, $adapter): void {
+            $adapter->suiteFactory->applyPhpSettings($configuration);
 
             self::loadBootstraps($configuration);
         });
@@ -388,42 +385,13 @@ final class PhpUnitAdapter
 
         return self::silently(function () use ($unsupported): array {
             $configuration = $this->configuration;
-            // As PHPUnit 12's Application does: deprecations raised while the suite is built (loading test files,
-            // data providers) are kept and then count for the tests they belong to, see ErrorHandler::enable().
-            $errorHandler = ErrorHandler::instance();
-            $collectDeprecations = method_exists($errorHandler, 'registerDeprecationHandler');
-            if ($collectDeprecations) {
-                $errorHandler->registerDeprecationHandler();
-            }
-            try {
-                $suite = (new TestSuiteBuilder())->build($configuration);
-            } finally {
-                if ($collectDeprecations) {
-                    $errorHandler->restoreDeprecationHandler();
-                }
-            }
+            $suite = $this->suiteFactory->build($configuration);
 
             // Deprecation triggers are new in PHPUnit 11; PHPUnit 10's configuration has none.
             if (!$this->triggersConfigured && method_exists($configuration->source(), 'deprecationTriggers')) {
                 $this->triggersConfigured = true;
                 $this->configureDeprecationTriggers();
             }
-
-            if ($configuration->executionOrder() === TestSuiteSorter::ORDER_RANDOMIZED) {
-                mt_srand($configuration->randomOrderSeed());
-            }
-
-            if ($configuration->executionOrder() !== TestSuiteSorter::ORDER_DEFAULT
-                || $configuration->resolveDependencies()) {
-                (new TestSuiteSorter(new NullResultCache()))->reorderTestsInSuite(
-                    $suite,
-                    $configuration->executionOrder(),
-                    $configuration->resolveDependencies(),
-                    TestSuiteSorter::ORDER_DEFAULT,
-                );
-            }
-
-            (new TestSuiteFilterProcessor())->process($configuration, $suite);
 
             $this->classSuites = [];
             $tests = [];
