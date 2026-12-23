@@ -83,6 +83,11 @@ foreach ([SIGINT => 130, SIGTERM => 143] as $signal => $exitCode) {
     });
 }
 
+$filter = getenv('STRAIN_MATRIX_FILTER');
+if ($filter !== false) {
+    echo "Filter: $filter (STRAIN_MATRIX_FILTER, passed as --filter)\n";
+}
+
 $logDir = "$root/.phpunit.cache/test-matrix";
 is_dir($logDir) || mkdir($logDir, 0777, true);
 $failed = false;
@@ -115,7 +120,6 @@ try {
             continue;
         }
 
-        $filter = getenv('STRAIN_MATRIX_FILTER');
         [$code, $output] = $run(
             [PHP_BINARY, 'vendor/bin/phpunit', '--colors=never', '--exclude-group', 'install', ...($filter === false ? [] : ['--filter', $filter]), 'tests/Runtime', 'tests/Cli'],
             ['STRAIN_FIXTURE_PHPUNIT' => (string) $major],

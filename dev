@@ -3,7 +3,8 @@
 # STRAIN_PHP picks the PHP version (default 8.4, image strain-dev; any other in strain-dev-<version>).
 # STRAIN_INI=production runs PHP with the image's php.ini-production (display_errors Off, log_errors On: PHP logs to
 # stderr), the base of the php.ini setup-php installs on CI; unset, PHP runs with no php.ini (errors shown on stdout).
-# STRAIN_FIXTURE_PHPUNIT is passed through (see tests/bootstrap.php).
+# STRAIN_FIXTURE_PHPUNIT (see tests/bootstrap.php), STRAIN_MATRIX_FILTER (see bin/test-matrix) and STRAIN_TRACE (see
+# src/Runtime/ForkRunner.php) are passed through.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -25,4 +26,4 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
     docker build --build-arg PHP_VERSION="$php_version" -t "$image" docker
 fi
 
-exec docker run --rm -e STRAIN_FIXTURE_PHPUNIT ${ini[@]+"${ini[@]}"} -v "$PWD":/app -w /app "$image" "$@"
+exec docker run --rm -e STRAIN_FIXTURE_PHPUNIT -e STRAIN_MATRIX_FILTER -e STRAIN_TRACE ${ini[@]+"${ini[@]}"} -v "$PWD":/app -w /app "$image" "$@"
