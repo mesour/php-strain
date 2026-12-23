@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Mutation testing with Infection 0.35.16's mutators. All mutants are compiled into the sources behind switches.
+  One recording run notes which tests reach which mutant. One warm process is forked per mutant and runs only the
+  tests that reach it.
+- `bin/strain` (`vendor/bin/strain` when installed with Composer). It reads Infection's configuration file:
+  `source`, `phpUnit.configDir`, `mutators`, `timeout`, `threads`, `minMsi`, `minCoveredMsi`, `tmpDir`,
+  `logs.json`. Any other key is ignored, with a warning.
+- Command-line options `--configuration`, `--threads`, `--min-msi`, `--min-covered-msi`, `--filter`,
+  `--show-mutations`, `--no-progress`, `--precise`, `--log-json`, `--tmp-dir`, `--no-warm` and `--check-warm`.
+- Exit codes 0 (ok), 1 (score below the minimum, or `--check-warm` found differences), 2 (tests failed with no
+  mutant active, or a run failed) and 3 (environment, configuration or unsupported test suite).
+- Seven mutant states: `killed`, `escaped`, `timeout`, `error`, `uncovered`, `unsupported` and `out-of-reach`.
+  The scores (MSI, Mutation Code Coverage, Covered Code MSI) are computed as in Infection, in a default and a
+  precise counting.
+- A console summary and a JSON report in the shape of Infection's `logs.json`.
+- Support for PHPUnit 10.5, 11.5, 12 and 13.5 or later, on PHP 8.3 or later with `pcntl` and `posix`. PHPUnit 13
+  needs PHP 8.4.1.
+- The recording run fails as PHPUnit's own run would fail: `failOn*` settings, the PHPUnit baseline, deprecation
+  triggers, test runner issues, errors while the suite is built, and `failOnEmptyTestSuite`. On PHPUnit 13 also
+  deprecation filters, issue trigger resolvers and the cache-directory check.
+- The mutation phase reuses the recording run's random-order seed.
+- A warm-up that leaves out slow tests. Those tests are checked on their own with no mutant active before any
+  results are trusted.
+- With two or more threads, a mutant that timed out because of load is re-run once, alone, at the end.
+- Installation as the Composer package `mesour/php-strain` (not yet published).
+
+### Known limitations
+
+- PHPT tests, PHPUnit extensions and process isolation are refused (exit code 3); `#[Repeat]` and `#[Retry]` are
+  refused on PHPUnit 13.
+- Some mutants cannot be written as switches and are reported as `unsupported`: method visibility, array items,
+  `Catch_`, `Finally_` and `ElseIfNegation` always, others in some positions.
+- Mutants in code that runs only while files load, in data providers or in class-level hooks are `out-of-reach`.
+- The configuration file must be in the project root, and the project's autoloader must be `vendor/autoload.php`.
+- Tested only on Linux (in Docker); never run natively on macOS. Windows is not supported.
+- See the "Known limitations" section of the README for the full list.

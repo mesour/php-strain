@@ -7,6 +7,7 @@
 /.gitignore export-ignore
 /.phpunit.cache export-ignore
 /.superpowers export-ignore
+/CHANGELOG.md export-ignore
 /bench export-ignore
 /bin/test-matrix export-ignore
 /composer.lock export-ignore
