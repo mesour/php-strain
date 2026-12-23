@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Every issue of these tests is dropped by PHPUnit's issue filter: PHPUnit reports OK. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnDeprecation="true"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="issue-filter">
+            <directory>tests-issue-filter</directory>
+        </testsuite>
+    </testsuites>
+    <source restrictWarnings="true">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

@@ -186,6 +186,14 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
+    /** Issues PHPUnit's issue filter drops do not fail the recording run, as they do not fail PHPUnit's run. */
+    public function testIssuesPhpunitIgnoresDoNotFailTheRecording(): void
+    {
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.issue-filter.xml');
+
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+    }
+
     /**
      * A child runs the class-level hooks of every class it selects, so their time is part of the timeout:
      * the recording keeps each class's overhead and the plan adds it with the same factor as the tests.

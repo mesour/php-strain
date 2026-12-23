@@ -51,10 +51,10 @@ use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\TestSuite;
 use PHPUnit\Metadata\Parser\Registry as MetadataRegistry;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
-use PHPUnit\Runner\IssueFilter;
 use PHPUnit\Runner\PhptTestCase;
 use PHPUnit\Runner\ResultCache\NullResultCache;
 use PHPUnit\Runner\TestSuiteSorter;
+use PHPUnit\TestRunner\IssueFilter;
 use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
 use PHPUnit\TextUI\Configuration\Builder;
 use PHPUnit\TextUI\Configuration\Configuration;
@@ -123,6 +123,7 @@ final class PhpUnitAdapter
         $adapter = new self(
             $configuration,
             self::failingIssues($configuration),
+            // PHPUnit 10.5 has no issue filter; there only suppression (@) drops an issue.
             class_exists(IssueFilter::class) ? new IssueFilter($configuration->source()) : null,
         );
 

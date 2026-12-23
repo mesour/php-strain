@@ -20,6 +20,7 @@ final class PhpUnitAdapterTest extends TestCase
     private const BROKEN_TEARDOWN = 'Fixture\TestsOutcomes\BrokenClassTearDownTest';
     private const SETUP_ERROR = 'Fixture\TestsOutcomes\SetUpErrorTest';
     private const ISSUES = 'Fixture\TestsIssues\IssuesTest';
+    private const ISSUE_FILTER = 'Fixture\TestsIssueFilter\IssueFilterTest';
 
     /**
      * Scenario helper: runs one class and records start/end events in callback order;
@@ -116,6 +117,20 @@ final class PhpUnitAdapterTest extends TestCase
             'testNotice' => 'warned',
             'testSkipped' => 'warned',
         ], self::endOutcomes($events, self::ISSUES));
+    }
+
+    /**
+     * Issues PHPUnit's own issue filter drops (ignored by the test, outside a restricted <source>)
+     * leave the test passing, as PHPUnit reports it, even when the configuration fails on them.
+     */
+    public function testIssuesPhpunitIgnoresDoNotFailATest(): void
+    {
+        $events = $this->scenario('phpunit.issue-filter.xml', '$adapter->build(); return $run(\'' . self::ISSUE_FILTER . '\');');
+
+        self::assertSame([
+            'testIgnoredDeprecation' => 'pass',
+            'testOutsideSourceWarning' => 'pass',
+        ], self::endOutcomes($events, self::ISSUE_FILTER));
     }
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void
