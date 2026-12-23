@@ -37,25 +37,50 @@ $minimumPhp = static function (int $major) use ($root): string {
     throw new LogicException("tests/fixtures/phpunit-$major/composer.lock has no phpunit/phpunit with a php requirement of the form >=X.Y");
 };
 
+/** The process running now, terminated when the script is interrupted. */
+$current = null;
+
 /** @return array{int, string} exit code and combined output */
-$run = static function (array $command, array $env = []) use ($root): array {
+$run = static function (array $command, array $env = []) use ($root, &$current): array {
     $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root, $env + getenv());
+    $current = $process;
     $output = (string) stream_get_contents($pipes[1]);
     fclose($pipes[1]);
+    $code = proc_close($process);
+    $current = null;
 
-    return [proc_close($process), $output];
+    return [$code, $output];
 };
 
-$restore = static function () use ($root): void {
+/** Links the fixture back to the tool's vendor; false (after saying why on stderr) when it cannot. */
+$restore = static function () use ($root): bool {
     $link = "$root/tests/fixtures/project/vendor";
     if (is_link($link) && readlink($link) === '../../../vendor') {
-        return;
+        return true;
     }
     $tmp = $link . '.' . getmypid() . '.tmp';
     @unlink($tmp);
-    symlink('../../../vendor', $tmp);
-    rename($tmp, $link);
+    if (@symlink('../../../vendor', $tmp) && @rename($tmp, $link)) {
+        return true;
+    }
+    @unlink($tmp);
+    fwrite(STDERR, "test-matrix: cannot link tests/fixtures/project/vendor back to ../../../vendor"
+        . (($e = error_get_last()) !== null ? ': ' . $e['message'] : '') . "\n");
+
+    return false;
 };
+
+pcntl_async_signals(true);
+foreach ([SIGINT => 130, SIGTERM => 143] as $signal => $exitCode) {
+    pcntl_signal($signal, static function () use (&$current, $restore, $exitCode): never {
+        if (is_resource($current)) {
+            proc_terminate($current);
+        }
+        fwrite(STDERR, "test-matrix: interrupted\n");
+        $restore();
+        exit($exitCode);
+    });
+}
 
 $logDir = "$root/.phpunit.cache/test-matrix";
 is_dir($logDir) || mkdir($logDir, 0777, true);
@@ -100,7 +125,7 @@ try {
         $failed = $failed || !$passed;
     }
 } finally {
-    $restore();
+    $restored = $restore();
 }
 
-exit($failed ? 1 : 0);
+exit($failed || !$restored ? 1 : 0);
