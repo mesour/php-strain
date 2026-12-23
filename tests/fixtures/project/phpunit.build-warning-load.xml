@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A warning raised while the test file is loaded. PHPUnit 13.5: "There was 1 warning triggered outside of tests",
+     OK, but there were issues! (Warnings: 1), exit 1. PHPUnit 10.5, 11.5 and 12.5 leave it to PHP, which prints it:
+     OK (1 test, 1 assertion), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="build-warning-load">
+            <directory>tests-build-warning-load</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

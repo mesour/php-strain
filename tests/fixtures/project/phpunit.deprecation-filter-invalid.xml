@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only. Filters and resolvers PHPUnit cannot use. PHPUnit 13.5: 4 PHPUnit test runner warnings (in this
+     order: NotAFilter and Missing as issue trigger resolvers, Missing and NotAFilter as deprecation filters),
+     Deprecations: 2, exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap-deprecation-filter.php">
+    <testsuites>
+        <testsuite name="deprecation-filter-invalid">
+            <directory>tests-deprecation-filter</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+        <issueTriggerResolvers>
+            <issueTriggerResolver className="Fixture\Missing"/>
+            <issueTriggerResolver className="Fixture\NotAFilter"/>
+        </issueTriggerResolvers>
+        <deprecationFilters>
+            <deprecationFilter className="Fixture\Missing"/>
+            <deprecationFilter className="Fixture\NotAFilter"/>
+        </deprecationFilters>
+    </source>
+</phpunit>

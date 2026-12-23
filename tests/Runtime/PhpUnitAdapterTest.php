@@ -74,6 +74,18 @@ final class PhpUnitAdapterTest extends TestCase
         }
         PHP;
 
+    /** Scenario code: builds and runs every class, $order holds the started tests in PHPUnit's notation (Class::test#set). */
+    private const RUN_ALL = <<<'PHP'
+        $order = [];
+        foreach (array_keys($adapter->build()) as $class) {
+            foreach ($run($class) as $event) {
+                if ($event[0] === 'start') {
+                    $order[] = preg_replace('/ with data set "(.*)"$/', '#$1', $event[1]);
+                }
+            }
+        }
+        PHP;
+
     /** Scenario body: builds and returns the class and message of what build() threw, or 'built'. */
     private const BUILD_FAILURE = <<<'PHP'
         try {
@@ -252,22 +264,32 @@ final class PhpUnitAdapterTest extends TestCase
     /**
      * PHPUnit 12 collects deprecations raised while it builds the suite: one raised while a test file is loaded
      * counts for every test, one raised by a data provider for the tests it provides. PHPUnit 11 counts neither.
-     * Each major reports exactly this for these fixtures (see the comments in their configurations).
+     * Each major reports exactly this for these fixtures (see the comments in their configurations); PHPUnit 13 keeps
+     * the deprecation raised while the test file is loaded as one of the run, outside of tests.
      */
     public function testDeprecationsWhileTheSuiteIsBuiltCountAsPhpunitCountsThem(): void
     {
         $collected = FixturePhpunit::major() >= 12;
 
         $load = 'Fixture\TestsBuildDeprecationLoad\LoadDeprecationTest';
-        $events = $this->scenario('phpunit.build-deprecation-load.xml', "\$adapter->build(); return \$run('$load');");
-        self::assertSame(
-            ['testFirst' => $collected ? 'warned' : 'pass', 'testSecond' => $collected ? 'warned' : 'pass'],
-            self::endOutcomes($events, $load),
-        );
+        if (FixturePhpunit::major() >= 13) {
+            // PHPUnit 13 counts it for no test but as a deprecation of the run, which fails it.
+            self::assertSame(
+                'BaselineFailed: Baseline tests failed: Deprecation triggered outside of tests: deprecated while the test file is loaded ('
+                    . dirname(__DIR__) . '/fixtures/project/tests-build-deprecation-load/LoadDeprecationTest.php:10)',
+                $this->scenario('phpunit.build-deprecation-load.xml', self::BUILD_FAILURE),
+            );
+        } else {
+            $events = $this->scenario('phpunit.build-deprecation-load.xml', "\$adapter->build(); return \$run('$load');");
+            self::assertSame(
+                ['testFirst' => $collected ? 'warned' : 'pass', 'testSecond' => $collected ? 'warned' : 'pass'],
+                self::endOutcomes($events, $load),
+            );
 
-        // Also when the test runs alone, as in a child that runs one mutant's tests.
-        $events = $this->scenario('phpunit.build-deprecation-load.xml', "\$adapter->build(); return \$run('$load', ['$load::testSecond']);");
-        self::assertSame(['testSecond' => $collected ? 'warned' : 'pass'], self::endOutcomes($events, $load));
+            // Also when the test runs alone, as in a child that runs one mutant's tests.
+            $events = $this->scenario('phpunit.build-deprecation-load.xml', "\$adapter->build(); return \$run('$load', ['$load::testSecond']);");
+            self::assertSame(['testSecond' => $collected ? 'warned' : 'pass'], self::endOutcomes($events, $load));
+        }
 
         $provider = 'Fixture\TestsBuildDeprecationProvider\ProviderDeprecationTest';
         $events = $this->scenario('phpunit.build-deprecation-provider.xml', "\$adapter->build(); return \$run('$provider');");
@@ -382,7 +404,7 @@ final class PhpUnitAdapterTest extends TestCase
     /**
      * A test runner issue PHPUnit emits while the tests run (PHPUnit 11.5: expects() on a test stub in tearDownAfterClass())
      * is reported by runnerIssues() once, and a later build() does not fail on it. PHPUnit 10.5 emits nothing there
-     * and PHPUnit 12 has no expects() on stubs, so the fixture means something on 11 only.
+     * and PHPUnit 12 and 13 have no expects() on stubs, so the fixture means something on 11 only.
      */
     public function testRunnerIssuesWhileTheTestsRunAreReportedOnce(): void
     {
@@ -446,6 +468,31 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(['testBootstrapsRanInOrder' => 'fail'], self::endOutcomes($withoutMain, $class));
     }
 
+    /**
+     * #[RunClassInSeparateProcess] makes PHPUnit 10.5 to 12 run the class in a child process, which only PHPUnit's own
+     * runner provides: refused. PHPUnit 13 removed the attribute and runs the class in its process: built and run.
+     */
+    public function testRunClassInSeparateProcessIsRefusedWherePhpunitIsolatesTheClass(): void
+    {
+        $class = 'Fixture\TestsUnsupported\IsolatedClassTest';
+
+        $result = $this->scenario('phpunit.isolated-class.xml', <<<PHP
+            try {
+                \$adapter->build();
+            } catch (\Strain\Runtime\UnsupportedSuite \$e) {
+                return \$e->features;
+            }
+            return \$run('$class');
+            PHP);
+
+        self::assertSame(
+            FixturePhpunit::major() >= 13
+                ? [['start', "$class::testAdd"], ['end', "$class::testAdd", 'pass']]
+                : ["the tests of $class, which run in a separate process"],
+            $result,
+        );
+    }
+
     /** PHPUnit 10 and 11 read a doc-comment @depends: the dependent test run alone is skipped, as in PHPUnit. */
     public function testDocCommentDependsIsHonouredWherePhpunitReadsIt(): void
     {
@@ -470,13 +517,231 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(['testConsumer' => 'pass'], self::endOutcomes($alone, $class));
     }
 
+    /**
+     * A warning raised while a test file is loaded: PHPUnit 13 keeps it as a warning of the run, outside of tests,
+     * which fails it under failOnWarning (which Infection sets); 10.5 to 12 leave it to PHP and count nothing.
+     */
+    public function testWarningsWhileTheSuiteIsBuiltCountAsPhpunitCountsThem(): void
+    {
+        $class = 'Fixture\TestsBuildWarningLoad\LoadWarningTest';
+
+        $result = $this->scenario('phpunit.build-warning-load.xml', str_replace("return 'built';", "return \$run('$class');", self::BUILD_FAILURE));
+
+        if (FixturePhpunit::major() >= 13) {
+            self::assertSame(
+                'BaselineFailed: Baseline tests failed: Warning triggered outside of tests: warning while the test file is loaded ('
+                    . dirname(__DIR__) . '/fixtures/project/tests-build-warning-load/LoadWarningTest.php:10)',
+                $result,
+            );
+        } else {
+            self::assertSame(['testPasses' => 'pass'], self::endOutcomes($result, $class));
+        }
+    }
+
+    /**
+     * PHPUnit 13 configures deprecation triggers before it loads the test files (11 and 12 after): a trigger only a test
+     * file declares is "not declared" for 13, a runner warning that fails its run; 11 and 12 honour it.
+     */
+    public function testDeprecationTriggerDeclaredByATestFileIsDeclaredWherePhpunitFindsIt(): void
+    {
+        FixturePhpunit::requireMajor($this, 11, 12, 13);
+
+        $result = $this->scenario('phpunit.deprecation-trigger-in-test-file.xml', str_replace("return 'built';", "return \$run('" . self::TRIGGER . "');", self::BUILD_FAILURE));
+
+        if (FixturePhpunit::major() >= 13) {
+            self::assertSame(
+                'BaselineFailed: Baseline tests failed: PHPUnit test runner warning: Function Fixture\TestsDeprecationTrigger\deprecate'
+                    . ' cannot be configured as a deprecation trigger because it is not declared',
+                $result,
+            );
+        } else {
+            self::assertSame(['testDeprecationThroughATrigger' => 'pass'], self::endOutcomes($result, self::TRIGGER));
+        }
+    }
+
+    /** <deprecationTrigger ignoreUndefinedTriggers="true"> (PHPUnit 13) silences the warnings about undeclared triggers. */
+    public function testUndefinedDeprecationTriggersAreIgnoredWhenTheConfigurationSaysSo(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+
+        self::assertSame('built', $this->scenario('phpunit.deprecation-trigger-ignore-undefined.xml', self::BUILD_FAILURE));
+    }
+
+    /**
+     * PHPUnit 13 decides per trigger whether a deprecation fails the run: failOnDirectDeprecation fails it on the
+     * direct one only, failOnSelfDeprecation and failOnIndirectDeprecation on the other two.
+     */
+    public function testDeprecationsFailATestByTheirTriggerAsPhpunit13Decides(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+        $class = 'Fixture\TestsDeprecationKinds\DeprecationKindsTest';
+
+        $direct = $this->scenario('phpunit.deprecation-kinds-direct.xml', "\$adapter->build(); return \$run('$class');");
+        $selfAndIndirect = $this->scenario('phpunit.deprecation-kinds-self-indirect.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame(
+            ['testSelfDeprecation' => 'pass', 'testDirectDeprecation' => 'warned', 'testIndirectDeprecation' => 'pass'],
+            self::endOutcomes($direct, $class),
+        );
+        self::assertSame(
+            ['testSelfDeprecation' => 'warned', 'testDirectDeprecation' => 'pass', 'testIndirectDeprecation' => 'warned'],
+            self::endOutcomes($selfAndIndirect, $class),
+        );
+    }
+
+    /**
+     * <deprecationFilters> and <issueTriggerResolvers> (PHPUnit 13) are handed to PHPUnit's error handler as its
+     * Application does: a filtered deprecation counts for nothing, and a resolver that finds no trigger makes a direct
+     * deprecation one of unknown trigger, which failOnDirectDeprecation does not fail on.
+     */
+    public function testDeprecationFiltersAndIssueTriggerResolversAreHonoured(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+        $filter = 'Fixture\TestsDeprecationFilter\DeprecationFilterTest';
+        $kinds = 'Fixture\TestsDeprecationKinds\DeprecationKindsTest';
+
+        $filtered = $this->scenario('phpunit.deprecation-filter.xml', "\$adapter->build(); return \$run('$filter');");
+        $resolved = $this->scenario('phpunit.issue-trigger-resolver.xml', "\$adapter->build(); return \$run('$kinds');");
+
+        self::assertSame(['testKnownDeprecation' => 'pass', 'testOtherDeprecation' => 'warned'], self::endOutcomes($filtered, $filter));
+        self::assertSame(
+            ['testSelfDeprecation' => 'pass', 'testDirectDeprecation' => 'pass', 'testIndirectDeprecation' => 'pass'],
+            self::endOutcomes($resolved, $kinds),
+        );
+    }
+
+    /** A deprecation filter or issue trigger resolver PHPUnit 13 cannot use is a runner warning, as in PHPUnit. */
+    public function testUnusableDeprecationFiltersAndIssueTriggerResolversFailAsPhpunitsRunDoes(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+
+        self::assertSame(
+            'BaselineFailed: Baseline tests failed: '
+                . 'PHPUnit test runner warning: Class Fixture\NotAFilter cannot be used as an issue trigger resolver because it does not implement PHPUnit\Runner\IssueTriggerResolver\Resolver; '
+                . 'PHPUnit test runner warning: Class Fixture\Missing cannot be used as an issue trigger resolver because it does not exist; '
+                . 'PHPUnit test runner warning: Class Fixture\Missing cannot be used as a deprecation filter because it does not exist; '
+                . 'PHPUnit test runner warning: Class Fixture\NotAFilter cannot be used as a deprecation filter because it does not implement PHPUnit\Runner\DeprecationFilter',
+            $this->scenario('phpunit.deprecation-filter-invalid.xml', self::BUILD_FAILURE),
+        );
+    }
+
+    /**
+     * The runner warnings PHPUnit 13 emits about settings the adapter has no use for (ordering by defects without a
+     * test run history, a test index without a cache directory, the PHP configuration check) fail its run, and the baseline.
+     */
+    public function testPhpunit13WarningsAboutTheConfigurationFailAsPhpunitsRunDoes(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+
+        foreach ([
+            'phpunit.order-defects-without-history.xml' => 'Tests cannot be ordered by defects because recording of the test run history is disabled',
+            'phpunit.test-index-without-cache-directory.xml' => 'Cannot cache the test index because no cache directory is configured',
+            // Which settings are off depends on the PHP that runs the tests; the container's is not one for development.
+            'phpunit.php-development-check.xml' => 'PHP is not configured for development: ',
+        ] as $config => $warning) {
+            self::assertStringStartsWith(
+                "BaselineFailed: Baseline tests failed: PHPUnit test runner warning: $warning",
+                $this->scenario($config, self::BUILD_FAILURE),
+                $config,
+            );
+        }
+    }
+
+    /**
+     * <phpunit timeout="…">: no major has the attribute (PHPUnit 13's time limit for the run is the --timeout option,
+     * which php-strain never passes); like any unknown attribute it fails schema validation, a runner warning that
+     * fails PHPUnit's run and the baseline.
+     */
+    public function testTimeoutAttributeFailsValidationAsInPhpunit(): void
+    {
+        $message = $this->scenario('phpunit.timeout.xml', self::BUILD_FAILURE);
+
+        self::assertStringStartsWith('BaselineFailed: Baseline tests failed: PHPUnit test runner warning: ', $message);
+        self::assertStringContainsString("Element 'phpunit', attribute 'timeout': The attribute 'timeout' is not allowed.", $message);
+    }
+
+    /**
+     * #[Repeat] and #[Retry] (PHPUnit 13) run a test more than once and decide by all its runs, which the adapter's
+     * one outcome per test cannot follow: refused, naming the attribute and the test. Older majors ignore the unknown
+     * attributes and run the test once, as the adapter then does (the retried test fails on its only attempt).
+     */
+    public function testRepeatAndRetryAreRefusedWherePhpunitHasThem(): void
+    {
+        $repeat = 'Fixture\TestsRepeat\RepeatTest';
+        $retry = 'Fixture\TestsRetry\RetryTest';
+        $body = static fn (string $class): string => str_replace("return 'built';", "return \$run('$class');", self::BUILD_FAILURE);
+
+        $repeated = $this->scenario('phpunit.repeat.xml', $body($repeat));
+        $retried = $this->scenario('phpunit.retry.xml', $body($retry));
+
+        if (FixturePhpunit::major() >= 13) {
+            self::assertSame(self::unsupported("$repeat::testRepeated, which #[Repeat] runs more than once"), $repeated);
+            self::assertSame(self::unsupported("$retry::testPassesOnTheSecondAttempt, which #[Retry] runs again when it fails"), $retried);
+        } else {
+            self::assertSame(['testRepeated' => 'pass', 'testOnce' => 'pass'], self::endOutcomes($repeated, $repeat));
+            self::assertSame(['testPassesOnTheSecondAttempt' => 'fail'], self::endOutcomes($retried, $retry));
+        }
+    }
+
+    /**
+     * executionOrder="random": the tests start in the order PHPUnit itself runs them with the same seed. PHPUnit takes
+     * the time as the seed unless one is given on the command line, so the test reads the adapter's and runs PHPUnit
+     * with it. For seed 1234 PHPUnit 10.5, 11.5, 12.5 and 13.5 all run RandomATest::testThird, testFourth,
+     * testWithData#three, #two, #one, testDependsOnTheFourth, testSixth, testFirst, then RandomBTest::testThird,
+     * testFirst, testWithData#three, #two, #one, testSixth, testFourth, testDependsOnTheFourth.
+     */
+    public function testRandomOrderIsPhpunitsOrderForTheSameSeed(): void
+    {
+        [$seed, $order] = $this->scenario('phpunit.order-random.xml', self::RUN_ALL . 'return [\PHPUnit\TextUI\Configuration\Registry::get()->randomOrderSeed(), $order];');
+
+        self::assertSame(
+            self::phpunitOrder('phpunit.order-random.xml', [FixturePhpunit::major() >= 13 ? '--random-seed' : '--random-order-seed', (string) $seed]),
+            $order,
+        );
+    }
+
+    /**
+     * PHPUnit 13's orders that need no seed: by size (small RandomBTest first), and by duration with defects first,
+     * which need a test run history the adapter does not have: it orders as PHPUnit does without one (on a project's
+     * first run), which is the declared order (PHPUnit 13.5: RandomATest::testFirst, testWithData#one, #two, #three,
+     * testThird, testFourth, testDependsOnTheFourth, testSixth, then RandomBTest in the same order).
+     */
+    public function testOrdersByPhpunit13AreItsOrdersWithoutATestRunHistory(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+
+        foreach (['phpunit.order-size.xml', 'phpunit.order-history.xml'] as $config) {
+            $order = $this->scenario($config, self::RUN_ALL . 'return $order;');
+
+            self::assertSame(self::phpunitOrder($config, []), $order, $config);
+        }
+    }
+
+    /**
+     * A project error handler installed by the bootstrap. PHPUnit 10.5 to 12 then install none of their own, so a
+     * warning the project handler leaves to PHP is no issue; PHPUnit 13 installs its handler on top, forwards to the
+     * project's first and records the warning. The warning the project handler turns into an exception is the test's
+     * on every major. The adapter runs PHPUnit's own handler, so it follows each major.
+     */
+    public function testProjectErrorHandlerIsChainedAsPhpunitChainsIt(): void
+    {
+        $class = 'Fixture\TestsErrorHandler\ErrorHandlerTest';
+
+        $events = $this->scenario('phpunit.error-handler.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame(
+            ['testMarkedWarningBecomesAnException' => 'pass', 'testOtherWarningIsLeftToPhp' => FixturePhpunit::major() >= 13 ? 'warned' : 'pass'],
+            self::endOutcomes($events, $class),
+        );
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {
         foreach (['9.6.0' => self::PHPUNIT_9_AUTOLOAD, '14.0.1' => self::PHPUNIT_14_AUTOLOAD, '5.7.27' => self::PHPUNIT_5_AUTOLOAD] as $version => $autoload) {
             $message = $this->scenario('phpunit.xml', 'return "booted";', $autoload);
 
-            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12.", $message, $version);
+            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.", $message, $version);
         }
     }
 
@@ -486,7 +751,7 @@ final class PhpUnitAdapterTest extends TestCase
         foreach (['10.4.2', '10.0.0', '11.4.4'] as $version) {
             $message = $this->scenario('phpunit.xml', 'return "booted";', sprintf(self::PHPUNIT_MINOR_AUTOLOAD, $version));
 
-            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12.", $message, $version);
+            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.", $message, $version);
         }
     }
 
@@ -494,7 +759,7 @@ final class PhpUnitAdapterTest extends TestCase
     {
         $message = $this->scenario('phpunit.xml', 'return "booted";', '<?php');
 
-        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 10.5, 11.5, 12.', $message);
+        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 10.5, 11.5, 12, 13.', $message);
     }
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void
@@ -671,12 +936,49 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame('done', $outcomes);
     }
 
+    /** What build() reports for a suite it refuses for $features (see BUILD_FAILURE). */
+    private static function unsupported(string ...$features): string
+    {
+        return 'UnsupportedSuite: ' . (new \Strain\Runtime\UnsupportedSuite(array_values($features)))->getMessage();
+    }
+
+    /**
+     * Runs the fixture project's own PHPUnit on $config and returns the tests in the order it prepared them. It records
+     * no result cache or test run history (which would change the order of its next run).
+     *
+     * @param list<string> $arguments
+     * @return list<string>
+     */
+    private static function phpunitOrder(string $config, array $arguments): array
+    {
+        $project = dirname(__DIR__) . '/fixtures/project';
+        $log = sys_get_temp_dir() . '/strain-order-' . bin2hex(random_bytes(4)) . '.txt';
+        $process = proc_open(
+            [
+                PHP_BINARY, $project . '/vendor/bin/phpunit', '-c', $config, '--log-events-text', $log,
+                FixturePhpunit::major() >= 13 ? '--do-not-record-test-run-history' : '--do-not-cache-result', ...$arguments,
+            ],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+            $project,
+        );
+        self::assertIsResource($process);
+        proc_close($process);
+        $text = (string) file_get_contents($log);
+        unlink($log);
+        preg_match_all('/Test Preparation Started \((.+)\)$/m', $text, $m);
+        self::assertNotSame([], $m[1], "PHPUnit ran no test for $config");
+
+        return $m[1];
+    }
+
     /**
      * @param list<array{0: string, 1: string, 2?: string}> $events
      * @return array<string, string> test method => outcome of its end event
      */
-    private static function endOutcomes(array $events, string $class): array
+    private static function endOutcomes(mixed $events, string $class): array
     {
+        self::assertIsArray($events, is_string($events) ? $events : '');
         $outcomes = [];
         foreach ($events as $event) {
             if ($event[0] === 'end') {

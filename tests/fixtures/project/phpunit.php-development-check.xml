@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only (warnWhenPhpIsNotConfiguredForDevelopment is new in 13). In the strain-dev container PHPUnit 13.5
+     warns "PHP is not configured for development: memory_limit should be -1, but is 128M", OK (16 tests), exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         warnWhenPhpIsNotConfiguredForDevelopment="true">
+    <testsuites>
+        <testsuite name="php-development-check">
+            <directory>tests-order-random</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

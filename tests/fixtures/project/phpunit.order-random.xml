@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- With the seed 1234 given on the command line (random-order-seed on 10.5 to 12.5, random-seed on 13.5) every
+     major runs RandomATest::testThird, testFourth, testWithData#three, #two, #one, testDependsOnTheFourth,
+     testSixth, testFirst, then RandomBTest::testThird, testFirst, testWithData#three, #two, #one, testSixth,
+     testFourth, testDependsOnTheFourth; OK (16 tests, 16 assertions), exit 0 (12.5: exit 1, it warns that the seed
+     option is meant for the order-by option). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         executionOrder="random">
+    <testsuites>
+        <testsuite name="order-random">
+            <directory>tests-order-random</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

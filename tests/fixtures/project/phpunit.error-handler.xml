@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The bootstrap installs an error handler before PHPUnit's. PHPUnit 10.5, 11.5 and 12.5 then install none of their
+     own: the marked warning becomes the project handler's exception (expected), the other one is printed by PHP and is no
+     issue, OK (2 tests, 2 assertions), exit 0. PHPUnit 13.5 installs its handler on top and forwards to the project's
+     first: the marked warning is still the exception, the other one is a warning of testOtherWarningIsLeftToPhp,
+     "OK, but there were issues! Warnings: 1", exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap-error-handler.php"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="error-handler">
+            <directory>tests-error-handler</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

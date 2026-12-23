@@ -284,7 +284,7 @@ final class ForkRunnerTest extends TestCase
     /**
      * A test runner deprecation PHPUnit 11.5 emits while the tests run (expects() on a test stub in tearDownAfterClass())
      * fails its run under failOnPhpunitDeprecation, so the recording fails too and says why. PHPUnit 10.5 emits
-     * nothing there and PHPUnit 12 has no expects() on stubs (see the configuration's comment).
+     * nothing there and PHPUnit 12 and 13 have no expects() on stubs (see the configuration's comment).
      */
     public function testRunnerIssuesWhileTheTestsRunFailTheRecording(): void
     {
@@ -339,6 +339,34 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
+     * The bootstrap installs a project error handler that turns marked warnings into exceptions. A mutant raising a
+     * marked warning is killed on every major. One raising another warning is killed on PHPUnit 13, whose handler
+     * chains to the project's and records the warning (failOnWarning), and escapes on 10.5 to 12, which install no
+     * handler of their own when they find one: as PHPUnit itself reports for the same change (see the configuration).
+     * The children run with the source interceptor active.
+     */
+    public function testMutantsRaisingWarningsUnderAProjectErrorHandlerAreDecidedAsPhpunitDecides(): void
+    {
+        $this->compile('WarningSource.php');
+        $config = 'phpunit.error-handler-mutant.xml';
+
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        foreach ([[], ['--no-warm']] as $options) {
+            $results = $this->mutate($options, config: $config);
+            $label = implode(' ', $options);
+
+            self::assertSame('killed', $results[$this->mutantOn('if ($count > 1) {', 'GreaterThan', 'WarningSource.php')], $label);
+            self::assertSame(
+                FixturePhpunit::major() >= 13 ? 'killed' : 'escaped',
+                $results[$this->mutantOn('$values[0];', 'IncrementInteger', 'WarningSource.php')],
+                $label,
+            );
+        }
+    }
+
+    /**
      * Test runner issues the configuration does not fail on are emitted again at every build; the mutation run builds
      * more than once (warm-up, then the children's build) and must not fail on them, warm or not.
      */
@@ -360,7 +388,8 @@ final class ForkRunnerTest extends TestCase
 
     /**
      * PHPUnit 11.5 deprecates doc-comment metadata with a test runner deprecation, which fails its run under
-     * failOnPhpunitDeprecation (exit 1), so the recording fails; PHPUnit 10.5 and 12.5 report OK (exit 0).
+     * failOnPhpunitDeprecation (exit 1), so the recording fails; PHPUnit 10.5, 12.5 and 13.5 report OK (exit 0). On 13
+     * this also shows that the adapter itself raises no PHPUnit deprecation (13 deprecates --do-not-cache-result).
      */
     public function testDocCommentMetadataFailsTheRecordingWherePhpunitDeprecatesIt(): void
     {
@@ -1237,7 +1266,7 @@ final class ForkRunnerTest extends TestCase
                 );
 
                 self::assertSame(3, $code, "$version $mode:\n$out\n$err");
-                self::assertStringContainsString("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12.", $err, "$version $mode");
+                self::assertStringContainsString("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.", $err, "$version $mode");
                 self::assertFileDoesNotExist($cache . '/' . $output, "$version $mode");
             }
         }

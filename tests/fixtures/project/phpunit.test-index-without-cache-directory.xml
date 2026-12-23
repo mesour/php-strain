@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only (cacheTestIndex is new in 13). PHPUnit 13.5: 1 PHPUnit test runner warning "Cannot cache the test
+     index because no cache directory is configured", OK (16 tests), exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheTestIndex="true">
+    <testsuites>
+        <testsuite name="test-index-without-cache-directory">
+            <directory>tests-order-random</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

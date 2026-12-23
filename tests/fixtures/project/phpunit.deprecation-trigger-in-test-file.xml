@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- As phpunit.deprecation-trigger.xml, but deprecate() is declared only by the test file. PHPUnit 11.5 and 12.5
+     configure the trigger after loading the test files: OK (1 test, 1 assertion), exit 0. PHPUnit 13.5 configures it
+     before: 1 PHPUnit test runner warning "Function Fixture\TestsDeprecationTrigger\deprecate cannot be configured as a
+     deprecation trigger because it is not declared" and 1 deprecation, exit 1. PHPUnit 10.5: the configuration fails
+     validation, 1 PHPUnit warning and 1 deprecation, exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnDeprecation="true">
+    <testsuites>
+        <testsuite name="deprecation-trigger">
+            <directory>tests-deprecation-trigger</directory>
+        </testsuite>
+    </testsuites>
+    <source ignoreDirectDeprecations="true">
+        <include>
+            <directory>src</directory>
+        </include>
+        <deprecationTrigger>
+            <function>Fixture\TestsDeprecationTrigger\deprecate</function>
+        </deprecationTrigger>
+    </source>
+</phpunit>

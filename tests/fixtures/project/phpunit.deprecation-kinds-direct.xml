@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only (failOnDirectDeprecation is new in 13). PHPUnit 13.5 reports 3 deprecations and exits 1; filtered
+     to one test it exits 1 for testDirectDeprecation only (0 for the self and the indirect one). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         failOnDirectDeprecation="true">
+    <testsuites>
+        <testsuite name="deprecation-kinds-direct">
+            <directory>tests-deprecation-kinds</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

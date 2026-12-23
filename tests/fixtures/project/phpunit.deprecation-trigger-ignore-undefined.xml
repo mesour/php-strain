@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only (ignoreUndefinedTriggers is new in 13). Neither trigger is declared and PHPUnit 13.5 does not warn:
+     OK, but there were issues! (Deprecations: 1, which this configuration does not fail on), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php">
+    <testsuites>
+        <testsuite name="deprecation-trigger-ignore-undefined">
+            <directory>tests-deprecation-trigger</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+        <deprecationTrigger ignoreUndefinedTriggers="true">
+            <function>Fixture\TestsDeprecationTrigger\undeclared</function>
+            <method>Fixture\Undeclared::method</method>
+        </deprecationTrigger>
+    </source>
+</phpunit>

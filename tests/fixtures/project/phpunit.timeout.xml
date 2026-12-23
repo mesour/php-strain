@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- No major has a timeout attribute (PHPUnit 13's time limit for the run is the timeout command-line option). PHPUnit 10.5,
+     11.5, 12.5 and 13.5: 1 PHPUnit test runner warning (the configuration fails validation: "Element 'phpunit',
+     attribute 'timeout': The attribute 'timeout' is not allowed."), OK (16 tests), exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         timeout="5">
+    <testsuites>
+        <testsuite name="timeout">
+            <directory>tests-order-random</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

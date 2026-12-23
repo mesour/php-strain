@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- As phpunit.annotation-depends.xml with failOnPhpunitDeprecation: PHPUnit 11.5 emits a test runner deprecation for
      the doc-comment metadata ("Metadata found in doc-comment for method …::testConsumer()…") and exits 1 ("OK, but there
-     were issues!", Tests: 2, PHPUnit Deprecations: 1). PHPUnit 10.5 and 12.5 report OK (2 tests, 2 assertions), exit 0. -->
+     were issues!", Tests: 2, PHPUnit Deprecations: 1). PHPUnit 10.5, 12.5 and 13.5 report OK (2 tests, 2 assertions),
+     exit 0 (no cacheResult attribute: PHPUnit 13 deprecates it, which would fail this run). -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap.php"
-         cacheResult="false"
          failOnPhpunitDeprecation="true">
     <testsuites>
         <testsuite name="annotation-depends">

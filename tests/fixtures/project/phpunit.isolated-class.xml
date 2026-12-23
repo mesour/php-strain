@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #[RunClassInSeparateProcess] alone. PHPUnit 11.5 and 12.5 run the class in a child process (the event log shows
+     "Child Process Started"; 12.5 also deprecates the attribute), OK (1 test, 1 assertion), exit 0; PHPUnit 10.5 also
+     isolates it (TestCase::shouldRunInSeparateProcess(); its event log has no child-process events), OK, exit 0.
+     PHPUnit 13.5 no longer has the attribute and runs the class in its own process: OK (1 test, 1 assertion), exit 0,
+     no child process. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php">
+    <testsuites>
+        <testsuite name="isolated-class">
+            <file>tests-unsupported/IsolatedClassTest.php</file>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

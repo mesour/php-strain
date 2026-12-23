@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- deprecate() is a deprecation trigger, so the deprecation counts as direct, which is ignored: PHPUnit 11.5 and 12.5
-     report OK (1 test, 1 assertion), exit 0. Without the <deprecationTrigger> both report 1 deprecation and exit 1.
-     PHPUnit 10.5 knows neither the element nor ignoreDirectDeprecations: the configuration fails validation, a
-     test runner warning, and it reports 1 PHPUnit warning and 1 deprecation, exit 1. -->
+<!-- deprecate() is a deprecation trigger (declared by the bootstrap, before PHPUnit 13 configures it), so the
+     deprecation counts as direct, which is ignored: PHPUnit 11.5, 12.5 and 13.5 report OK (1 test, 1 assertion),
+     exit 0 (13.5: "but there were issues!", a PHPUnit deprecation for cacheResult, which this configuration does not
+     fail on). Without the <deprecationTrigger> 11.5 and 12.5 report 1 deprecation and exit 1. PHPUnit 10.5 knows
+     neither the element nor ignoreDirectDeprecations: the configuration fails validation, a test runner warning, and
+     it reports 1 PHPUnit warning and 1 deprecation, exit 1. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
-         bootstrap="bootstrap.php"
+         bootstrap="bootstrap-deprecation-trigger.php"
          cacheResult="false"
          failOnDeprecation="true">
     <testsuites>

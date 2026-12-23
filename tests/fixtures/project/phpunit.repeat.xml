@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #[Repeat(3)] (PHPUnit 13). PHPUnit 13.5 with testdox: "Repeated (repetition 1 of 3)" to "(repetition 3 of 3)" and
+     "Once", OK (4 tests, 4 assertions), exit 0. PHPUnit 10.5, 11.5 and 12.5 ignore the unknown attribute: OK (2 tests), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php">
+    <testsuites>
+        <testsuite name="repeat">
+            <directory>tests-repeat</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

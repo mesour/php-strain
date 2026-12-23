@@ -57,7 +57,9 @@ use PHPUnit\Runner\Baseline\Reader as BaselineReader;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use PHPUnit\Runner\ErrorHandler;
 use PHPUnit\Runner\Phpt\TestCase as PhptTestCase;
+use PHPUnit\Runner\PhpConfiguration\PhpConfigurationChecker;
 use PHPUnit\Runner\PhptTestCase as LegacyPhptTestCase;
+use PHPUnit\Runner\TestSuiteSorter;
 use PHPUnit\Runner\Version;
 use PHPUnit\TestRunner\IssueFilter;
 use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
@@ -66,18 +68,18 @@ use PHPUnit\TextUI\Configuration\Configuration;
 use PHPUnit\TextUI\Configuration\SourceFilter;
 
 /**
- * Builds the project's PHPUnit suite (PHPUnit 10.5, 11.5, 12, see SUPPORTED_MAJORS and MINIMUM_MINORS) inside the
+ * Builds the project's PHPUnit suite (PHPUnit 10.5, 11.5, 12, 13, see SUPPORTED_MAJORS and MINIMUM_MINORS) inside the
  * current process and runs chosen tests of one class (with its class-level fixtures), reporting each test through
  * callbacks.
  *
- * This is the only file that touches PHPUnit's internal API. It prints nothing: output of tests,
+ * This and the SuiteFactory implementations are the only files that touch PHPUnit's internal API. It prints nothing: output of tests,
  * hooks, data providers and the bootstrap is discarded. It holds no open resources, so a process
  * forked after build() can call runClass() on its own copy.
  */
 final class PhpUnitAdapter
 {
     /** @var list<int> PHPUnit major versions boot() accepts */
-    public const SUPPORTED_MAJORS = [10, 11, 12];
+    public const SUPPORTED_MAJORS = [10, 11, 12, 13];
 
     /** @var array<int, int> major => its lowest supported minor, for the majors not supported from .0 */
     private const MINIMUM_MINORS = [10 => 5, 11 => 5];
@@ -117,9 +119,8 @@ final class PhpUnitAdapter
     /** @var list<string> PHPUnit test runner warnings about the configuration not reported yet, see runnerIssues() */
     private array $runnerWarnings = [];
 
-    /** How many of PHPUnit's test runner warnings and deprecations runnerIssues() has looked at. */
-    private int $seenRunnerWarnings = 0;
-    private int $seenRunnerDeprecations = 0;
+    /** @var array<string, int> how many events of each list of PHPUnit's result runnerIssues() has looked at, by its getter */
+    private array $seenEvents = [];
 
     /**
      * @param array<string, bool> $failsOn issue kind => whether it makes PHPUnit's run fail, see failingIssues()
@@ -129,6 +130,7 @@ final class PhpUnitAdapter
         private readonly array $failsOn,
         private readonly ?IssueFilter $issueFilter,
         private readonly SuiteFactory $suiteFactory,
+        private readonly int $major,
     ) {
     }
 
@@ -159,13 +161,17 @@ final class PhpUnitAdapter
         }
         self::$booted = true;
 
-        $configuration = (new Builder())->build(['phpunit', '--configuration', $phpunitXmlPath, '--do-not-cache-result']);
+        // PHPUnit 13 deprecates --do-not-cache-result (a test runner deprecation); the adapter records no test run
+        // history (no result cache) on any major, as it never registers PHPUnit's handler for it.
+        $argv = ['phpunit', '--configuration', $phpunitXmlPath];
+        $configuration = (new Builder())->build($major >= 13 ? $argv : [...$argv, '--do-not-cache-result']);
         $adapter = new self(
             $configuration,
-            self::failingIssues($configuration),
+            self::failingIssues($configuration, $major),
             // PHPUnit 10.5 has no issue filter, see countsOnPhpunit10().
             class_exists(IssueFilter::class) ? new IssueFilter($configuration->source()) : null,
-            new SuiteFactory10(),
+            $major >= 13 ? new SuiteFactory13() : new SuiteFactory10(),
+            $major,
         );
 
         self::silently(static function () use ($configuration, $adapter): void {
@@ -183,7 +189,7 @@ final class PhpUnitAdapter
                 method_exists($errorHandler, 'useBaseline') ? $errorHandler->useBaseline($baseline) : $errorHandler->use($baseline);
             } catch (CannotLoadBaselineException $e) {
                 // Reported by build(), so that a refusal of the suite wins over it.
-                $adapter->runnerWarnings[] = $e->getMessage();
+                $adapter->runnerWarnings[] = $e->getMessage() !== '' || $major < 13 ? $e->getMessage() : 'Cannot load baseline';
             }
         }
 
@@ -195,6 +201,15 @@ final class PhpUnitAdapter
         }
         $adapter->subscribe();
         EventFacade::instance()->seal();
+
+        // PHPUnit 13's Application configures these once the facade is sealed and before the suite is built (12 and
+        // older: deprecation triggers after building it, see build()).
+        if ($major >= 13) {
+            $adapter->triggersConfigured = true;
+            $adapter->configureDeprecationTriggers();
+            $adapter->configureIssueTriggerResolversAndDeprecationFilters();
+            $adapter->warnAsPhpunit13Does();
+        }
 
         return $adapter;
     }
@@ -245,6 +260,11 @@ final class PhpUnitAdapter
      * fails PHPUnit's whole run, which no single test outcome shows: the recording run fails on it, and a child fails
      * its mutant.
      *
+     * On PHPUnit 13 also the issues raised outside of tests (while a test file is loaded), which its result collector
+     * keeps as issues of the run once its issue filter and the baseline let them through: they fail the run as a
+     * test's issue of their kind would (failOnWarning, failOnNotice, failOnDeprecation and its per-trigger settings),
+     * an error always.
+     *
      * The runner warnings this adapter finds itself (an unreadable baseline, an undeclared deprecation trigger) come
      * from code of PHPUnit's Application it mirrors without emitting events, so they never appear twice.
      *
@@ -253,13 +273,9 @@ final class PhpUnitAdapter
     public function runnerIssues(): array
     {
         $result = TestResultFacade::result();
-        $warnings = $result->testRunnerTriggeredWarningEvents();
-        $deprecations = $result->testRunnerTriggeredDeprecationEvents();
-        $newWarnings = [...$this->runnerWarnings, ...self::messagesOf(array_slice($warnings, $this->seenRunnerWarnings))];
-        $newDeprecations = self::messagesOf(array_slice($deprecations, $this->seenRunnerDeprecations));
+        $newWarnings = [...$this->runnerWarnings, ...self::messagesOf($this->newEvents($result, 'testRunnerTriggeredWarningEvents'))];
+        $newDeprecations = self::messagesOf($this->newEvents($result, 'testRunnerTriggeredDeprecationEvents'));
         $this->runnerWarnings = [];
-        $this->seenRunnerWarnings = count($warnings);
-        $this->seenRunnerDeprecations = count($deprecations);
 
         $issues = [];
         foreach ($this->failsOn['phpunitWarning'] ? array_unique($newWarnings) : [] as $warning) {
@@ -269,7 +285,43 @@ final class PhpUnitAdapter
             $issues[] = "PHPUnit test runner deprecation: $deprecation";
         }
 
-        return $issues;
+        // New in PHPUnit 13 (the getters do not exist before).
+        foreach ([
+            'testRunnerTriggeredIssueErrorEvents' => ['Error', null],
+            'testRunnerTriggeredIssueWarningEvents' => ['Warning', 'warning'],
+            'testRunnerTriggeredIssuePhpWarningEvents' => ['PHP warning', 'warning'],
+            'testRunnerTriggeredIssueNoticeEvents' => ['Notice', 'notice'],
+            'testRunnerTriggeredIssuePhpNoticeEvents' => ['PHP notice', 'notice'],
+            'testRunnerTriggeredIssueDeprecationEvents' => ['Deprecation', 'deprecation'],
+            'testRunnerTriggeredIssuePhpDeprecationEvents' => ['PHP deprecation', 'deprecation'],
+        ] as $getter => [$label, $kind]) {
+            foreach ($this->newEvents($result, $getter) as $event) {
+                $failsOn = $kind === 'deprecation' ? $this->deprecationKind($event) : $kind;
+                if ($failsOn === null || $this->failsOn[$failsOn]) {
+                    $issues[] = sprintf('%s triggered outside of tests: %s (%s:%d)', $label, trim($event->message()), $event->file(), $event->line());
+                }
+            }
+        }
+
+        return array_values(array_unique($issues));
+    }
+
+    /**
+     * The events of one of the result's lists that runnerIssues() has not looked at yet; none when the list is not
+     * there on this major.
+     *
+     * @return list<object>
+     */
+    private function newEvents(object $result, string $getter): array
+    {
+        if (!method_exists($result, $getter)) {
+            return [];
+        }
+        $events = $result->$getter();
+        $new = array_slice($events, $this->seenEvents[$getter] ?? 0);
+        $this->seenEvents[$getter] = count($events);
+
+        return $new;
     }
 
     /**
@@ -292,11 +344,13 @@ final class PhpUnitAdapter
         $triggers = ['functions' => [], 'methods' => []];
         $warnings = &$this->runnerWarnings;
         $configured = $this->configuration->source()->deprecationTriggers();
+        // New in PHPUnit 13: <deprecationTrigger ignoreUndefinedTriggers="true"> silences the "not declared" warnings.
+        $warnUndefined = !($configured['ignoreUndefinedTriggers'] ?? false);
 
         foreach ($configured['functions'] as $function) {
             if (function_exists($function)) {
                 $triggers['functions'][] = $function;
-            } else {
+            } elseif ($warnUndefined) {
                 $warnings[] = "Function $function cannot be configured as a deprecation trigger because it is not declared";
             }
         }
@@ -305,10 +359,11 @@ final class PhpUnitAdapter
                 $warnings[] = "$method cannot be configured as a deprecation trigger because it is not in ClassName::methodName format";
                 continue;
             }
-            [$className, $methodName] = explode('::', $method);
-            if (class_exists($className) && method_exists($className, $methodName)) {
+            // PHPUnit 13 splits at the first "::" only and refuses an empty method name.
+            [$className, $methodName] = $this->major >= 13 ? explode('::', $method, 2) : explode('::', $method);
+            if ($methodName !== '' && class_exists($className) && method_exists($className, $methodName)) {
                 $triggers['methods'][] = ['className' => $className, 'methodName' => $methodName];
-            } else {
+            } elseif ($warnUndefined) {
                 $warnings[] = "Method $className::$methodName cannot be configured as a deprecation trigger because it is not declared";
             }
         }
@@ -319,13 +374,77 @@ final class PhpUnitAdapter
     }
 
     /**
+     * Hands the configured issue trigger resolvers and deprecation filters (PHPUnit 13) to PHPUnit's error handler, as
+     * PHPUnit 13's Application does; a class that does not exist or does not implement the interface is a runner
+     * warning, as in PHPUnit.
+     */
+    private function configureIssueTriggerResolversAndDeprecationFilters(): void
+    {
+        $source = $this->configuration->source();
+        $errorHandler = ErrorHandler::instance();
+        $interfaces = [
+            'an issue trigger resolver' => [array_reverse($source->issueTriggerResolvers()), 'PHPUnit\\Runner\\IssueTriggerResolver\\Resolver', $errorHandler->addIssueTriggerResolver(...)],
+            'a deprecation filter' => [$source->deprecationFilters(), 'PHPUnit\\Runner\\DeprecationFilter', $errorHandler->addDeprecationFilter(...)],
+        ];
+        foreach ($interfaces as $what => [$classNames, $interface, $add]) {
+            foreach ($classNames as $className) {
+                if (!class_exists($className)) {
+                    $this->runnerWarnings[] = "Class $className cannot be used as $what because it does not exist";
+                    continue;
+                }
+                $instance = new $className();
+                if (!$instance instanceof $interface) {
+                    $this->runnerWarnings[] = "Class $className cannot be used as $what because it does not implement $interface";
+                    continue;
+                }
+                $add($instance);
+            }
+        }
+    }
+
+    /**
+     * The runner warnings PHPUnit 13's Application emits about the configuration before it runs the tests, for the
+     * settings that change nothing in the adapter but would fail PHPUnit's run (failOnPhpunitWarning).
+     */
+    private function warnAsPhpunit13Does(): void
+    {
+        $configuration = $this->configuration;
+        // initializeTestRunHistory(): the adapter records no history either way, see SuiteFactory13.
+        if (!$configuration->recordTestRunHistory()) {
+            if ($configuration->executionOrderDefects() === TestSuiteSorter::ORDER_DEFECTS_FIRST) {
+                $this->runnerWarnings[] = 'Tests cannot be ordered by defects because recording of the test run history is disabled';
+            }
+            if (in_array($configuration->executionOrder(), [TestSuiteSorter::ORDER_DURATION_ASCENDING, TestSuiteSorter::ORDER_DURATION_DESCENDING], true)) {
+                $this->runnerWarnings[] = 'Tests cannot be ordered by duration because recording of the test run history is disabled';
+            }
+        }
+        // initializeTestIndex(): with a cache directory the index only spares loading files with no selected test.
+        if ($configuration->cacheTestIndex() && !$configuration->hasCacheDirectory()) {
+            $this->runnerWarnings[] = 'Cannot cache the test index because no cache directory is configured';
+        }
+        // checkPhpConfiguration()
+        if ($configuration->warnWhenPhpIsNotConfiguredForDevelopment()) {
+            foreach ((new PhpConfigurationChecker())->check() as $result) {
+                if (!$result->isOk()) {
+                    $this->runnerWarnings[] = sprintf(
+                        'PHP is not configured for development: %s should be %s, but is %s',
+                        $result->name(),
+                        $result->valueForConfiguration(),
+                        $result->actualValue(),
+                    );
+                }
+            }
+        }
+    }
+
+    /**
      * Which issues of a passing test make the run fail, as PHPUnit's exit code decides it when
      * Infection runs it: Infection adds failOnRisky="true" and failOnWarning="true" to phpunit.xml
      * when they are not there, everything else follows the configuration.
      *
      * @return array<string, bool>
      */
-    private static function failingIssues(Configuration $configuration): array
+    private static function failingIssues(Configuration $configuration, int $major): array
     {
         $all = method_exists($configuration, 'failOnAllIssues') && $configuration->failOnAllIssues();
         $failsOn = static function (string $name, bool $whenMissing = false) use ($configuration, $all): bool {
@@ -343,10 +462,26 @@ final class PhpUnitAdapter
         }
         $setByInfection = static fn (string $name): bool => $root === null || !$root->hasAttribute('failOn' . $name);
 
+        // PHPUnit 13 decides per trigger of a deprecation (its FailurePolicy): failOnDeprecation sets all of them,
+        // failOn{Self,Direct,Indirect}Deprecation and their doNotFailOn* change one; one whose trigger is unknown follows
+        // failOnDeprecation. Before 13 failOnDeprecation decides for all.
+        $deprecation = $failsOn('Deprecation');
+        $byTrigger = static function (string $trigger) use ($configuration, $deprecation, $major): bool {
+            if ($major < 13) {
+                return $deprecation;
+            }
+            $on = $deprecation || $configuration->{'failOn' . $trigger . 'Deprecation'}();
+
+            return $on && !$configuration->{'doNotFailOn' . $trigger . 'Deprecation'}();
+        };
+
         return [
             'risky' => $setByInfection('Risky') || $failsOn('Risky'),
             'warning' => $setByInfection('Warning') || $failsOn('Warning'),
-            'deprecation' => $failsOn('Deprecation'),
+            'deprecation' => $deprecation,
+            'selfDeprecation' => $byTrigger('Self'),
+            'directDeprecation' => $byTrigger('Direct'),
+            'indirectDeprecation' => $byTrigger('Indirect'),
             'notice' => $failsOn('Notice'),
             'incomplete' => $failsOn('Incomplete'),
             'skipped' => $failsOn('Skipped'),
@@ -609,6 +744,9 @@ final class PhpUnitAdapter
      */
     private function onIssue(string $kind, TestValue $test, ?object $event = null): void
     {
+        if ($kind === 'deprecation' && $event !== null) {
+            $kind = $this->deprecationKind($event);
+        }
         if (!$this->failsOn[$kind]) {
             return;
         }
@@ -622,6 +760,25 @@ final class PhpUnitAdapter
         }
 
         $this->onTestEvent('warn', $test);
+    }
+
+    /**
+     * The failsOn kind of a deprecation event: on PHPUnit 13 by what triggered it (self, direct, indirect), as its
+     * result collector counts it; 'deprecation' when the trigger is unknown, and on older majors.
+     */
+    private function deprecationKind(object $event): string
+    {
+        if ($this->major < 13) {
+            return 'deprecation';
+        }
+        $trigger = $event->trigger();
+
+        return match (true) {
+            $trigger->isSelf() => 'selfDeprecation',
+            $trigger->isDirect() => 'directDeprecation',
+            $trigger->isIndirect() => 'indirectDeprecation',
+            default => 'deprecation',
+        };
     }
 
     /**
@@ -735,13 +892,13 @@ final class PhpUnitAdapter
 
             $this->classSuites[$class] = $test;
             $tests[$class] = self::testCasesOf($test);
-            array_push($unsupported, ...self::isolatedTestsOf($class, $tests[$class]));
+            array_push($unsupported, ...self::isolatedTestsOf($class, $tests[$class]), ...self::iteratedTestsOf($test));
         }
     }
 
     /**
      * Tests PHPUnit would run in a process of their own (#[RunInSeparateProcess],
-     * #[RunTestsInSeparateProcesses], #[RunClassInSeparateProcess] or the annotations).
+     * #[RunTestsInSeparateProcesses], #[RunClassInSeparateProcess] up to PHPUnit 12, or the annotations up to 11).
      *
      * @param class-string $class
      * @param array<string, TestCase> $cases
@@ -751,7 +908,9 @@ final class PhpUnitAdapter
     {
         $parser = MetadataRegistry::parser();
         $forClass = $parser->forClass($class);
-        if ($forClass->isRunClassInSeparateProcess()->isNotEmpty() || $forClass->isRunTestsInSeparateProcesses()->isNotEmpty()) {
+        // PHPUnit 13 removed #[RunClassInSeparateProcess] and runs such a class in this process.
+        if ((method_exists($forClass, 'isRunClassInSeparateProcess') && $forClass->isRunClassInSeparateProcess()->isNotEmpty())
+            || $forClass->isRunTestsInSeparateProcesses()->isNotEmpty()) {
             return ["the tests of $class, which run in a separate process"];
         }
 
@@ -763,6 +922,32 @@ final class PhpUnitAdapter
         }
 
         return $isolated;
+    }
+
+    /**
+     * Tests PHPUnit 13 runs more than once and decides by all their runs (#[Repeat], #[Retry]): a RepeatTestSuite or
+     * RetryTestSuite in place of the test. instanceof a class that does not exist (before 13) is false.
+     *
+     * @return list<string>
+     */
+    private static function iteratedTestsOf(TestSuite $suite): array
+    {
+        $iterated = [];
+        foreach ($suite as $test) {
+            $why = match (true) {
+                $test instanceof \PHPUnit\Framework\RepeatTestSuite => 'which #[Repeat] runs more than once',
+                $test instanceof \PHPUnit\Framework\RetryTestSuite => 'which #[Retry] runs again when it fails',
+                default => null,
+            };
+            if ($why !== null) {
+                $first = array_key_first(self::testCasesOf($test));
+                $iterated[] = ($first ?? $test->name()) . ", $why";
+            } elseif ($test instanceof TestSuite) {
+                array_push($iterated, ...self::iteratedTestsOf($test));
+            }
+        }
+
+        return $iterated;
     }
 
     /** @return array<string, TestCase> test id => test, in run order */

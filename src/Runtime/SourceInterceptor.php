@@ -138,9 +138,11 @@ final class SourceInterceptor
      * callers see exactly the native one; every other error goes to the previous handler.
      *
      * A handler that removes itself while it runs is put back by PHP when no handler was below it, and
-     * PHPUnit installs its own error handler only when it finds none. So with no previous handler
-     * (a bootstrap, a data provider) nothing is installed and the generic warning stays: a duplicate
-     * outside any test is harmless, a handler left behind would stop warnings from failing tests.
+     * PHPUnit 10.5 to 12 install their own error handler only when they find none (13 installs its handler
+     * on top of any and forwards each error to the one below first). So with no previous handler (a
+     * bootstrap, a data provider before 13) nothing is installed and the generic warning stays: a duplicate
+     * outside any test is harmless, a handler left behind would stop warnings from failing tests on 10.5
+     * to 12. On 13 PHPUnit's handler is below while the suite is built and the tests run, so it is chained.
      *
      * The handler takes every error type, because one it does not take would bypass the previous
      * handler too (PHP falls back to its standard handler, not to the one below). Should PHP not raise

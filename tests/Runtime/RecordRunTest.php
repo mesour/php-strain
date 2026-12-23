@@ -6,6 +6,7 @@ namespace Strain\Tests\Runtime;
 
 use PHPUnit\Framework\TestCase;
 use Strain\Runtime\RecordRun;
+use Strain\Tests\Support\FixturePhpunit;
 
 /**
  * Compiles the fixture project into a temporary cache and runs bin/strain-worker over it,
@@ -266,10 +267,15 @@ final class RecordRunTest extends TestCase
             'processIsolation',
             'Fixture\NotRunExtension',
             'Fixture\TestsUnsupported\IsolatedTest::testAddInItsOwnProcess',
-            'Fixture\TestsUnsupported\IsolatedClassTest',
             'tests-unsupported/add.phpt',
         ] as $named) {
             self::assertStringContainsString($named, $err);
+        }
+        // PHPUnit 13 removed #[RunClassInSeparateProcess]: it runs that class in its own process, as any other class.
+        if (FixturePhpunit::major() >= 13) {
+            self::assertStringNotContainsString('IsolatedClassTest', $err);
+        } else {
+            self::assertStringContainsString('Fixture\TestsUnsupported\IsolatedClassTest', $err);
         }
         self::assertStringNotContainsString('IsolatedTest::testAdd,', $err);
         self::assertFileDoesNotExist($this->cache . '/cache/recording.json');

@@ -8,8 +8,8 @@ use PHPUnit\Framework\Attributes\IgnorePhpunitWarnings;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Two output expectations make PHPUnit raise a PHPUnit warning. #[IgnorePhpunitWarnings] is new in PHPUnit 12;
- * older majors ignore the unknown attribute.
+ * Two output expectations make PHPUnit 12 raise a PHPUnit warning, comparing closures makes PHPUnit 13 raise one.
+ * #[IgnorePhpunitWarnings] is new in PHPUnit 12; older majors ignore the unknown attribute.
  */
 final class IgnorePhpunitWarningsTest extends TestCase
 {
@@ -18,6 +18,7 @@ final class IgnorePhpunitWarningsTest extends TestCase
     {
         $this->expectOutputString('out');
         $this->expectOutputString('out');
+        self::assertEquals(self::closure(), self::closure());
 
         echo 'out';
     }
@@ -26,7 +27,14 @@ final class IgnorePhpunitWarningsTest extends TestCase
     {
         $this->expectOutputString('out');
         $this->expectOutputString('out');
+        self::assertEquals(self::closure(), self::closure());
 
         echo 'out';
+    }
+
+    /** A new closure object at each call; two of them are equal. */
+    private static function closure(): \Closure
+    {
+        return static fn (): int => 1;
     }
 }

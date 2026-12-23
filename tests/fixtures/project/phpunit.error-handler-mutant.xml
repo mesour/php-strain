@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Unmutated, PHPUnit 10.5, 11.5, 12.5 and 13.5: OK (2 tests, 2 assertions), exit 0. With src/WarningSource.php
+     changed to `$values[1];` (IncrementInteger): 10.5, 11.5 and 12.5 print PHP's "Undefined array key 1" warning, OK,
+     exit 0 (the mutant goes undetected); 13.5 reports the PHP warning for testFirstOfOne, exit 1. With `$count >= 1`
+     (GreaterThan): all four report the project handler's ErrorException for testCheckOfOne, exit 2. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap-error-handler.php"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="error-handler-mutant">
+            <directory>tests-error-handler-mutant</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

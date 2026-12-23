@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only. UnknownTriggerResolver resolves no trigger, so no deprecation is direct: PHPUnit 13.5 reports 3
+     deprecations and exits 0 (without the resolver this configuration exits 1, see phpunit.deprecation-kinds-direct.xml). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap-deprecation-filter.php"
+         failOnDirectDeprecation="true">
+    <testsuites>
+        <testsuite name="issue-trigger-resolver">
+            <directory>tests-deprecation-kinds</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+        <issueTriggerResolvers>
+            <issueTriggerResolver className="Fixture\UnknownTriggerResolver"/>
+        </issueTriggerResolvers>
+    </source>
+</phpunit>

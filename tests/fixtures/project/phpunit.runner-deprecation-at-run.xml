@@ -2,7 +2,7 @@
 <!-- StubExpectationAlwaysTest makes PHPUnit 11.5 emit a test runner deprecation while the tests run (expects() on a
      test stub with no test on the call stack). PHPUnit 11.5 reports "OK, but there were issues!" with 1 PHPUnit
      deprecation and, with failOnPhpunitDeprecation, exits 1. PHPUnit 10.5 has no such deprecation: OK (1 test,
-     1 assertion), exit 0. PHPUnit 12.5 has no expects() on stubs: 1 error, exit 2. -->
+     1 assertion), exit 0. PHPUnit 12.5 and 13.5 have no expects() on stubs: 1 error, exit 2. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap.php"
