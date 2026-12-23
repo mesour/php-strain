@@ -47,6 +47,16 @@ No local PHP is needed; run everything through the Docker wrapper:
     ./dev composer install
     ./dev vendor/bin/phpunit
 
+The adapter and CLI tests boot the fixture project's PHPUnit in subprocesses. To run them against
+every PHPUnit major the container's PHP allows (10.5, 11.5, 12.5 and 13.5 on PHP 8.4; 13 needs
+PHP 8.4.1), and on PHP 8.3 in a second image:
+
+    ./dev bin/test-matrix
+    STRAIN_PHP=8.3 ./dev bin/test-matrix
+
+`bin/test-matrix 12` runs one major; `STRAIN_FIXTURE_PHPUNIT=12 ./dev vendor/bin/phpunit` runs the
+whole suite with the fixture on PHPUnit 12.
+
 ## Licenses
 
 - php-strain: BSD-3-Clause, see `LICENSE`
