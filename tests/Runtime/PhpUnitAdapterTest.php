@@ -24,6 +24,7 @@ final class PhpUnitAdapterTest extends TestCase
     private const ISSUE_FILTER = 'Fixture\TestsIssueFilter\IssueFilterTest';
     private const BASELINE = 'Fixture\TestsBaseline\BaselineTest';
     private const TRIGGER = 'Fixture\TestsDeprecationTrigger\DeprecationTriggerTest';
+    private const ANNOTATION_DEPENDS = 'Fixture\TestsAnnotationDepends\AnnotationDependsTest';
 
     /** A project autoloader with nothing of PHPUnit but its 9.6 Version class (9.6 has no majorVersionNumber()). */
     private const PHPUNIT_9_AUTOLOAD = <<<'PHP'
@@ -305,6 +306,30 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame([$class => ["$class::testBootstrapsRanInOrder"]], $withMain[0]);
         self::assertSame(['testBootstrapsRanInOrder' => 'pass'], self::endOutcomes($withMain[1], $class));
         self::assertSame(['testBootstrapsRanInOrder' => 'fail'], self::endOutcomes($withoutMain, $class));
+    }
+
+    /** PHPUnit 10 and 11 read a doc-comment @depends: the dependent test run alone is skipped, as in PHPUnit. */
+    public function testDocCommentDependsIsHonouredWherePhpunitReadsIt(): void
+    {
+        FixturePhpunit::requireMajor($this, 10, 11);
+        $class = self::ANNOTATION_DEPENDS;
+
+        [$dependencies, $alone] = $this->scenario('phpunit.annotation-depends.xml', "\$adapter->build(); return [\$adapter->dependencies(), \$run('$class', ['$class::testConsumer'])];");
+
+        self::assertSame(["$class::testConsumer" => ["$class::testProducer"]], $dependencies);
+        self::assertSame(['testConsumer' => 'skipped'], self::endOutcomes($alone, $class));
+    }
+
+    /** PHPUnit 12 ignores doc-comment annotations: the test run alone passes, as in PHPUnit. */
+    public function testDocCommentDependsIsIgnoredWherePhpunitIgnoresIt(): void
+    {
+        FixturePhpunit::requireMajor($this, 12, 13);
+        $class = self::ANNOTATION_DEPENDS;
+
+        [$dependencies, $alone] = $this->scenario('phpunit.annotation-depends.xml', "\$adapter->build(); return [\$adapter->dependencies(), \$run('$class', ['$class::testConsumer'])];");
+
+        self::assertSame([], $dependencies);
+        self::assertSame(['testConsumer' => 'pass'], self::endOutcomes($alone, $class));
     }
 
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
