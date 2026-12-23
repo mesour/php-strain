@@ -15,6 +15,7 @@ use PHPUnit\TextUI\Configuration\Configuration;
 use PHPUnit\TextUI\Configuration\PhpHandler;
 use PHPUnit\TextUI\Configuration\TestSuiteBuilder;
 use PHPUnit\TextUI\TestSuiteFilterProcessor;
+use PHPUnit\Util\DifferBuilder;
 
 /** SuiteFactory for PHPUnit 13, as its Application and TextUI\TestRunner do it. */
 final class SuiteFactory13 implements SuiteFactory
@@ -22,6 +23,8 @@ final class SuiteFactory13 implements SuiteFactory
     public function applyPhpSettings(Configuration $configuration): void
     {
         (new PhpHandler(EventFacade::emitter()))->handle($configuration->php());
+        // As the Application does before it runs anything: the context lines of a failed comparison's diff (diffContext).
+        DifferBuilder::configureComparatorFactory();
     }
 
     public function build(Configuration $configuration): TestSuite

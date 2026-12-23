@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only (diffContext is new in 13). PHPUnit 13.5: OK (1 test, 3 assertions), exit 0. PHPUnit 11.5 and
+     12.5: the configuration fails validation (1 PHPUnit warning) and the test fails on the default context, exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         diffContext="1">
+    <testsuites>
+        <testsuite name="diff-context">
+            <directory>tests-diff-context</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

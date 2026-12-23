@@ -867,6 +867,17 @@ final class PhpUnitAdapterTest extends TestCase
         }
     }
 
+    /** <phpunit diffContext="…"> (PHPUnit 13) sets the context lines of a failed comparison's diff, as PHPUnit does. */
+    public function testDiffContextIsHonoured(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+        $class = 'Fixture\TestsDiffContext\DiffContextTest';
+
+        $events = $this->scenario('phpunit.diff-context.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame(['testDiffShowsOneLineOfContext' => 'pass'], self::endOutcomes($events, $class));
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {
