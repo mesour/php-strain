@@ -229,6 +229,14 @@ final class PhpUnitAdapterTest extends TestCase
         }
     }
 
+    /** With failOnPhpunitWarning="false" PHPUnit's warnings about the configuration do not fail its run, nor ours. */
+    public function testPhpunitWarningsAboutTheConfigurationAreIgnoredWhenTheyDoNotFailTheRun(): void
+    {
+        $events = $this->scenario('phpunit.phpunit-warnings-off.xml', '$adapter->build(); return $run(\'' . self::TRIGGER . '\');');
+
+        self::assertSame(['testDeprecationThroughATrigger' => 'pass'], self::endOutcomes($events, self::TRIGGER));
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {

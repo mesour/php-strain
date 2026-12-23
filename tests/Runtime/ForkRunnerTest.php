@@ -227,6 +227,14 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
+    /** With failOnPhpunitWarning="false" PHPUnit's run passes despite its warnings about the configuration, and so does the recording. */
+    public function testPhpunitWarningsAboutTheConfigurationDoNotFailTheRecordingWhenTurnedOff(): void
+    {
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.phpunit-warnings-off.xml');
+
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+    }
+
     /** An unsupported feature (exit 3) wins over a configuration PHPUnit warns about (exit 2). */
     public function testUnsupportedFeatureWinsOverPhpunitWarningsInTheRecording(): void
     {
