@@ -123,18 +123,33 @@ $writeJson = static function (string $target, array $data, int $flags = 0): void
 };
 
 if ($mode === 'record') {
+    // exit() or a fatal error in the bootstrap, a test or the code it runs ends the process with no recording.
+    // PHPUnit 11 then exits 0 and PHPUnit 12 exits 2 (its ShutdownHandler), neither with a word on stderr.
+    $finished = false;
+    $pid = getmypid();
+    register_shutdown_function(static function () use (&$finished, $pid): void {
+        if (!$finished && getmypid() === $pid) {
+            fwrite(STDERR, "Recording run failed: the PHP process ended before the recording was complete"
+                . " (exit() or a fatal error in the bootstrap, a test or the code it runs).\n");
+            exit(2);
+        }
+    });
     try {
         $recording = (new RecordRun(PhpUnitAdapter::boot($phpunitXml)))->run();
+        $finished = true;
     } catch (UnsupportedSuite $e) {
+        $finished = true;
         fwrite(STDERR, $e->getMessage() . "\n");
         exit(3);
     } catch (BaselineFailed $e) {
+        $finished = true;
         fwrite(STDERR, "Baseline tests failed:\n");
         foreach ($e->failures as $failure) {
             fwrite(STDERR, "  $failure\n");
         }
         exit(2);
     } catch (\Throwable $e) {
+        $finished = true;
         fwrite(STDERR, 'Recording run failed: ' . get_class($e) . ': ' . strtok($e->getMessage(), "\n") . "\n");
         exit(2);
     }
