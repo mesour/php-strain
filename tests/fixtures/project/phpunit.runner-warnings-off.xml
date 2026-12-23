@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Both test runner warnings at once (unknown attribute, class without tests), which do not fail the run here:
+     PHPUnit 10.5, 11.5 and 12.5 report "OK, but there were issues!" with 2 PHPUnit warnings and exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnPhpunitWarning="false"
+         strainUnknownAttribute="true">
+    <testsuites>
+        <testsuite name="runner-warning">
+            <directory>tests-runner-warning</directory>
+            <directory>tests-runner-warning-no-tests</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

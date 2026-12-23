@@ -7,6 +7,7 @@ namespace Strain\Tests\Runtime;
 use PHPUnit\Framework\TestCase;
 use Strain\Runtime\MutationPlan;
 use Strain\Runtime\WarmUpPlan;
+use Strain\Tests\Support\FixturePhpunit;
 
 /**
  * Compiles the fixture project into a temporary cache, records it and runs
@@ -205,18 +206,27 @@ final class ForkRunnerTest extends TestCase
     /** A deprecation PHPUnit ignores only because of a <deprecationTrigger> does not fail the recording run. */
     public function testDeprecationTriggersAreHonouredInTheRecording(): void
     {
+        // Deprecation triggers are new in PHPUnit 11; PHPUnit 10.5 rejects the configuration (a runner warning, exit 1).
+        FixturePhpunit::requireMajor($this, 11, 12, 13);
         [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.deprecation-trigger.xml');
 
         self::assertSame(0, $code, "record failed:\n$out\n$err");
     }
 
-    /** A baseline or deprecation trigger PHPUnit warns about fails its run, so the recording fails too and says why. */
+    /**
+     * A baseline, deprecation trigger, configuration or test class PHPUnit warns about fails its run, so the recording
+     * fails too and says why. PHPUnit 10 knows no deprecation triggers: its schema rejects the element, which it warns about.
+     */
     public function testPhpunitWarningsAboutTheConfigurationFailTheRecording(): void
     {
         unlink($this->cache . '/cache/recording.json');
         foreach ([
             'phpunit.baseline-missing.xml' => 'Cannot read baseline',
-            'phpunit.deprecation-trigger-undeclared.xml' => 'cannot be configured as a deprecation trigger',
+            'phpunit.deprecation-trigger-undeclared.xml' => FixturePhpunit::major() >= 11
+                ? 'cannot be configured as a deprecation trigger'
+                : "Element 'deprecationTrigger': This element is not expected.",
+            'phpunit.runner-warning-unknown-attribute.xml' => 'the XML configuration file did not pass validation',
+            'phpunit.runner-warning-no-tests.xml' => 'No tests found in class "Fixture\\TestsRunnerWarningNoTests\\NoTestsTest".',
         ] as $config => $warning) {
             [$code, , $err] = $this->worker(['record'], config: $config);
 
@@ -230,9 +240,11 @@ final class ForkRunnerTest extends TestCase
     /** With failOnPhpunitWarning="false" PHPUnit's run passes despite its warnings about the configuration, and so does the recording. */
     public function testPhpunitWarningsAboutTheConfigurationDoNotFailTheRecordingWhenTurnedOff(): void
     {
-        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.phpunit-warnings-off.xml');
+        foreach (['phpunit.phpunit-warnings-off.xml', 'phpunit.runner-warnings-off.xml'] as $config) {
+            [$code, $out, $err] = $this->worker(['record'], config: $config);
 
-        self::assertSame(0, $code, "record failed:\n$out\n$err");
+            self::assertSame(0, $code, "$config: record failed:\n$out\n$err");
+        }
     }
 
     /**

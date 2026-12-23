@@ -258,6 +258,8 @@ final class PhpUnitAdapterTest extends TestCase
     /** With a <deprecationTrigger> PHPUnit looks past its frame, which here makes the deprecation an ignored indirect one. */
     public function testDeprecationTriggersAreHonoured(): void
     {
+        // Deprecation triggers are new in PHPUnit 11; PHPUnit 10.5 rejects the configuration (a runner warning, exit 1).
+        FixturePhpunit::requireMajor($this, 11, 12, 13);
         $events = $this->scenario('phpunit.deprecation-trigger.xml', '$adapter->build(); return $run(\'' . self::TRIGGER . '\');');
 
         self::assertSame(['testDeprecationThroughATrigger' => 'pass'], self::endOutcomes($events, self::TRIGGER));
@@ -266,6 +268,8 @@ final class PhpUnitAdapterTest extends TestCase
     /** An undeclared deprecation trigger makes PHPUnit warn, which fails every run of the suite. */
     public function testUndeclaredDeprecationTriggerFailsAsPhpunitsRunDoes(): void
     {
+        // PHPUnit 10.5 knows no deprecation triggers and warns about the element instead, see ForkRunnerTest.
+        FixturePhpunit::requireMajor($this, 11, 12, 13);
         $message = $this->scenario('phpunit.deprecation-trigger-undeclared.xml', self::BUILD_FAILURE);
 
         self::assertStringContainsString('Baseline tests failed', $message);
@@ -292,6 +296,53 @@ final class PhpUnitAdapterTest extends TestCase
         $events = $this->scenario('phpunit.phpunit-warnings-off.xml', '$adapter->build(); return $run(\'' . self::TRIGGER . '\');');
 
         self::assertSame(['testDeprecationThroughATrigger' => 'pass'], self::endOutcomes($events, self::TRIGGER));
+    }
+
+    /**
+     * PHPUnit's own test runner warnings (here a configuration that fails schema validation, a test class without
+     * tests) fail every run of the suite, so they fail the baseline, on every major.
+     */
+    public function testPhpunitRunnerWarningsFailAsPhpunitsRunDoes(): void
+    {
+        foreach ([
+            'phpunit.runner-warning-unknown-attribute.xml' => "the XML configuration file did not pass validation:\n  Line 8:\n  - Element 'phpunit', attribute 'strainUnknownAttribute'",
+            'phpunit.runner-warning-no-tests.xml' => 'No tests found in class "Fixture\\TestsRunnerWarningNoTests\\NoTestsTest".',
+        ] as $config => $warning) {
+            $message = $this->scenario($config, self::BUILD_FAILURE);
+
+            self::assertStringStartsWith('BaselineFailed: Baseline tests failed: PHPUnit test runner warning: ', $message, $config);
+            self::assertStringContainsString($warning, $message, $config);
+        }
+    }
+
+    /** With failOnPhpunitWarning="false" PHPUnit's runner warnings do not fail its run, nor ours. */
+    public function testPhpunitRunnerWarningsAreIgnoredWhenTheyDoNotFailTheRun(): void
+    {
+        $class = 'Fixture\TestsRunnerWarning\PassingTest';
+
+        [$tests, $events] = $this->scenario('phpunit.runner-warnings-off.xml', "return [\$adapter->build(), \$run('$class')];");
+
+        self::assertSame(["$class::testPasses"], $tests[$class]);
+        self::assertSame(['testPasses' => 'pass'], self::endOutcomes($events, $class));
+    }
+
+    /**
+     * A test runner deprecation (a configuration valid against the deprecated 10.5 schema only) fails PHPUnit's run
+     * when it fails on PHPUnit deprecations, and so the baseline; PHPUnit 10.5 itself finds that configuration valid.
+     */
+    public function testPhpunitRunnerDeprecationsFailWhenTheConfigurationFailsOnThem(): void
+    {
+        $failing = $this->scenario('phpunit.runner-deprecation.xml', self::BUILD_FAILURE);
+        $passing = $this->scenario('phpunit.runner-deprecation-off.xml', self::BUILD_FAILURE);
+
+        self::assertSame(
+            FixturePhpunit::major() >= 11
+                ? 'BaselineFailed: Baseline tests failed: PHPUnit test runner deprecation: Your XML configuration validates'
+                    . ' against a deprecated schema. Migrate your XML configuration using "--migrate-configuration"!'
+                : 'built',
+            $failing,
+        );
+        self::assertSame('built', $passing);
     }
 
     /** A PHPUnit notice (PHPUnit 12) fails the test only when the configuration fails on PHPUnit notices, as PHPUnit's run. */

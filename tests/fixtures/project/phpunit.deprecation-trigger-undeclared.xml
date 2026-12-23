@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The deprecation trigger is not declared: PHPUnit warns and fails the run (failOnPhpunitWarning is on by default). -->
+<!-- The deprecation trigger is not declared: PHPUnit warns and fails the run (failOnPhpunitWarning is on by default).
+     PHPUnit 10.5 warns instead that the configuration fails validation (the element is unknown there), exit 1. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap.php"

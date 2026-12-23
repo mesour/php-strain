@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The baseline file does not exist and the deprecation trigger is not declared, but PHPUnit warnings do not
      fail the run here. PHPUnit 11.5 reports "OK, but there were issues!" with 2 PHPUnit warnings and 1
-     deprecation, and exits 0. -->
+     deprecation, and exits 0. PHPUnit 10.5 reports the same with the validation of the configuration (the
+     <deprecationTrigger> element is unknown there) as the second PHPUnit warning, exit 0. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap.php"

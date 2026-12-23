@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NoTestsTest has no test, so PHPUnit warns "No tests found in class" (a test runner warning): PHPUnit 10.5, 11.5
+     and 12.5 report "OK, but there were issues!" with 1 PHPUnit warning and exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="runner-warning">
+            <directory>tests-runner-warning</directory>
+            <directory>tests-runner-warning-no-tests</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

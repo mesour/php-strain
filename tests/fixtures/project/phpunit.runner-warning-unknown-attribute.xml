@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The unknown attribute fails schema validation, so PHPUnit warns (a test runner warning): PHPUnit 10.5, 11.5 and
+     12.5 report "OK, but there were issues!" with 1 PHPUnit warning and exit 1 (failOnPhpunitWarning is on by default). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         strainUnknownAttribute="true">
+    <testsuites>
+        <testsuite name="runner-warning">
+            <directory>tests-runner-warning</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

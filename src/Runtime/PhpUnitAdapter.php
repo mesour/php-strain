@@ -118,7 +118,7 @@ final class PhpUnitAdapter
     /** Whether the first build() configured the deprecation triggers. */
     private bool $triggersConfigured = false;
 
-    /** @var list<string> PHPUnit test runner warnings about the configuration, see failOnRunnerWarnings() */
+    /** @var list<string> PHPUnit test runner warnings about the configuration, see failOnRunnerIssues() */
     private array $runnerWarnings = [];
 
     /**
@@ -236,15 +236,35 @@ final class PhpUnitAdapter
     }
 
     /**
-     * PHPUnit warns about some configuration problems once per run (test runner warnings); such a warning
-     * fails every run of the suite unless the configuration says otherwise, so the baseline run fails.
+     * PHPUnit warns about some configuration and suite problems once per run (test runner warnings and deprecations,
+     * such as a configuration that fails schema validation or a test class without tests); such an issue fails every
+     * run of the suite unless the configuration says otherwise, so the baseline run fails.
+     *
+     * The runner warnings this adapter finds itself (an unreadable baseline, an undeclared deprecation trigger) come
+     * from code of PHPUnit's Application it mirrors without emitting events, so they never appear twice.
      *
      * @throws BaselineFailed
      */
-    private function failOnRunnerWarnings(): void
+    private function failOnRunnerIssues(): void
     {
-        if ($this->runnerWarnings !== [] && $this->failsOn['phpunitWarning']) {
-            throw new BaselineFailed(array_map(static fn (string $w): string => "PHPUnit test runner warning: $w", $this->runnerWarnings));
+        $result = TestResultFacade::result();
+        // Without the blank lines PHPUnit's messages can hold (the validation errors of a configuration).
+        $message = static fn (object $event): string => (string) preg_replace('/\n\s*\n/', "\n", trim($event->message()));
+        $failures = [];
+        if ($this->failsOn['phpunitWarning']) {
+            $warnings = [...$this->runnerWarnings, ...array_map($message, $result->testRunnerTriggeredWarningEvents())];
+            foreach (array_unique($warnings) as $warning) {
+                $failures[] = "PHPUnit test runner warning: $warning";
+            }
+        }
+        if ($this->failsOn['phpunitDeprecation']) {
+            foreach (array_unique(array_map($message, $result->testRunnerTriggeredDeprecationEvents())) as $deprecation) {
+                $failures[] = "PHPUnit test runner deprecation: $deprecation";
+            }
+        }
+
+        if ($failures !== []) {
+            throw new BaselineFailed($failures);
         }
     }
 
@@ -331,8 +351,9 @@ final class PhpUnitAdapter
      * @return array<class-string, list<string>> class => test ids in PHPUnit order
      * @throws UnsupportedSuite when the suite needs process isolation, runs PHPT tests or configures
      *                          extensions, which only PHPUnit's own runner provides
-     * @throws BaselineFailed when PHPUnit warns about the configuration (an unreadable baseline, an undeclared
-     *                        deprecation trigger) and so fails every run; a refusal (UnsupportedSuite) wins
+     * @throws BaselineFailed when PHPUnit warns about the configuration or the suite (an unreadable baseline, an
+     *                        undeclared deprecation trigger, any test runner warning or deprecation it emits) and so
+     *                        fails every run; a refusal (UnsupportedSuite) wins
      */
     public function build(): array
     {
@@ -394,7 +415,7 @@ final class PhpUnitAdapter
             if ($unsupported !== []) {
                 throw new UnsupportedSuite($unsupported);
             }
-            $this->failOnRunnerWarnings();
+            $this->failOnRunnerIssues();
 
             $this->dependencies = $this->resolveDependencies($tests);
             $this->stoppedAtBuild = TestResultFacade::shouldStop();

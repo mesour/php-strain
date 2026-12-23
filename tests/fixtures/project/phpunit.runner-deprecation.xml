@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- cacheResultFile is in the 10.5 schema only. PHPUnit 11.5 and 12.5 find the configuration valid against that
+     deprecated schema, report a test runner deprecation and, with failOnPhpunitDeprecation, exit 1. On PHPUnit 10.5
+     the configuration is valid: OK (1 test, 1 assertion), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         cacheResultFile=".phpunit.result.cache"
+         failOnPhpunitDeprecation="true">
+    <testsuites>
+        <testsuite name="runner-warning">
+            <directory>tests-runner-warning</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

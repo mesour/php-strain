@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- As phpunit.runner-deprecation.xml without failOnPhpunitDeprecation: PHPUnit 11.5 and 12.5 report the test runner
+     deprecation and exit 0 ("OK, but there were issues!"), PHPUnit 10.5 reports OK; all exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         cacheResultFile=".phpunit.result.cache">
+    <testsuites>
+        <testsuite name="runner-warning">
+            <directory>tests-runner-warning</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
