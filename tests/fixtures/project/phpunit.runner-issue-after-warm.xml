@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 11 only (expects() on stubs). PHPUnit 11.5 runs the class once: OK (1 test, 1 assertion), exit 0. A
+     second run of the class in the same process emits the test runner deprecation of phpunit.runner-issue-warm.xml. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         failOnPhpunitDeprecation="true">
+    <testsuites>
+        <testsuite name="runner-issue-after-warm">
+            <directory>tests-runner-issue-after-warm</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

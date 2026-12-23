@@ -339,6 +339,62 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
+     * A test runner issue that fails PHPUnit's run in the warm-up (here only there: the fixture misbehaves only in
+     * the mutation run) aborts the run, named as a runner issue, not as a failing test.
+     */
+    public function testRunnerIssueInTheWarmUpAbortsTheRunAndIsNamedAsOne(): void
+    {
+        FixturePhpunit::requireMajor($this, 11);
+        $config = 'phpunit.runner-issue-warm.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
+
+        self::assertSame(2, $code, $err);
+        self::assertStringContainsString(
+            'PHPUnit reported a test runner issue that fails its run in the warm-up of the mutation run, with no mutant'
+            . ' active, although the recording run passed: PHPUnit test runner deprecation: Expectations configured on test'
+            . ' doubles that are created as test stubs',
+            $err,
+        );
+        self::assertStringContainsString('(runner issue)', $err);
+        self::assertStringNotContainsString('Tests that passed in the recording run failed', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /**
+     * A test runner issue raised only when the tests run again after the warm-up (state the warm-up leaves behind)
+     * fails the check with no mutant active as a failure, not as a skip: it is named as a runner issue and answered
+     * with --no-warm, under which the run passes.
+     */
+    public function testRunnerIssueAfterTheWarmUpIsNoSkipAndAdvisesNoWarm(): void
+    {
+        FixturePhpunit::requireMajor($this, 11);
+        $config = 'phpunit.runner-issue-after-warm.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
+
+        self::assertSame(2, $code, $err);
+        self::assertSame('', $out);
+        self::assertStringContainsString(
+            'With no mutant active, PHPUnit reports a test runner issue that fails its run when the tests run again after'
+            . ' the warm-up (PHPUnit test runner deprecation: Expectations configured on test doubles that are created as'
+            . ' test stubs',
+            $err,
+        );
+        self::assertStringContainsString('(runner issue)). State the warm-up leaves behind would decide every mutant those tests cover; run with --no-warm.', $err);
+        self::assertStringNotContainsString('skipped', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+
+        // The test's own assertion kills it; without the warm-up the class runs once per process and raises nothing.
+        $results = $this->mutate(['--no-warm'], config: $config);
+        self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+    }
+
+    /**
      * The bootstrap installs a project error handler that turns marked warnings into exceptions. A mutant raising a
      * marked warning is killed on every major. One raising another warning is killed on PHPUnit 13, whose handler
      * chains to the project's and records the warning (failOnWarning), and escapes on 10.5 to 12, which install no

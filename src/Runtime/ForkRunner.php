@@ -265,12 +265,19 @@ final class ForkRunner
             }
         }
         // Read here, so that the children's build() does not report them as its own.
-        array_push($failures, ...$this->adapter->runnerIssues());
+        $issues = self::runnerIssuesNamed($this->adapter->runnerIssues());
 
         if ($failures !== []) {
             throw new RuntimeException(sprintf(
                 'Tests that passed in the recording run failed in the warm-up of the mutation run, with no mutant active: %s',
-                self::listOf($failures),
+                self::listOf([...$failures, ...$issues]),
+            ));
+        }
+        if ($issues !== []) {
+            throw new RuntimeException(sprintf(
+                'PHPUnit reported a test runner issue that fails its run in the warm-up of the mutation run, with no'
+                . ' mutant active, although the recording run passed: %s',
+                self::listOf($issues),
             ));
         }
 
@@ -364,7 +371,8 @@ final class ForkRunner
 
     /**
      * A failure of check 0 comes from the state the warm-up left behind, as its tests passed there, and is
-     * answered with --no-warm, unless only skips failed it (see afterWarmUp()). A check of one test runs it for the
+     * answered with --no-warm, unless only skips failed it (see afterWarmUp()); a test runner issue that fails
+     * PHPUnit's run (marked "(runner issue)") counts as a failure, never as a skip. A check of one test runs it for the
      * first time in this process, so --no-warm would only score the mutants by the same failure; it most likely
      * depends on a test it does not declare.
      * A test that is skipped there, while it ran in the recording run, would leave the mutants it covers escaped.
@@ -387,12 +395,22 @@ final class ForkRunner
             default => 'the child ended without a verdict',
         };
         // The child lists skipped tests after the others, so a real failure is always among those named.
-        $skippedOnly = $failures !== '' && preg_match('/ \((?:fail|warned|class-level hook errored)\)(?:, | and |$)/', $failures) !== 1;
+        $failed = preg_match('/ \((?:fail|warned|class-level hook errored)\)(?:, | and |$)/', $failures) === 1;
+        $runnerIssue = !$failed && preg_match('/ \(runner issue\)(?:, | and |$)/', $failures) === 1;
+        $skippedOnly = $failures !== '' && !$failed && !$runnerIssue;
         if ($test === null) {
-            throw new RuntimeException(self::afterWarmUp($failures !== '' ? $failures : $why, $skippedOnly));
+            throw new RuntimeException(self::afterWarmUp($failures !== '' ? $failures : $why, $skippedOnly, $runnerIssue));
         }
 
         throw new RuntimeException(match (true) {
+            $runnerIssue => sprintf(
+                'Test %s passed in the recording run, but with no mutant active, when run on its own as the mutants run'
+                . ' it, PHPUnit reports a test runner issue that fails its run (%s). It most likely depends on another'
+                . ' test without declaring it: declare the dependency with #[Depends]. Otherwise it would decide every'
+                . ' mutant it covers.',
+                $test,
+                $failures,
+            ),
             $skippedOnly => sprintf(
                 'Test %s ran in the recording run but is skipped with no mutant active when run on its own, as the'
                 . ' mutants run it (%s). It most likely depends on another test without declaring it: declare the'
@@ -416,8 +434,16 @@ final class ForkRunner
         });
     }
 
-    private static function afterWarmUp(string $what, bool $skippedOnly = false): string
+    private static function afterWarmUp(string $what, bool $skippedOnly = false, bool $runnerIssue = false): string
     {
+        if ($runnerIssue) {
+            return sprintf(
+                'With no mutant active, PHPUnit reports a test runner issue that fails its run when the tests run again'
+                . ' after the warm-up (%s). State the warm-up leaves behind would decide every mutant those tests'
+                . ' cover; run with --no-warm.',
+                $what,
+            );
+        }
         // Not --no-warm: without the warm-up nothing checks these tests, and a skip would leave their mutants escaped unseen.
         if ($skippedOnly) {
             return sprintf(
@@ -432,6 +458,17 @@ final class ForkRunner
             . ' behind would decide every mutant those tests cover; run with --no-warm.',
             $what,
         );
+    }
+
+    /**
+     * Marks the adapter's runner issues as such among the failures, so that they are told apart from tests.
+     *
+     * @param list<string> $issues
+     * @return list<string>
+     */
+    private static function runnerIssuesNamed(array $issues): array
+    {
+        return array_map(static fn (string $issue): string => "$issue (runner issue)", $issues);
     }
 
     /** @param list<string> $items */
@@ -580,7 +617,7 @@ final class ForkRunner
                 }
                 // A test runner issue that fails PHPUnit's run (failOnPhpunitWarning, failOnPhpunitDeprecation)
                 // detects the mutant, as PHPUnit's failing run would under Infection.
-                $issues = $this->adapter->runnerIssues();
+                $issues = self::runnerIssuesNamed($this->adapter->runnerIssues());
                 if ($issues !== []) {
                     $check ? array_push($failures, ...$issues) : $finish(self::KILLED); // never returns for a mutant
                 }
