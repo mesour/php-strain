@@ -73,7 +73,8 @@ final class MutationPlan
     /**
      * The tests one mutant runs, grouped by class: the given tests plus their recorded dependencies (only
      * those in the recording), in the order of the recording, classes ordered by the smallest sum of test
-     * times first (stable). `ms` is the recorded time of the tests plus the overhead of every class, what
+     * times first (stable), or in the order of the recording when a selected test depends on a test of
+     * another class (which must run first). `ms` is the recorded time of the tests plus the overhead of every class, what
      * the timeout of a child is derived from.
      *
      * @param list<string> $testIds
@@ -131,6 +132,7 @@ final class MutationPlan
     {
         $order = $index['order'];
         $selected = [];
+        $acrossClasses = false; // a selected test depends on a test of another class
         foreach ($testIds as $testId) {
             $testId = (string) $testId;
             if (!isset($order[$testId])) {
@@ -140,6 +142,7 @@ final class MutationPlan
             foreach ($index['depends'][$testId] as $dependency) {
                 if (isset($order[$dependency])) {
                     $selected[$dependency] = true;
+                    $acrossClasses = $acrossClasses || $index['class'][$dependency] !== $index['class'][$testId];
                 }
             }
         }
@@ -156,9 +159,13 @@ final class MutationPlan
             $sums[$class] = ($sums[$class] ?? 0.0) + $ms;
             $total += $ms;
         }
-        // Stable sort keeps first-appearance order for equal sums.
+        // In first-appearance order, the order of the recording. PHPUnit runs a test only after its dependency
+        // passed in the same process, so with a dependency across classes that order stays; otherwise the
+        // cheapest class goes first (a stable sort keeps first-appearance order for equal sums).
         $names = array_keys($groups);
-        usort($names, static fn (string|int $a, string|int $b): int => $sums[$a] <=> $sums[$b]);
+        if (!$acrossClasses) {
+            usort($names, static fn (string|int $a, string|int $b): int => $sums[$a] <=> $sums[$b]);
+        }
         $classes = [];
         foreach ($names as $name) {
             $classes[] = ['class' => (string) $name, 'tests' => $groups[$name]];

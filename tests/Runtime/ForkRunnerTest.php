@@ -426,6 +426,27 @@ final class ForkRunnerTest extends TestCase
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
     }
 
+    /**
+     * A quick test declaring a dependency on a slow test of another class: the cheaper class would go first and
+     * PHPUnit would skip the dependent, so a selection with a dependency across classes keeps the recording order.
+     */
+    public function testLeftOutTestWithASlowerDependencyInAnotherClassGivesTheSameStatesAsWhenWarmed(): void
+    {
+        $config = 'phpunit.cross-class.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        $recording = $this->recording();
+        self::assertSame(['Fixture\TestsCrossClass\ADepTest::testSlow'], $recording['tests']['Fixture\TestsCrossClass\BUseTest::testQuick']['depends']);
+        self::assertSame([], WarmUpPlan::select($recording, 0.2));
+
+        $leftOut = $this->mutate(['--warm-max-test=0.2'], config: $config);
+        $warmed = $this->mutate(['--warm-max-test=100'], config: $config);
+
+        self::assertSame($warmed, $leftOut);
+        // Only the dependent covers max(), so it ran in that mutant's child.
+        self::assertSame('killed', $leftOut[$this->mutantOn('if ($a > $b) {', 'GreaterThanNegotiation')]);
+    }
+
     public function testLeftOutTestWithADeclaredDependencyPassesItsCheck(): void
     {
         $config = 'phpunit.order-declared.xml';

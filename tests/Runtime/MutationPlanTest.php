@@ -172,6 +172,26 @@ final class MutationPlanTest extends TestCase
     public function testClassesForOrdersClassesBySumOfTimes(): void
     {
         $recording = ['tests' => [
+            'B::t' => self::test('B', 50.0, []),
+            'A::t' => self::test('A', 20.0, []),
+        ], 'classes' => ['A' => ['overheadMs' => 1.0], 'B' => ['overheadMs' => 2.0]]];
+
+        $plan = MutationPlan::classesFor(['B::t', 'A::t'], $recording);
+
+        self::assertSame([
+            ['class' => 'A', 'tests' => ['A::t']],
+            ['class' => 'B', 'tests' => ['B::t']],
+        ], $plan['classes']);
+        self::assertEqualsWithDelta(73.0, $plan['ms'], 1e-9);
+    }
+
+    /**
+     * PHPUnit runs a test only after its dependency passed in the same process, so a slower dependency in
+     * another class must not go after its cheaper dependent: the classes then keep the recording order.
+     */
+    public function testClassesForPutsASlowerDependencyInAnotherClassFirst(): void
+    {
+        $recording = ['tests' => [
             'B::dep' => self::test('B', 50.0, []),
             'A::t' => self::test('A', 20.0, [], [], ['B::dep']),
         ], 'classes' => ['A' => ['overheadMs' => 1.0], 'B' => ['overheadMs' => 2.0]]];
@@ -179,10 +199,37 @@ final class MutationPlanTest extends TestCase
         $plan = MutationPlan::classesFor(['A::t'], $recording);
 
         self::assertSame([
-            ['class' => 'A', 'tests' => ['A::t']],
             ['class' => 'B', 'tests' => ['B::dep']],
+            ['class' => 'A', 'tests' => ['A::t']],
         ], $plan['classes']);
         self::assertEqualsWithDelta(73.0, $plan['ms'], 1e-9);
+    }
+
+    /**
+     * A selection with a dependency across classes puts all its classes in recording order; a selection without
+     * one keeps the cheapest class first, also in the same plan.
+     */
+    public function testBuildOrdersByTheRecordingOnlyTheSelectionsWithADependencyAcrossClasses(): void
+    {
+        $recording = ['tests' => [
+            'Slow::a' => self::test('Slow', 300.0, []),
+            'Mid::m' => self::test('Mid', 1.0, [1]),
+            'Quick::b' => self::test('Quick', 5.0, [1], [], ['Slow::a']),
+            'Slow2::x' => self::test('Slow2', 100.0, [2]),
+            'Quick2::y' => self::test('Quick2', 5.0, [2]),
+        ], 'outsidePoints' => []];
+
+        $plan = MutationPlan::build([self::mutant(1), self::mutant(2)], $recording, false, 100.0);
+
+        self::assertSame([
+            ['class' => 'Slow', 'tests' => ['Slow::a']],
+            ['class' => 'Mid', 'tests' => ['Mid::m']],
+            ['class' => 'Quick', 'tests' => ['Quick::b']],
+        ], $plan['toRun'][0]['classes']);
+        self::assertSame([
+            ['class' => 'Quick2', 'tests' => ['Quick2::y']],
+            ['class' => 'Slow2', 'tests' => ['Slow2::x']],
+        ], $plan['toRun'][1]['classes']);
     }
 
     public function testClassesForSkipsADependencyMissingFromTheRecording(): void
