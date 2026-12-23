@@ -49,4 +49,5 @@ No local PHP is needed; run everything through the Docker wrapper:
 
 ## Licenses
 
+- php-strain: BSD-3-Clause, see `LICENSE`
 - `infection/infection` 0.35.16: BSD-3-Clause (checked with `composer licenses`)

@@ -2,6 +2,7 @@
     "name": "mesour/strain",
     "description": "Fast mutation testing for PHP using embedded mutants and forked warm processes",
     "type": "project",
+    "license": "BSD-3-Clause",
     "require": {
         "php": ">=8.3",
         "colinodell/json5": "^3.1",
