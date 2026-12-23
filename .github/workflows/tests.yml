@@ -57,7 +57,7 @@ jobs:
       - run: vendor/bin/phpunit
 
   matrix:
-    name: PHPUnit ${{ matrix.phpunit }} (PHP ${{ matrix.php }})
+    name: PHPUnit ${{ matrix.phpunit }} (PHP ${{ matrix.php }}, ${{ matrix.ini }} php.ini)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -65,10 +65,16 @@ jobs:
       matrix:
         php: ["8.3", "8.4"]
         phpunit: ["10", "11", "12"]
+        ini: ["production"]
         include:
           # PHPUnit 13 needs PHP >= 8.4.1, so it is not combined with 8.3.
           - php: "8.4"
             phpunit: "13"
+            ini: "production"
+          # The suite jobs cover PHPUnit 11 without a php.ini (errors displayed on stdout); 13 differs from it most.
+          - php: "8.4"
+            phpunit: "13"
+            ini: "none"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +87,7 @@ jobs:
           coverage: none
           tools: composer:v2
           # ./dev bin/test-matrix runs the majors with no php.ini locally.
-          ini-file: production
+          ini-file: ${{ matrix.ini }}
 
       - name: Locate Composer cache
         id: composer-cache
