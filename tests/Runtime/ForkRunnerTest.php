@@ -1125,7 +1125,7 @@ final class ForkRunnerTest extends TestCase
             );
 
             self::assertSame(3, $code, "$mode:\n$out\n$err");
-            self::assertStringContainsString('PHPUnit 9.6.0 is not supported; php-strain supports PHPUnit 11, 12.', $err, $mode);
+            self::assertStringContainsString('PHPUnit 9.6.0 is not supported; php-strain supports PHPUnit 10, 11, 12.', $err, $mode);
             self::assertFileDoesNotExist($cache . '/' . $output, $mode);
         }
     }

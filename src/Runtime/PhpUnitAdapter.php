@@ -70,7 +70,7 @@ use PHPUnit\TextUI\Configuration\TestSuiteBuilder;
 use PHPUnit\TextUI\TestSuiteFilterProcessor;
 
 /**
- * Builds the project's PHPUnit suite (PHPUnit 11 or 12, see SUPPORTED_MAJORS) inside the current process and runs
+ * Builds the project's PHPUnit suite (PHPUnit 10, 11 or 12, see SUPPORTED_MAJORS) inside the current process and runs
  * chosen tests of one class (with its class-level fixtures), reporting each test through callbacks.
  *
  * This is the only file that touches PHPUnit's internal API. It prints nothing: output of tests,
@@ -80,7 +80,7 @@ use PHPUnit\TextUI\TestSuiteFilterProcessor;
 final class PhpUnitAdapter
 {
     /** @var list<int> PHPUnit major versions boot() accepts */
-    public const SUPPORTED_MAJORS = [11, 12];
+    public const SUPPORTED_MAJORS = [10, 11, 12];
 
     private static bool $booted = false;
 
@@ -168,7 +168,10 @@ final class PhpUnitAdapter
         // As PHPUnit's Application does: issues in the baseline are then marked ignoredByBaseline().
         if ($configuration->source()->useBaseline()) {
             try {
-                ErrorHandler::instance()->useBaseline((new BaselineReader())->read($configuration->source()->baseline()));
+                $baseline = (new BaselineReader())->read($configuration->source()->baseline());
+                // PHPUnit 10 names the method use().
+                $errorHandler = ErrorHandler::instance();
+                method_exists($errorHandler, 'useBaseline') ? $errorHandler->useBaseline($baseline) : $errorHandler->use($baseline);
             } catch (CannotLoadBaselineException $e) {
                 // Reported by build(), so that a refusal of the suite wins over it.
                 $adapter->runnerWarnings[] = $e->getMessage();
@@ -177,7 +180,10 @@ final class PhpUnitAdapter
 
         // Both register their own subscribers, which is impossible once the facade is sealed.
         TestResultFacade::init();
-        DeprecationCollector::init();
+        // New in PHPUnit 11.
+        if (class_exists(DeprecationCollector::class)) {
+            DeprecationCollector::init();
+        }
         $adapter->subscribe();
         EventFacade::instance()->seal();
 
@@ -344,7 +350,8 @@ final class PhpUnitAdapter
                 }
             }
 
-            if (!$this->triggersConfigured) {
+            // Deprecation triggers are new in PHPUnit 11; PHPUnit 10's configuration has none.
+            if (!$this->triggersConfigured && method_exists($configuration->source(), 'deprecationTriggers')) {
                 $this->triggersConfigured = true;
                 $this->configureDeprecationTriggers();
             }
