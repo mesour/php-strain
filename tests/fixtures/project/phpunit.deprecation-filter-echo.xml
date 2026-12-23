@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only. The filter and the resolver print when PHPUnit loads and makes them; they ignore and resolve
+     nothing. PHPUnit 13.5 prints "EchoingFilter.php loaded", "EchoingResolver made", "EchoingFilter made", then
+     reports 2 deprecations, exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap-deprecation-filter.php"
+         failOnDeprecation="true">
+    <testsuites>
+        <testsuite name="deprecation-filter-echo">
+            <directory>tests-deprecation-filter</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+        <deprecationFilters>
+            <deprecationFilter className="Fixture\Echoing\EchoingFilter"/>
+        </deprecationFilters>
+        <issueTriggerResolvers>
+            <issueTriggerResolver className="Fixture\Echoing\EchoingResolver"/>
+        </issueTriggerResolvers>
+    </source>
+</phpunit>

@@ -610,6 +610,20 @@ final class PhpUnitAdapterTest extends TestCase
         );
     }
 
+    /**
+     * Project code the adapter runs to configure deprecation filters and issue trigger resolvers (autoloading the
+     * class, its constructor) prints nothing to the worker's output; the scenario fails on any output.
+     */
+    public function testDeprecationFiltersAndIssueTriggerResolversPrintNothing(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+        $filter = 'Fixture\TestsDeprecationFilter\DeprecationFilterTest';
+
+        $events = $this->scenario('phpunit.deprecation-filter-echo.xml', "\$adapter->build(); return \$run('$filter');");
+
+        self::assertSame(['testKnownDeprecation' => 'warned', 'testOtherDeprecation' => 'warned'], self::endOutcomes($events, $filter));
+    }
+
     /** A deprecation filter or issue trigger resolver PHPUnit 13 cannot use is a runner warning, as in PHPUnit. */
     public function testUnusableDeprecationFiltersAndIssueTriggerResolversFailAsPhpunitsRunDoes(): void
     {

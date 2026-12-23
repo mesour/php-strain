@@ -72,9 +72,9 @@ use PHPUnit\TextUI\Configuration\SourceFilter;
  * current process and runs chosen tests of one class (with its class-level fixtures), reporting each test through
  * callbacks.
  *
- * This and the SuiteFactory implementations are the only files that touch PHPUnit's internal API. It prints nothing: output of tests,
- * hooks, data providers and the bootstrap is discarded. It holds no open resources, so a process
- * forked after build() can call runClass() on its own copy.
+ * This and the SuiteFactory implementations are the only files that touch PHPUnit's internal API. It prints
+ * nothing: output of tests, hooks, data providers and the bootstrap is discarded. It holds no open resources, so a
+ * process forked after build() can call runClass() on its own copy.
  */
 final class PhpUnitAdapter
 {
@@ -125,7 +125,7 @@ final class PhpUnitAdapter
     /** @var list<string> PHPUnit test runner warnings about the configuration not reported yet, see runnerIssues() */
     private array $runnerWarnings = [];
 
-    /** @var array<string, int> how many events of each list of PHPUnit's result runnerIssues() has looked at, by its getter */
+    /** @var array<string, int> by getter: how many events of that list of PHPUnit's result runnerIssues() has seen */
     private array $seenEvents = [];
 
     /**
@@ -210,11 +210,14 @@ final class PhpUnitAdapter
 
         // PHPUnit 13's Application configures these once the facade is sealed and before the suite is built (12 and
         // older: deprecation triggers after building it, see build()).
+        // Silently: looking the classes and functions up autoloads project code, and the constructors are the project's.
         if ($major >= 13) {
             $adapter->triggersConfigured = true;
-            $adapter->configureDeprecationTriggers();
-            $adapter->configureIssueTriggerResolversAndDeprecationFilters();
-            $adapter->warnAsPhpunit13Does();
+            self::silently(static function () use ($adapter): void {
+                $adapter->configureDeprecationTriggers();
+                $adapter->configureIssueTriggerResolversAndDeprecationFilters();
+                $adapter->warnAsPhpunit13Does();
+            });
         }
 
         return $adapter;
@@ -469,8 +472,8 @@ final class PhpUnitAdapter
         $setByInfection = static fn (string $name): bool => $root === null || !$root->hasAttribute('failOn' . $name);
 
         // PHPUnit 13 decides per trigger of a deprecation (its FailurePolicy): failOnDeprecation sets all of them,
-        // failOn{Self,Direct,Indirect}Deprecation and their doNotFailOn* change one; one whose trigger is unknown follows
-        // failOnDeprecation. Before 13 failOnDeprecation decides for all.
+        // failOn{Self,Direct,Indirect}Deprecation and their doNotFailOn* change one; one whose trigger is unknown
+        // follows failOnDeprecation. Before 13 failOnDeprecation decides for all.
         $deprecation = $failsOn('Deprecation');
         $byTrigger = static function (string $trigger) use ($configuration, $deprecation, $major): bool {
             if ($major < 13) {
