@@ -499,6 +499,7 @@ final class PhpUnitAdapter
             'directDeprecation' => $byTrigger('Direct'),
             'indirectDeprecation' => $byTrigger('Indirect'),
             'notice' => $failsOn('Notice'),
+            'emptyTestSuite' => $failsOn('EmptyTestSuite'),
             'incomplete' => $failsOn('Incomplete'),
             'skipped' => $failsOn('Skipped'),
             'phpunitDeprecation' => $failsOn('PhpunitDeprecation'),
@@ -551,6 +552,10 @@ final class PhpUnitAdapter
                 throw new UnsupportedSuite($unsupported);
             }
             $issues = $this->runnerIssues();
+            // PHPUnit runs no test of an empty suite, which fails its run under failOnEmptyTestSuite.
+            if ($tests === [] && $this->failsOn['emptyTestSuite']) {
+                $issues[] = 'No tests executed! (the configuration fails on an empty test suite)';
+            }
             if ($issues !== []) {
                 throw new BaselineFailed($issues);
             }

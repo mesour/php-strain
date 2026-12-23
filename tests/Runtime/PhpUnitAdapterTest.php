@@ -794,6 +794,16 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame([1, 1, []], $result);
     }
 
+    /** An empty test suite fails PHPUnit's run, and the baseline, when failOnEmptyTestSuite is set; otherwise nothing. */
+    public function testEmptyTestSuiteFailsWhereTheConfigurationFailsOnIt(): void
+    {
+        self::assertSame([], $this->scenario('phpunit.empty.xml', 'return $adapter->build();'));
+        self::assertSame(
+            'BaselineFailed: Baseline tests failed: No tests executed! (the configuration fails on an empty test suite)',
+            $this->scenario('phpunit.empty-fails.xml', self::BUILD_FAILURE),
+        );
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {

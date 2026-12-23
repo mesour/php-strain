@@ -394,6 +394,18 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
 
+    /** An empty test suite fails the recording (exit 2) when the configuration fails on it, as PHPUnit's run (exit 1). */
+    public function testEmptyTestSuiteFailsTheRecordingWhenTheConfigurationFailsOnIt(): void
+    {
+        unlink($this->cache . '/cache/recording.json');
+
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.empty-fails.xml');
+
+        self::assertSame(2, $code, "$out\n$err");
+        self::assertStringContainsString("Baseline tests failed:\n  No tests executed! (the configuration fails on an empty test suite)", $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
     /** A PHPUnit error while the suite is built fails the recording (exit 2), naming the test, on every major. */
     public function testPhpunitErrorWhileTheSuiteIsBuiltFailsTheRecording(): void
     {
