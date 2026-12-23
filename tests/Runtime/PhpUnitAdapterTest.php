@@ -60,6 +60,16 @@ final class PhpUnitAdapterTest extends TestCase
         }
         PHP;
 
+    /** Scenario body: builds and returns the class and message of what build() threw, or 'built'. */
+    private const BUILD_FAILURE = <<<'PHP'
+        try {
+            $adapter->build();
+        } catch (\Strain\Runtime\BaselineFailed | \Strain\Runtime\UnsupportedSuite $e) {
+            return (new \ReflectionClass($e))->getShortName() . ': ' . $e->getMessage();
+        }
+        return 'built';
+        PHP;
+
     /**
      * Scenario helper: runs one class and records start/end events in callback order;
      * $ok holds what the last runClass() returned.
@@ -182,9 +192,8 @@ final class PhpUnitAdapterTest extends TestCase
     /** A baseline PHPUnit cannot read makes it warn, which fails every run of the suite, as the baseline run must too. */
     public function testUnreadableBaselineFailsAsPhpunitsRunDoes(): void
     {
-        $message = $this->scenario('phpunit.baseline-missing.xml', 'return "booted";');
+        $message = $this->scenario('phpunit.baseline-missing.xml', self::BUILD_FAILURE);
 
-        self::assertIsString($message);
         self::assertStringContainsString('Baseline tests failed', $message);
         self::assertStringContainsString('Cannot read baseline', $message);
     }
@@ -200,17 +209,24 @@ final class PhpUnitAdapterTest extends TestCase
     /** An undeclared deprecation trigger makes PHPUnit warn, which fails every run of the suite. */
     public function testUndeclaredDeprecationTriggerFailsAsPhpunitsRunDoes(): void
     {
-        $message = $this->scenario('phpunit.deprecation-trigger-undeclared.xml', <<<'PHP'
-            try {
-                $adapter->build();
-            } catch (\Strain\Runtime\BaselineFailed $e) {
-                return $e->getMessage();
-            }
-            return 'built';
-            PHP);
+        $message = $this->scenario('phpunit.deprecation-trigger-undeclared.xml', self::BUILD_FAILURE);
 
         self::assertStringContainsString('Baseline tests failed', $message);
         self::assertStringContainsString('Fixture\TestsDeprecationTrigger\undeclared cannot be configured as a deprecation trigger', $message);
+    }
+
+    /**
+     * A suite php-strain refuses (exit 3) is refused even when PHPUnit would also warn about its configuration
+     * (exit 2): the refusal is what the user has to fix first.
+     */
+    public function testUnsupportedFeatureWinsOverPhpunitWarningsAboutTheConfiguration(): void
+    {
+        foreach (['phpunit.unsupported-trigger.xml', 'phpunit.unsupported-baseline.xml'] as $config) {
+            $message = $this->scenario($config, self::BUILD_FAILURE);
+
+            self::assertStringStartsWith('UnsupportedSuite: ', $message, $config);
+            self::assertStringContainsString('the PHPT test', $message, $config);
+        }
     }
 
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
@@ -422,7 +438,7 @@ final class PhpUnitAdapterTest extends TestCase
 
     /**
      * Boots the adapter over a fixture config in a fresh PHP process, runs $body and returns its result,
-     * or the message of the UnsupportedSuite or BaselineFailed that boot() threw. Fails when the process prints anything
+     * or the message of the UnsupportedSuite that boot() threw. Fails when the process prints anything
      * or exits abnormally.
      *
      * @param string|null $autoload code loaded instead of the fixture project's autoloader
@@ -449,7 +465,7 @@ final class PhpUnitAdapterTest extends TestCase
                 require %s;
                 try {
                     $adapter = \Strain\Runtime\PhpUnitAdapter::boot(%s);
-                } catch (\Strain\Runtime\UnsupportedSuite | \Strain\Runtime\BaselineFailed $e) {
+                } catch (\Strain\Runtime\UnsupportedSuite $e) {
                     file_put_contents(%s, json_encode($e->getMessage(), JSON_THROW_ON_ERROR));
                     return;
                 }

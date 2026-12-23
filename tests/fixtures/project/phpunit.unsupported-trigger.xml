@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A PHPT test, which the in-process runner does not support, and an undeclared deprecation trigger, which PHPUnit warns about:
+     the refusal wins. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="unsupported">
+            <directory suffix=".phpt">tests-unsupported</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+        <deprecationTrigger>
+            <function>Fixture\TestsDeprecationTrigger\undeclared</function>
+        </deprecationTrigger>
+    </source>
+</phpunit>

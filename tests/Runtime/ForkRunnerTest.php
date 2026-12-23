@@ -227,6 +227,19 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
+    /** An unsupported feature (exit 3) wins over a configuration PHPUnit warns about (exit 2). */
+    public function testUnsupportedFeatureWinsOverPhpunitWarningsInTheRecording(): void
+    {
+        unlink($this->cache . '/cache/recording.json');
+        foreach (['phpunit.unsupported-trigger.xml', 'phpunit.unsupported-baseline.xml'] as $config) {
+            [$code, $out, $err] = $this->worker(['record'], config: $config);
+
+            self::assertSame(3, $code, "$config:\n$out\n$err");
+            self::assertStringContainsString('the PHPT test', $err, $config);
+            self::assertFileDoesNotExist($this->cache . '/cache/recording.json', $config);
+        }
+    }
+
     /**
      * A child runs the class-level hooks of every class it selects, so their time is part of the timeout:
      * the recording keeps each class's overhead and the plan adds it with the same factor as the tests.

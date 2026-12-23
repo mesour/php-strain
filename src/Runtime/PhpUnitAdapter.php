@@ -111,6 +111,9 @@ final class PhpUnitAdapter
     /** Whether the first build() configured the deprecation triggers. */
     private bool $triggersConfigured = false;
 
+    /** @var list<string> PHPUnit test runner warnings about the configuration, see failOnRunnerWarnings() */
+    private array $runnerWarnings = [];
+
     /**
      * @param array<string, bool> $failsOn issue kind => whether it makes PHPUnit's run fail, see failingIssues()
      */
@@ -125,7 +128,6 @@ final class PhpUnitAdapter
      * Loads the configuration and bootstrap and seals PHPUnit's event system; once per process.
      *
      * @throws UnsupportedSuite when the project has no PHPUnit or one of a major version not supported
-     * @throws BaselineFailed when PHPUnit cannot read the baseline of issues and so would fail every run
      */
     public static function boot(string $phpunitXmlPath): self
     {
@@ -169,7 +171,8 @@ final class PhpUnitAdapter
             try {
                 ErrorHandler::instance()->useBaseline((new BaselineReader())->read($configuration->source()->baseline()));
             } catch (CannotLoadBaselineException $e) {
-                $adapter->failOnRunnerWarnings([$e->getMessage()]);
+                // Reported by build(), so that a refusal of the suite wins over it.
+                $adapter->runnerWarnings[] = $e->getMessage();
             }
         }
 
@@ -186,13 +189,12 @@ final class PhpUnitAdapter
      * PHPUnit warns about some configuration problems once per run (test runner warnings); such a warning
      * fails every run of the suite unless the configuration says otherwise, so the baseline run fails.
      *
-     * @param list<string> $warnings
      * @throws BaselineFailed
      */
-    private function failOnRunnerWarnings(array $warnings): void
+    private function failOnRunnerWarnings(): void
     {
-        if ($warnings !== [] && $this->failsOn['phpunitWarning']) {
-            throw new BaselineFailed(array_map(static fn (string $w): string => "PHPUnit test runner warning: $w", $warnings));
+        if ($this->runnerWarnings !== [] && $this->failsOn['phpunitWarning']) {
+            throw new BaselineFailed(array_map(static fn (string $w): string => "PHPUnit test runner warning: $w", $this->runnerWarnings));
         }
     }
 
@@ -200,12 +202,12 @@ final class PhpUnitAdapter
      * Hands the configured deprecation triggers that exist to PHPUnit's error handler, as PHPUnit's
      * Application does once the test suite is built (test files may declare them).
      *
-     * @throws BaselineFailed when one does not exist, as PHPUnit then warns and fails the run
+     * Those that do not exist become runner warnings, as in PHPUnit.
      */
     private function configureDeprecationTriggers(): void
     {
         $triggers = ['functions' => [], 'methods' => []];
-        $warnings = [];
+        $warnings = &$this->runnerWarnings;
         $configured = $this->configuration->source()->deprecationTriggers();
 
         foreach ($configured['functions'] as $function) {
@@ -231,7 +233,6 @@ final class PhpUnitAdapter
         if ($triggers !== ['functions' => [], 'methods' => []]) {
             ErrorHandler::instance()->useDeprecationTriggers($triggers);
         }
-        $this->failOnRunnerWarnings($warnings);
     }
 
     /**
@@ -278,7 +279,8 @@ final class PhpUnitAdapter
      * @return array<class-string, list<string>> class => test ids in PHPUnit order
      * @throws UnsupportedSuite when the suite needs process isolation, runs PHPT tests or configures
      *                          extensions, which only PHPUnit's own runner provides
-     * @throws BaselineFailed when a configured deprecation trigger does not exist (first build only)
+     * @throws BaselineFailed when PHPUnit warns about the configuration (an unreadable baseline, an undeclared
+     *                        deprecation trigger) and so fails every run; a refusal (UnsupportedSuite) wins
      */
     public function build(): array
     {
@@ -326,6 +328,7 @@ final class PhpUnitAdapter
             if ($unsupported !== []) {
                 throw new UnsupportedSuite($unsupported);
             }
+            $this->failOnRunnerWarnings();
 
             $this->dependencies = $this->resolveDependencies($tests);
             $this->stoppedAtBuild = TestResultFacade::shouldStop();
