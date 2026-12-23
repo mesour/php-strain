@@ -1280,14 +1280,6 @@ final class ForkRunnerTest extends TestCase
         self::assertMatchesRegularExpression('/^[.MTE]{' . count($plan['toRun']) . '}\n$/', $err);
     }
 
-    /**
-     * Runs the mutate mode with four jobs and a limit of 1 s (the worker's own default is 10 s), so that each looping
-     * mutant of the main fixture costs a 1 s alarm, twice; a --timeout in $options replaces it (the last one counts).
-     *
-     * @param list<string> $options
-     * @param array<string, string> $env
-     * @return array<int, string>
-     */
     /** Compiles the fixture source $source (in src/) in place of what setUp() compiled. */
     private function compile(string $source): void
     {
@@ -1301,6 +1293,14 @@ final class ForkRunnerTest extends TestCase
         $this->mutants = json_decode((string) file_get_contents($this->cache . '/cache/manifest.json'), true)['mutants'];
     }
 
+    /**
+     * Runs the mutate mode with four jobs and a limit of 1 s (the worker's own default is 10 s), so that each looping
+     * mutant of the main fixture costs a 1 s alarm, twice; a --timeout in $options replaces it (the last one counts).
+     *
+     * @param list<string> $options
+     * @param array<string, string> $env
+     * @return array<int, string>
+     */
     private function mutate(array $options = [], array $env = [], string $config = self::CONFIG): array
     {
         [$code, $out, $err] = $this->worker(['mutate', '--jobs=4', '--no-progress', '--timeout=1', ...$options], $env, $config);
