@@ -1097,36 +1097,39 @@ final class ForkRunnerTest extends TestCase
     }
 
     /** A project on a PHPUnit major the runtime does not support (here 9.6, whose Version has no majorVersionNumber()) ends both modes with exit 3 and writes nothing. */
-    public function testUnsupportedPhpunitMajorExitsWithCode3InBothModes(): void
+    /** Another major, or a 10.x or 11.x below the minimum minor, is refused with exit 3 in both modes. */
+    public function testUnsupportedPhpunitVersionExitsWithCode3InBothModes(): void
     {
-        $project = $this->cache . '/phpunit-9';
-        mkdir($project . '/vendor', recursive: true);
-        file_put_contents($project . '/phpunit.xml', '<phpunit/>');
-        file_put_contents($project . '/vendor/autoload.php', <<<'PHP'
-            <?php
-            namespace PHPUnit\Runner;
-            final class Version
-            {
-                public static function id(): string { return '9.6.0'; }
-                public static function series(): string { return '9.6'; }
-                public static function getVersionString(): string { return 'PHPUnit 9.6.0 by Sebastian Bergmann and contributors.'; }
-            }
-            PHP);
         // A cache with no recording for the record mode; the one setUp() recorded for the mutate mode.
         $recordCache = $this->cache . '/record-cache';
         mkdir($recordCache);
         copy($this->cache . '/cache/manifest.json', $recordCache . '/manifest.json');
 
-        foreach ([['record', $recordCache, 'recording.json'], ['mutate', $this->cache . '/cache', 'results.json']] as [$mode, $cache, $output]) {
-            $options = $mode === 'mutate' ? ['--jobs=2', '--no-progress'] : [];
-            [$code, $out, $err] = self::php(
-                [self::root() . '/bin/strain-worker', $mode, $project, 'phpunit.xml', $cache, ...$options],
-                ['-d', 'opcache.enable_cli=0'],
-            );
+        foreach (['9.6.0', '10.4.2'] as $version) {
+            $project = $this->cache . '/phpunit-' . $version;
+            mkdir($project . '/vendor', recursive: true);
+            file_put_contents($project . '/phpunit.xml', '<phpunit/>');
+            file_put_contents($project . '/vendor/autoload.php', sprintf(<<<'PHP'
+                <?php
+                namespace PHPUnit\Runner;
+                final class Version
+                {
+                    public static function id(): string { return '%1$s'; }
+                    public static function getVersionString(): string { return 'PHPUnit %1$s by Sebastian Bergmann and contributors.'; }
+                }
+                PHP, $version));
 
-            self::assertSame(3, $code, "$mode:\n$out\n$err");
-            self::assertStringContainsString('PHPUnit 9.6.0 is not supported; php-strain supports PHPUnit 10, 11, 12.', $err, $mode);
-            self::assertFileDoesNotExist($cache . '/' . $output, $mode);
+            foreach ([['record', $recordCache, 'recording.json'], ['mutate', $this->cache . '/cache', 'results.json']] as [$mode, $cache, $output]) {
+                $options = $mode === 'mutate' ? ['--jobs=2', '--no-progress'] : [];
+                [$code, $out, $err] = self::php(
+                    [self::root() . '/bin/strain-worker', $mode, $project, 'phpunit.xml', $cache, ...$options],
+                    ['-d', 'opcache.enable_cli=0'],
+                );
+
+                self::assertSame(3, $code, "$version $mode:\n$out\n$err");
+                self::assertStringContainsString("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12.", $err, "$version $mode");
+                self::assertFileDoesNotExist($cache . '/' . $output, "$version $mode");
+            }
         }
     }
 

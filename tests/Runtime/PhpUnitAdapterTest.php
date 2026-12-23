@@ -51,6 +51,18 @@ final class PhpUnitAdapterTest extends TestCase
         }
         PHP;
 
+    /** The Version class of a PHPUnit 10 or 11 minor below the supported one. */
+    private const PHPUNIT_MINOR_AUTOLOAD = <<<'PHP'
+        <?php
+        namespace PHPUnit\Runner;
+        final class Version
+        {
+            public static function id(): string { return '%1$s'; }
+            public static function majorVersionNumber(): int { return (int) explode('.', '%1$s')[0]; }
+            public static function getVersionString(): string { return 'PHPUnit %1$s by Sebastian Bergmann and contributors.'; }
+        }
+        PHP;
+
     /** The Version class of PHPUnit 5 and older, before namespaces. */
     private const PHPUNIT_5_AUTOLOAD = <<<'PHP'
         <?php
@@ -353,7 +365,17 @@ final class PhpUnitAdapterTest extends TestCase
         foreach (['9.6.0' => self::PHPUNIT_9_AUTOLOAD, '14.0.1' => self::PHPUNIT_14_AUTOLOAD, '5.7.27' => self::PHPUNIT_5_AUTOLOAD] as $version => $autoload) {
             $message = $this->scenario('phpunit.xml', 'return "booted";', $autoload);
 
-            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10, 11, 12.", $message, $version);
+            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12.", $message, $version);
+        }
+    }
+
+    /** Of PHPUnit 10 and 11 only the last minor is supported; an earlier one is refused, naming the minimum. */
+    public function testPhpunitMinorBelowTheMinimumIsRefusedAtBoot(): void
+    {
+        foreach (['10.4.2', '10.0.0', '11.4.4'] as $version) {
+            $message = $this->scenario('phpunit.xml', 'return "booted";', sprintf(self::PHPUNIT_MINOR_AUTOLOAD, $version));
+
+            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12.", $message, $version);
         }
     }
 
@@ -361,7 +383,7 @@ final class PhpUnitAdapterTest extends TestCase
     {
         $message = $this->scenario('phpunit.xml', 'return "booted";', '<?php');
 
-        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 10, 11, 12.', $message);
+        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 10.5, 11.5, 12.', $message);
     }
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void

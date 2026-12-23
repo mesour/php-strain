@@ -83,6 +83,9 @@ final class PhpUnitAdapter
     /** @var list<int> PHPUnit major versions boot() accepts */
     public const SUPPORTED_MAJORS = [10, 11, 12];
 
+    /** @var array<int, int> major => its lowest supported minor, for the majors not supported from .0 */
+    private const MINIMUM_MINORS = [10 => 5, 11 => 5];
+
     private static bool $booted = false;
 
     /** @var array<class-string, TestSuite> class suites from the last build() not run yet */
@@ -131,7 +134,8 @@ final class PhpUnitAdapter
     /**
      * Loads the configuration and bootstrap and seals PHPUnit's event system; once per process.
      *
-     * @throws UnsupportedSuite when the project has no PHPUnit or one of a major version not supported
+     * @throws UnsupportedSuite when the project has no PHPUnit or one of a version not supported (another major,
+     *                          or a minor below MINIMUM_MINORS)
      */
     public static function boot(string $phpunitXmlPath): self
     {
@@ -141,10 +145,12 @@ final class PhpUnitAdapter
         $version = match (true) {
             class_exists(Version::class) => Version::id(),
             class_exists('PHPUnit_Runner_Version') => \PHPUnit_Runner_Version::id(),
-            default => throw UnsupportedSuite::phpunitVersion(null, self::SUPPORTED_MAJORS),
+            default => throw UnsupportedSuite::phpunitVersion(null, self::supportedVersions()),
         };
-        if (!in_array((int) explode('.', $version)[0], self::SUPPORTED_MAJORS, true)) {
-            throw UnsupportedSuite::phpunitVersion($version, self::SUPPORTED_MAJORS);
+        $parts = explode('.', $version);
+        $major = (int) $parts[0];
+        if (!in_array($major, self::SUPPORTED_MAJORS, true) || (int) ($parts[1] ?? 0) < (self::MINIMUM_MINORS[$major] ?? 0)) {
+            throw UnsupportedSuite::phpunitVersion($version, self::supportedVersions());
         }
 
         if (self::$booted) {
@@ -189,6 +195,15 @@ final class PhpUnitAdapter
         EventFacade::instance()->seal();
 
         return $adapter;
+    }
+
+    /** @return list<string> the supported versions as the refusal names them: "10.5" (10.5 and later 10.x), "12" (any 12.x) */
+    private static function supportedVersions(): array
+    {
+        return array_map(
+            static fn (int $major): string => isset(self::MINIMUM_MINORS[$major]) ? $major . '.' . self::MINIMUM_MINORS[$major] : (string) $major,
+            self::SUPPORTED_MAJORS,
+        );
     }
 
     /**

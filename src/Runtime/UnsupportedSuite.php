@@ -17,17 +17,17 @@ final class UnsupportedSuite extends \RuntimeException
     }
 
     /**
-     * The project's PHPUnit is missing or of a major version the runtime does not support.
+     * The project's PHPUnit is missing or of a version the runtime does not support.
      *
      * @param string|null $version the full version, null when the project has no PHPUnit
-     * @param list<int> $supported
+     * @param list<string> $supported each a major ("12", any 12.x) or the lowest supported minor of one ("10.5")
      */
     public static function phpunitVersion(?string $version, array $supported): self
     {
-        $majors = implode(', ', $supported);
+        $versions = implode(', ', $supported);
 
         return $version === null
-            ? new self(['PHPUnit'], "PHPUnit is not installed in the project; php-strain needs PHPUnit $majors.")
-            : new self(["PHPUnit $version"], "PHPUnit $version is not supported; php-strain supports PHPUnit $majors.");
+            ? new self(['PHPUnit'], "PHPUnit is not installed in the project; php-strain needs PHPUnit $versions.")
+            : new self(["PHPUnit $version"], "PHPUnit $version is not supported; php-strain supports PHPUnit $versions.");
     }
 }
