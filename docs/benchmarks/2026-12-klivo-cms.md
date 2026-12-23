@@ -617,8 +617,9 @@ vkládá kořen pořád znovu, smyčka nekončí a pole roste, dokud `memory_lim
 - **Proč v dřívějších bězích celé sady vyšel `killed`, když samotný vyprší, vysvětlené není.**
 
 Seznam pro `--ignore` při srovnání se skutečnými časy je teď
-`76349472,46202915,6619163,6619171,852415`. *Stav po `daca667` (23. 12. 2026, odpoledne):* po opakování vypršených mutantů
-`76349472,46202915,852415`, viz oddíl „Opakování vypršených mutantů: výsledek“.
+`76349472,46202915,6619163,6619171,852415`. *Stav po `daca667` (23. 12. 2026, odpoledne):* beze změny, k tomu
+85917746–85917754; 6619163, 6619171 a 85917746–85917754 jen prozatímně, viz oddíl „Opakování vypršených
+mutantů: výsledek“.
 
 ### Skupinové zdržení sousedních mutantů (otevřený problém)
 
@@ -644,8 +645,9 @@ pozorování, ne důkaz, že kontroly s jevem nesouvisí.
   nevzorkoval.
 
 Příčina je neznámá. Kandidát na nápravu viz „Pro další plán“ níže. *Stav po `daca667` (23. 12. 2026, odpoledne):* příčina dál
-neznámá, ale výsledek už na ní nezávisí: vypršený mutant se na konci běhu pustí znovu sám (oddíl
-„Opakování vypršených mutantů: výsledek“).
+neznámá. Vypršený mutant se teď na konci běhu pustí znovu sám, ale ve třech bězích po změně ke skupinovému
+zdržení nedošlo, takže z nich nevyplývá, jestli by ho opakování napravilo (oddíl „Opakování vypršených
+mutantů: výsledek“).
 
 ### Náklady kontrol, které změřené nejsou
 
@@ -670,8 +672,8 @@ Na klivo-cms se neprojevují (sedm vynechaných testů, žádné závislosti, za
   posouvá zátěž od kontrol na začátku fáze.
 - Kandidát na nápravu, **nerozhodnutý**: mutanty, kteří skončili `timeout`, na konci běhu pustit znovu, každého
   samotného. Pokryl by obojí, skupinové zdržení sousedních mutantů i posun raných pozic k `timeout` během
-  kontrol. *Stav po `daca667` (23. 12. 2026, odpoledne):* **vyřešeno** takto (`daca667`, oddíl „Opakování vypršených mutantů:
-  výsledek“).
+  kontrol. *Stav po `daca667` (23. 12. 2026, odpoledne):* **zavedeno, přínos neprokázán** (`daca667`, oddíl
+  „Opakování vypršených mutantů: výsledek“).
 
 Co změřené není: čas kontrol zvlášť, příčina skupinového zdržení, vliv obou vzorkovačů na časy, víc než
 dva měřené běhy (žádné mediány), Automations (nepřeměřené), náklady kontrol mimo klivo-cms (oddíl výše),
@@ -686,7 +688,9 @@ samém konci fáze mutací ještě jednou, sám (nežije žádný jiný potomek)
 tento výsledek. Mutant s testy delšími než limit se neopakuje, s `--jobs=1` se neopakuje nic. Postup jako
 23. 12. (obraz `strain-bench-pcov-noxdebug`, 9 procesů, každý běh v novém kontejneru, běhy po sobě), záznamy
 měřených běhů ve 13:13–13:35 SEČ. Vedle běžel vzorkovač procesů (`docker top` z hostitele každé 2 s, jen
-počet potomků workeru a jejich stáří), jediný zdroj ceny opakování; jeho režie změřená není. Výstupy:
+počet potomků workeru a jejich stáří), jediný zdroj ceny opakování; jeho režie změřená není. Plán počítal
+s během bez vzorkovačů; tento lehký vzorkovač po 2 s běžel přesto, kvůli měření ceny (jeho první verze byla
+restartována ještě před měřeným úsekem). Výstupy:
 `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task-rerun/`.
 
 ### Ověření stejné práce: jen fáze mutací nad záznamem výchozího stavu
@@ -697,7 +701,7 @@ polích totožných, 1642 souborů), `strain-worker mutate` s 9 procesy přímo 
 
 `bench/same-run.php baseline-main/unit-1 <běh>`: body testů 0, body mimo testy 0, plán bez `--precise` i s ním 0,
 stavy 0 – **„Identical.“ bez jakéhokoli `--ignore`** (exit 0). Na rozdíl od 23. 12. vyšel i 852415 `killed`
-jako ve výchozím stavu.
+jako ve výchozím stavu – v rozporu s očekáváním návrhu (stabilní `timeout`), viz „Stavy“.
 
 ### Celá unit sada, rozpad fází (9 procesů)
 
@@ -725,8 +729,10 @@ Spočteno pro srovnání: součet alarmů mutantů, kteří vypršeli i při opa
 rozdíl jsou forky a mutanti, kteří při opakování doběhli.
 
 **Zbytek nárůstu vysvětlený není.** Fáze mutací je proti 23. 12. delší o 124–139 s (běh 1) a 157–172 s (běh 2),
-opakování z toho dělá asi 100 s. Část prvních pokusů tedy trvala asi 568 s a 606 s (spočteno: doba mutace minus
-opakování) proti 533–548 s celé fáze mutací 23. 12. V ověřovacím běhu ten zbytek není (první pokusy asi 536 s
+opakování z toho dělá asi 104 s a 99 s; nevysvětlený zbytek je tedy asi 20–35 s (běh 1) a 58–73 s (běh 2),
+dohromady 20–73 s. První pokusy jako celek tedy trvaly přibližně 568 s a 606 s (spočteno: doba mutace minus
+opakování; přibližně proto, že úsek opakování obsahuje i dobíhání posledních prvních pokusů) proti 533–548 s
+celé fáze mutací 23. 12. V ověřovacím běhu ten zbytek není (první pokusy asi 536 s
 proti 530,80 s 23. 12.). Běh 2 byl pomalejší i v kompilaci (55,72 s proti 45–50 s) a skončil s vyšším
 load average; že jde o zátěž stroje, je domněnka, neměřeno. Dva jednotlivé běhy nestačí na tvrzení, že
 změna zpomaluje i první pokusy; v kódu pro to důvod nevidím.
@@ -742,11 +748,12 @@ Worker opakování nevypisuje a stav prvního pokusu se nikam neukládá. Z vlas
 | – `timeout` a `recorded < timeout` = opakován a vypršel znovu (spočteno) | 43 | 43 | 43 |
 | – testy delší než limit, neopakován (spočteno) | 208 | 208 | 208 |
 | různí potomci v úseku opakování (vzorkovač, dolní mez) | 43 | 47 | 43 |
-| opakovaní, kteří změnili stav (odhad = potomci − 43) | aspoň 0 | aspoň 4 | aspoň 0 |
+| opakovaní, kteří změnili stav (odhad = potomci − 43) | aspoň 0 | aspoň 3–4 | aspoň 0 |
 
 Z 43 opakovaných a znovu vypršelých má 41 alarm 2 s (limit 1,00–1,25 s, skutečné nekonečné smyčky), po
 jednom 4 s a 7–8 s. Kteří mutanti při opakování stav změnili, z výsledků vidět není: vyjdou jako běžné
-`killed`/`escaped`. Návrh čekal 44–54 opakování; spodní konec sedí, horní ne, protože v těchto bězích
+`killed`/`escaped`. Jediný doklad je tedy vzorkovaná dolní mez 0 / aspoň 3–4 / 0 mutantů, jejichž stav
+opakování změnilo („4“ v běhu 1 může zahrnovat jednoho osamělého potomka prvního pokusu, proto „aspoň 3–4“). Návrh čekal 44–54 opakování; spodní konec sedí, horní ne, protože v těchto bězích
 nevypršelo skupinové zdržení ani 46202915 (u 23. 12. běh 1 by se opakovalo 11 mutantů navíc).
 
 ### Stavy
@@ -772,29 +779,53 @@ Sledovaní mutanti ve všech bězích (výchozí 1 a 2, 22. 12. ověřovací, 1,
 
 | id | limit (alarm) teď | stavy | poznámka |
 |---|---|---|---|
-| 852415 | 1,00–1,01 s (2 s) | killed ×5, timeout ×4 (všechny běhy s kontrolami před opakováním), **killed ×3** | návrh čekal `timeout`: sám worker s `--jobs=1` vyprší 3× ze 3 (2,24–2,30 s). Opakování v plném workeru ale končí `killed`; nejspíš proto, že dítě teplého rodiče dojde k `memory_limit` dřív (domněnka, neměřeno). Že se v těchto bězích vůbec opakoval, je odhad (první pokus se neukládá) |
+| 852415 | 1,00–1,01 s (2 s) | killed ×5, timeout ×4 (všechny běhy s kontrolami před opakováním), **killed ×3** | **pozorovaný výsledek (`killed` 3 ze 3) je v rozporu s očekáváním návrhu** (stabilní `timeout`; sám worker s `--jobs=1` vyprší 3× ze 3, 2,24–2,30 s). Jestli se opakoval, vidět není (viz níže) |
 | 46202915 | 2,00 / 2,09 s (2 / 3 s) | killed, kromě 22. 12. běh 1 a 23. 12. běh 1 (`timeout`, alarm 2 s); teď killed ×3 | hrana limitu: sám 1,87–1,92 s; s alarmem 2 s v běhu 1 tentokrát `killed` |
 | 76349472 | 1,00 s (2 s) | killed, kromě výchozího běhu 2 (`timeout`); teď killed ×3 | závod paměti s alarmem |
 | 6619163, 6619171 | 1,46 / 1,56 s (2 s) | escaped ve všech během celé sady; teď escaped ×3 | dřívější skupinové zdržení (jen v pokusu) |
-| 85917746 (a 85917747–54) | 1,67 / 1,77 s (2 s) | escaped, kromě 23. 12. běh 1 (`timeout`, skupina 9); teď escaped ×3 | skupinové zdržení; teď by se skupina opakovala |
+| 85917746 (a 85917747–54) | 1,67 / 1,77 s (2 s) | escaped, kromě 23. 12. běh 1 (`timeout`, skupina 9); teď escaped ×3 | skupinové zdržení; v těchto bězích nenastalo, takže opakování nebylo vyzkoušeno |
 
-Doporučený `--ignore` pro srovnání celé sady se skutečnými časy: **`76349472,46202915,852415`** – mutanti,
-o jejichž stavu i samotných rozhoduje závod s alarmem, takže je opakování neusměrní. 6619163, 6619171 a
-85917746–54 z něj vypadávají: zdrželi se jen vedle jiných potomků a to teď řeší opakování. Ve třech
+**852415 podrobněji.** Že se v těchto bězích opakoval, vidět není: stav prvního pokusu se neukládá. Vzorkovač
+viděl v úseku opakování ověřovacího běhu i běhu 2 přesně 43 pidů potomků, tytéž 43, které znovu vypršely;
+opakování 852415 by bylo 44. potomkem. Buď bylo tak krátké, že spadlo mezi dva vzorky (2 s), nebo se
+neopakoval a `killed` skončil už první pokus. Data to neodliší. Vysvětlení ze závěrečné revize, **domněnka**:
+potomek forkovaný z teplého rodiče zdědí jeho haldu, ta se počítá do `memory_limit`, a smyčka proto dojde
+k limitu dřív než v samostatné reprodukci s téměř prázdným rodičem. Změřeno jen v syntetickém skriptu:
+0,74–1,12 s z prázdného rodiče, 0,30–0,34 s z rodiče, který drží 600 MB. Důsledek: „sám“ je definováno pro
+každé nastavení zvlášť (teplý worker proti `--no-warm`); týž mutant může teple vyjít `killed` a s `--no-warm`
+`timeout`.
+
+Doporučený `--ignore` pro srovnání celé sady se skutečnými časy:
+**`76349472,46202915,852415,6619163,6619171,85917746,…,85917754`**. U 76349472, 46202915 a 852415 rozhoduje
+o stavu i samotných závod s alarmem, takže je opakování neusměrní. 6619163, 6619171 a 85917746–85917754 tam
+zůstávají **prozatímně**: zdrželi se jen vedle jiných potomků, ale jestli to opakování napraví, tyto běhy
+neukázaly. Stavy se shodovaly s výchozím stavem ve 3 ze 3 bězích a skupinové zdržení v nich nenastalo;
+protože se stav prvního pokusu neukládá, neukazují tyto běhy přínos opakování ani jeho absenci. Ve třech
 bězích po změně nebyl potřeba žádný `--ignore`; to jsou tři jednotlivé běhy, ne důkaz, že hrany zmizely.
 Pro ověření jen fáze mutací nad uloženým záznamem `--ignore` nepotřeba.
 
 ### Co se mění v „Pro další plán“
 
-- Opakování vypršených mutantů je **vyřešené** (`daca667`); skupinové zdržení sousedních mutantů a posun
-  raných pozic k `timeout` během kontrol už stavy neovlivnily (tři jednotlivé běhy). Příčina zdržení
-  neznámá dál.
+- Opakování vypršených mutantů je **zavedeno, přínos neprokázán** (`daca667`). Stavy se shodovaly
+  s výchozím stavem ve 3 ze 3 bězích a skupinové zdržení v nich nenastalo; stav prvního pokusu se neukládá,
+  takže tyto běhy neukazují přínos opakování ani jeho absenci. Jediný doklad je vzorkovaná dolní mez
+  0 / aspoň 3–4 / 0 mutantů, jejichž stav opakování změnilo. Příčina zdržení neznámá dál.
 - **Nerozhodnuté:** mutanty, jejichž testy jsou samy delší než limit, rozhodnout předem bez spuštění. Na
   klivo-cms jich je 208 (ve všech třech bězích), každý čeká 10 s do stropu, při 9 procesech asi 230 s fáze
   mutací (spočteno v návrhu, neměřeno). Otevřené je, jak je hlásit (dnes `timeout`, tedy „zachycen“,
   ačkoli ho nic nezachytilo) – otázka pro uživatele.
 - Cena opakování asi 100 s na běh je z velké části 41 skutečných nekonečných smyček s alarmem 2 s, které
   čekají podruhé. Jestli by stálo za to je od ostatních odlišit, nerozhodnuto.
+- **Nerozhodnuto:** vynucovat přesný limit z rodiče místo alarmu po celých sekundách. Spočtená úspora asi
+  31–41 s z ≈100 s opakování; změní ale, kteří mutanti vyprší (každý, kdo dnes doběhne mezi limitem a
+  dalším celým číslem sekund, bude `timeout`), takže stavy by se od dnešních lišily.
+- **Nerozhodnuto:** běh jen fáze mutací se `STRAIN_TRACE` (stopa vypršení a opakování, `bench/README.md`),
+  který ukáže, co opakování mění a jestli se 852415 opakuje.
+- **Nerozhodnuto:** jestli i potomek ukončený cizím SIGKILL (`error`, např. OOM killer systému) má dostat
+  opakování o samotě.
+- Změřené fakty ze závěrečné revize: PHP 8.4 nemá časovač pod sekundu (`pcntl_setitimer` chybí); čas CPU
+  potomka souboj o paměť neodhalí (potomek zpomalený víc než dvakrát sousedy, kteří přehazují paměť, má
+  pořád CPU/wall 0,95), takže pravidlo „opakovat jen při nedostatku CPU“ není spolehlivé.
 
 Co změřené není: mediány (každý údaj je jeden běh), stav prvního pokusu jednotlivých mutantů, kteří opakovaní
 mutanti změnili stav, příčina delších prvních pokusů v obou měřených bězích, režie vzorkovače, Automations
@@ -866,4 +897,4 @@ ladilo pět oprav popsaných výše, a veřejné projekty z kap. 8 specifikace z
 | celá unit sada, zrychlení ≥ 5× | **neprokázáno** (měřeno před opravami): Infection nedoběhl (paměť), doložená dolní mez 1,69×; php-strain 1390 s, z toho záznam 634 s |
 | celá unit sada po levnějším záznamu (design 2026-12-22) | záznam 250 / 259 s (cíl ≤ 300 s splněn), do prvního výsledku 11,6 / 11,9 s (cíl ≤ 30 s splněn), celkem 837 / 849 s proti 1545 / 1576 s (dva běhy, 9 procesů); stavy a plán totožné s výchozím stavem, jediný rozdíl 46202915 na hraně limitu |
 | celá unit sada s kontrolou vynechaných testů (design 2026-12-23) | 8 kontrol (7 vynechaných testů + kontrola 0), všechny prošly, exit 0; do prvního výsledku 11,4 / 13,8 s (cíl ≤ 30 s splněn), celkem 831 / 865 s proti 837 / 849 s (dva jednotlivé běhy, 9 procesů); celkový čas jeden běh pod, jeden nad oběma běhy z 22. 12., úsporu ani zdražení nedokládá; jen fáze mutací nad záznamem výchozího stavu: body a plán totožné, jediný rozdíl stavu 852415 (`timeout` ve všech 4 bězích s kontrolami, `killed` v 5 předchozích; nejspíš důsledek rozvrhu, kdy rané pozice plánu běží vedle kontrol, neměřeno); otevřené: skupinové zdržení sousedních mutantů, potvrzení u 852415 |
-| celá unit sada s opakováním vypršených mutantů (design 2026-12-24) | jen fáze mutací nad záznamem výchozího stavu totožná bez `--ignore`; dva měřené běhy: stavy totožné s výchozím stavem i mezi sebou (body a plán liší jen denní doba projektu), 43 mutantů opakovaných a znovu vypršelých, 208 neopakovaných; opakování asi 104 / 99 s (vzorkovač), celkem 966 / 1021 s proti 831 / 865 s (dva jednotlivé běhy, 9 procesů; asi 20–60 s nárůstu mimo opakování nevysvětleno) |
+| celá unit sada s opakováním vypršených mutantů (design 2026-12-24) | jen fáze mutací nad záznamem výchozího stavu totožná bez `--ignore`; dva měřené běhy: stavy totožné s výchozím stavem i mezi sebou (body a plán liší jen denní doba projektu), 43 mutantů opakovaných a znovu vypršelých, 208 neopakovaných; opakování asi 104 / 99 s (vzorkovač), celkem 966 / 1021 s proti 831 / 865 s (dva jednotlivé běhy, 9 procesů; asi 20–73 s nárůstu mimo opakování nevysvětleno – běh 1 asi 20–35 s, běh 2 asi 58–73 s; přínos opakování neprokázán: stav prvního pokusu se neukládá, doložena jen dolní mez 0 / aspoň 3–4 / 0 změněných stavů) |

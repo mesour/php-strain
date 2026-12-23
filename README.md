@@ -32,10 +32,12 @@ a library.
   only that second result is reported. Nothing is re-run with `--jobs=1`, and a
   mutant whose tests alone were recorded as longer than its limit (tests over
   the 10 s cap) is not re-run and stays `timeout`. The re-runs run one after
-  another and a real endless loop waits for its limit twice: on the klivo-cms
-  unit suite (9 jobs, 43 of 251 timed-out mutants re-run and timing out again,
-  most with a 2 s alarm) the re-runs took about 100 s at the end of a run of
-  about 970–1020 s.
+  another and a real endless loop waits for its limit twice. On the klivo-cms
+  unit suite (9 jobs, two measured runs) the total grew by about 120–170 s, of
+  which about 100 s are the re-runs (mostly 41 endless loops waiting for a 2 s
+  alarm twice) and the rest is unexplained; a benefit of the re-runs was not
+  demonstrated in those runs (their states matched the earlier ones, and the
+  first attempt's state is not kept).
 
 ## Development
 
