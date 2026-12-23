@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Strain\Tests\Runtime;
 
 use PHPUnit\Framework\TestCase;
+use Strain\Tests\Support\FixturePhpunit;
 
 /**
  * The adapter changes PHPUnit's global state (configuration registry, sealed event facade),
@@ -187,6 +188,34 @@ final class PhpUnitAdapterTest extends TestCase
         $events = $this->scenario('phpunit.baseline.xml', '$adapter->build(); return $run(\'' . self::BASELINE . '\');');
 
         self::assertSame(['testDeprecationInTheBaseline' => 'pass'], self::endOutcomes($events, self::BASELINE));
+    }
+
+    /**
+     * PHPUnit 12 collects deprecations raised while it builds the suite: one raised while a test file is loaded
+     * counts for every test, one raised by a data provider for the tests it provides. PHPUnit 11 counts neither.
+     * Each major reports exactly this for these fixtures (see the comments in their configurations).
+     */
+    public function testDeprecationsWhileTheSuiteIsBuiltCountAsPhpunitCountsThem(): void
+    {
+        $collected = FixturePhpunit::major() >= 12;
+
+        $load = 'Fixture\TestsBuildDeprecationLoad\LoadDeprecationTest';
+        $events = $this->scenario('phpunit.build-deprecation-load.xml', "\$adapter->build(); return \$run('$load');");
+        self::assertSame(
+            ['testFirst' => $collected ? 'warned' : 'pass', 'testSecond' => $collected ? 'warned' : 'pass'],
+            self::endOutcomes($events, $load),
+        );
+
+        // Also when the test runs alone, as in a child that runs one mutant's tests.
+        $events = $this->scenario('phpunit.build-deprecation-load.xml', "\$adapter->build(); return \$run('$load', ['$load::testSecond']);");
+        self::assertSame(['testSecond' => $collected ? 'warned' : 'pass'], self::endOutcomes($events, $load));
+
+        $provider = 'Fixture\TestsBuildDeprecationProvider\ProviderDeprecationTest';
+        $events = $this->scenario('phpunit.build-deprecation-provider.xml', "\$adapter->build(); return \$run('$provider');");
+        self::assertSame(
+            ['testWithProvider with data set "one"' => $collected ? 'warned' : 'pass', 'testWithoutProvider' => 'pass'],
+            self::endOutcomes($events, $provider),
+        );
     }
 
     /** A baseline PHPUnit cannot read makes it warn, which fails every run of the suite, as the baseline run must too. */

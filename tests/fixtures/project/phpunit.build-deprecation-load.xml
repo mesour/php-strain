@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A deprecation raised while the test file is loaded. PHPUnit 12.5 counts it for every test: "OK, but there were
+     issues!", 1 deprecation triggered by both tests, exit 1. PHPUnit 11.5 does not count it: OK (2 tests), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnDeprecation="true">
+    <testsuites>
+        <testsuite name="build-deprecation-load">
+            <directory>tests-build-deprecation-load</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

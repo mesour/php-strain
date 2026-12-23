@@ -300,7 +300,20 @@ final class PhpUnitAdapter
 
         return self::silently(function () use ($unsupported): array {
             $configuration = $this->configuration;
-            $suite = (new TestSuiteBuilder())->build($configuration);
+            // As PHPUnit 12's Application does: deprecations raised while the suite is built (loading test files,
+            // data providers) are kept and then count for the tests they belong to, see ErrorHandler::enable().
+            $errorHandler = ErrorHandler::instance();
+            $collectDeprecations = method_exists($errorHandler, 'registerDeprecationHandler');
+            if ($collectDeprecations) {
+                $errorHandler->registerDeprecationHandler();
+            }
+            try {
+                $suite = (new TestSuiteBuilder())->build($configuration);
+            } finally {
+                if ($collectDeprecations) {
+                    $errorHandler->restoreDeprecationHandler();
+                }
+            }
 
             if (!$this->triggersConfigured) {
                 $this->triggersConfigured = true;
