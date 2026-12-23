@@ -576,7 +576,8 @@ final class PhpUnitAdapter
      *
      * @return array<class-string, list<string>> class => test ids in PHPUnit order
      * @throws UnsupportedSuite when the suite needs process isolation, runs PHPT tests or configures
-     *                          extensions, which only PHPUnit's own runner provides
+     *                          extensions, which only PHPUnit's own runner provides; also when building the suite
+     *                          fails while such a configuration-level refusal is already known
      * @throws BaselineFailed when PHPUnit warns about the configuration or the suite (an unreadable baseline, an
      *                        undeclared deprecation trigger, any test runner warning or deprecation emitted since the
      *                        last look, see runnerIssues()) and so fails every run; a refusal (UnsupportedSuite) wins
@@ -598,7 +599,16 @@ final class PhpUnitAdapter
 
         return self::silently(function () use ($unsupported): array {
             $configuration = $this->configuration;
-            $suite = $this->suiteFactory->build($configuration);
+            try {
+                $suite = $this->suiteFactory->build($configuration);
+            } catch (\Throwable $e) {
+                // A suite can need what a refused feature provides (an extension's bootstrap declaring a class its
+                // tests extend) to be built at all; then the refusal is the answer, not the error it ends with.
+                if ($unsupported !== []) {
+                    throw new UnsupportedSuite($unsupported);
+                }
+                throw $e;
+            }
 
             // Deprecation triggers are new in PHPUnit 11; PHPUnit 10's configuration has none.
             if (!$this->triggersConfigured && method_exists($configuration->source(), 'deprecationTriggers')) {

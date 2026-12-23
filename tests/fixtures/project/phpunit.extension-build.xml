@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A suite that cannot even be built without its PHPUnit extension: the test class extends a class the extension's
+     bootstrap declares (Fixture\TestsExtensionBuild\Extension, which php-strain never runs), so loading the test file
+     throws. PHPUnit's own run passes (exit 0); php-strain refuses the extension (exit 3). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-extension-build/Extension.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="extension-build">
+            <directory>tests-extension-build</directory>
+        </testsuite>
+    </testsuites>
+    <extensions>
+        <bootstrap class="Fixture\TestsExtensionBuild\Extension"/>
+    </extensions>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

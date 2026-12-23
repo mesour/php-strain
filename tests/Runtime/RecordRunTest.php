@@ -320,6 +320,20 @@ final class RecordRunTest extends TestCase
         self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
     }
 
+    /**
+     * A suite that cannot even be built without its PHPUnit extension (phpunit.extension-build.xml) is refused for the
+     * extension, as any suite with one is, not failed for the error its build ends with.
+     */
+    public function testASuiteThatCannotBeBuiltWithoutItsExtensionIsRefusedForIt(): void
+    {
+        [$code, $out, $err] = $this->worker('phpunit.extension-build.xml');
+
+        self::assertSame(3, $code, "$out\n$err");
+        self::assertStringContainsString('the PHPUnit extension Fixture\TestsExtensionBuild\Extension', $err);
+        self::assertStringNotContainsString('ProvidedTestCase', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
     /** Started directly on a directory with no vendor/autoload.php, the worker says so instead of a raw fatal error. */
     public function testAProjectWithoutAnAutoloaderIsRefusedWithExitCode3(): void
     {
