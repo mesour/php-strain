@@ -804,6 +804,22 @@ final class PhpUnitAdapterTest extends TestCase
         );
     }
 
+    /**
+     * PHPUnit 13 does not start a run whose configured cache directory cannot be created or written to (exit 2),
+     * whatever it would write there; 10.5 to 12 do not check it.
+     */
+    public function testUnusableCacheDirectoryFailsWherePhpunitChecksIt(): void
+    {
+        $result = $this->scenario('phpunit.cache-directory-unusable.xml', self::BUILD_FAILURE);
+
+        self::assertSame(
+            FixturePhpunit::major() >= 13
+                ? 'BaselineFailed: Baseline tests failed: Cache directory "' . dirname(__DIR__) . '/fixtures/project/bootstrap.php/cache" cannot be created'
+                : 'built',
+            $result,
+        );
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {

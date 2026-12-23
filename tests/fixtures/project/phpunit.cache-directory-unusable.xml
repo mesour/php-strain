@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The cache directory cannot be created (its parent is a file). PHPUnit 13.5 does not start the run: "Cache
+     directory "…/bootstrap.php/cache" cannot be created", exit 2, also with the do-not-cache-result option. PHPUnit
+     10.5, 11.5 and 12.5 do not check it: OK (16 tests, 16 assertions), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheDirectory="bootstrap.php/cache">
+    <testsuites>
+        <testsuite name="cache-directory-unusable">
+            <directory>tests-order-random</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

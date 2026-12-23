@@ -125,7 +125,10 @@ final class PhpUnitAdapter
     /** @var list<string> PHPUnit test runner warnings about the configuration not reported yet, see runnerIssues() */
     private array $runnerWarnings = [];
 
-    /** @var list<string> PHPUnit errors raised while the suite was built, not reported yet, see runnerIssues() */
+    /**
+     * @var list<string> what fails PHPUnit's run whatever its settings and was not reported yet (PHPUnit errors
+     *                   raised while the suite was built, PHPUnit 13's unusable cache directory), see runnerIssues()
+     */
     private array $buildErrors = [];
 
     /** @var array<string, int> by getter: how many events of that list of PHPUnit's result runnerIssues() has seen */
@@ -182,6 +185,17 @@ final class PhpUnitAdapter
             $major >= 13 ? new SuiteFactory13() : new SuiteFactory10(),
             $major,
         );
+
+        // PHPUnit 13's Application does not start a run whose cache directory it cannot use (exit 2), whatever it would
+        // write there (the do-not-cache-result option changes nothing); it creates the directory as PHPUnit does.
+        if ($major >= 13 && $configuration->hasCacheDirectory()) {
+            $directory = $configuration->cacheDirectory();
+            if (!\PHPUnit\Util\Filesystem::createDirectory($directory)) {
+                $adapter->buildErrors[] = sprintf('Cache directory "%s" cannot be created', $directory);
+            } elseif (!\PHPUnit\Util\Filesystem::isWritableDirectory($directory)) {
+                $adapter->buildErrors[] = sprintf('Cache directory "%s" cannot be written to', $directory);
+            }
+        }
 
         self::silently(static function () use ($configuration, $adapter): void {
             $adapter->suiteFactory->applyPhpSettings($configuration);
