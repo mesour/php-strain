@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- restrictDeprecations: PHPUnit 10.5 and 11.5 count only the deprecation raised in src/ ("OK, but there were
+     issues!", Deprecations: 1, exit 1; 11.5 adds 1 PHPUnit deprecation for the attribute, which its schema no longer
+     has). PHPUnit 12.5 no longer knows the setting and counts both (Deprecations: 2, 1 PHPUnit deprecation), exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnDeprecation="true">
+    <testsuites>
+        <testsuite name="restrict-deprecations">
+            <directory>tests-restrict-deprecations</directory>
+        </testsuite>
+    </testsuites>
+    <source restrictDeprecations="true">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

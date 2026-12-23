@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The deprecation is suppressed with @, so PHPUnit drops it: PHPUnit 10.5, 11.5 and 12.5 report OK (1 test,
+     1 assertion), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnDeprecation="true">
+    <testsuites>
+        <testsuite name="suppressed-deprecation">
+            <directory>tests-suppressed-deprecation</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

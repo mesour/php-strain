@@ -210,6 +210,37 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(['testSuppressedUserWarning' => 'warned', 'testSuppressedPhpWarning' => 'pass'], self::endOutcomes($reported, $class));
     }
 
+    /**
+     * A deprecation suppressed with @ counts only under ignoreSuppressionOfDeprecations, as PHPUnit reports it on
+     * every major.
+     */
+    public function testSuppressedDeprecationCountsOnlyWhenTheSuppressionIsIgnored(): void
+    {
+        $class = 'Fixture\TestsSuppressedDeprecation\SuppressedDeprecationTest';
+
+        $dropped = $this->scenario('phpunit.suppressed-deprecation.xml', "\$adapter->build(); return \$run('$class');");
+        $reported = $this->scenario('phpunit.suppressed-deprecation-reported.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame(['testSuppressedDeprecation' => 'pass'], self::endOutcomes($dropped, $class));
+        self::assertSame(['testSuppressedDeprecation' => 'warned'], self::endOutcomes($reported, $class));
+    }
+
+    /**
+     * With restrictDeprecations PHPUnit 10.5 and 11.5 count only deprecations raised inside <source>; PHPUnit 12 no
+     * longer has the setting and counts both, as each reports for this fixture.
+     */
+    public function testRestrictDeprecationsCountsAsPhpunitCountsIt(): void
+    {
+        $class = 'Fixture\TestsRestrictDeprecations\RestrictDeprecationsTest';
+
+        $events = $this->scenario('phpunit.restrict-deprecations.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame(
+            ['testDeprecationOutsideTheSource' => FixturePhpunit::major() >= 12 ? 'warned' : 'pass', 'testDeprecationInsideTheSource' => 'warned'],
+            self::endOutcomes($events, $class),
+        );
+    }
+
     /** An issue listed in the <source baseline="…"> file never counts, as PHPUnit reports OK for it. */
     public function testIssuesInTheBaselineDoNotFailATest(): void
     {
