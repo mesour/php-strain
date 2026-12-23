@@ -339,7 +339,7 @@ whole suite, because Infection never finished:
 - The report gives a lower bound of 1.69×, against php-strain's 1,390.44 s (the median of three runs). Both
   figures are from the code before the cheaper recording run was added.
 - Two runs of php-strain with the current behaviour (including the re-run of timed-out mutants) took 966.15 s
-  and 1,021.16 s. Dividing Infection's single unfinished run (2,356.94 s, stopped by running out of memory) by
+  and 1,021.16 s. Dividing the time of Infection's second, unfinished run (2,356.94 s) by
   these gives 2.3–2.4×. This ratio was computed for this README and is not in the report. It is a lower bound,
   because Infection did not finish, and the runs were taken on different days under different load.
 
@@ -352,9 +352,10 @@ whole suite, because Infection never finished:
   re-run changed (run by run).
 - A later traced run, of the mutation phase only, showed a benefit. Of 89 re-run mutants, 46 ended in another
   state: 45 `escaped`, which finished alone in 0.14–0.56 s, and 1 `killed`, which took 1.53 s and ended at the
-  memory limit. Their first attempts timed out while other children were alive. The cause is not established:
-  the first attempts of the 45 used only 0.13–0.43 s of CPU in 2–4 s, so the processes were waiting on something
-  that was not measured. The 89 re-runs took 109.3 s in all.
+  memory limit. The first attempts of the 45 timed out while other children were alive. The cause is not
+  established: they used only 0.13–0.43 s of CPU in 2–4 s, so the processes were waiting on something that was
+  not measured. The first attempt of the 46th used its whole limit as CPU time (2.00 s in 2.02 s). The 89
+  re-runs took 109.3 s in all.
 
 ## What is refused or handled specially, per PHPUnit version
 
