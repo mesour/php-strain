@@ -358,6 +358,27 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
+    /**
+     * PHPUnit 11.5 deprecates doc-comment metadata with a test runner deprecation, which fails its run under
+     * failOnPhpunitDeprecation (exit 1), so the recording fails; PHPUnit 10.5 and 12.5 report OK (exit 0).
+     */
+    public function testDocCommentMetadataFailsTheRecordingWherePhpunitDeprecatesIt(): void
+    {
+        unlink($this->cache . '/cache/recording.json');
+
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.annotation-depends-deprecation.xml');
+
+        if (FixturePhpunit::major() === 11) {
+            self::assertSame(2, $code, "$out\n$err");
+            self::assertStringContainsString(
+                'PHPUnit test runner deprecation: Metadata found in doc-comment for method Fixture\\TestsAnnotationDepends\\AnnotationDependsTest::testConsumer()',
+                $err,
+            );
+        } else {
+            self::assertSame(0, $code, "$out\n$err");
+        }
+    }
+
     /** An unsupported feature (exit 3) wins over a configuration PHPUnit warns about (exit 2). */
     public function testUnsupportedFeatureWinsOverPhpunitWarningsInTheRecording(): void
     {
