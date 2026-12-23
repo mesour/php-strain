@@ -9,8 +9,8 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Does nothing special unless FIXTURE_NULL_DIR is set. Then, in a child of the worker (its parent is not
- * FIXTURE_HARNESS_PID), a mutant leaves `m.<pid>` in that directory, and the run with no mutant active acts
- * by FIXTURE_NULL_MODE:
+ * FIXTURE_HARNESS_PID), a mutant leaves `m.<pid>` in that directory, holding how many runs with no mutant
+ * active had started when its first test began, and each run with no mutant active leaves `null.<pid>` and acts by FIXTURE_NULL_MODE:
  * - wait / wait-fail / wait-hang: waits (at most 20 s, then fails) until FIXTURE_NULL_MUTANTS mutants left
  *   their marker and were reaped by the worker, writes `seen`, then passes, fails or sleeps until killed;
  * - lock: holds the lock file for 300 ms.
@@ -51,7 +51,10 @@ final class NullCheckTest extends TestCase
         }
 
         if (\Strain\Runtime\M::$id !== 0) {
-            touch(sprintf('%s/m.%d', $dir, getmypid()));
+            $marker = sprintf('%s/m.%d', $dir, getmypid());
+            if (!file_exists($marker)) {
+                file_put_contents($marker, (string) count(glob($dir . '/null.*') ?: []));
+            }
 
             return;
         }

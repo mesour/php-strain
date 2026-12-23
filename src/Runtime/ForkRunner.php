@@ -10,14 +10,18 @@ use RuntimeException;
  * Runs every planned mutant in its own forked child of an already booted process.
  *
  * In the warm mode the parent first runs the suite once (the warm-up; the worker leaves out slow tests,
- * see WarmUpPlan), then forks one child with no mutant active (the null mutant) that runs every test the
- * plan selects, beside the mutants' children (alone first with one job); a failure in either aborts the
- * run, even after every mutant has reported, since it would decide mutants by something other than the
- * mutant.
+ * see WarmUpPlan), then forks the checks: children with no mutant active (M::$id 0) that run the selected
+ * tests as the mutants do. Check 0 (the null mutant) runs the selected tests the warm-up ran, all in one
+ * child; each selected test the warm-up left out has a check of its own (ids -1, -2, ...) that runs it with
+ * its declared dependencies, as a mutant covered only by it would. A check that does not pass aborts the run,
+ * even after every mutant has reported, since it would decide mutants by something other than the mutant.
+ * Checks are queued before the mutants and at most max(1, jobs - 1) of them run at a time, so with two jobs
+ * or more one slot is always left to the mutants; with one job the checks run one by one before any mutant.
+ * The run does not return while a check is queued or running.
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
- * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; the
- * null mutant's 'k' is followed by the tests that failed: those the warm-up ran, a newline, those it left out) and
+ * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; a
+ * check's 'k' is followed by the tests that failed) and
  * then kills itself with SIGKILL, skipping PHP's shutdown (exit with 1, 0 or 2 is only a fallback).
  * The parent decides by that byte, never by how the child ended, because the code under test can
  * call exit() with any code. A tool failure aborts the whole run, it is never scored. A child that
@@ -62,7 +66,7 @@ final class ForkRunner
      */
     private array $live = [];
 
-    /** @var array<int, string> mutant id => what its child wrote after the verdict byte */
+    /** @var array<int, string> mutant or check id => what its child wrote after the verdict byte */
     private array $messages = [];
 
     /** Signal number of a SIGINT or SIGTERM received while children run. */
@@ -71,15 +75,16 @@ final class ForkRunner
     /**
      * @param array<string, list<string>>|null $warmUpTests class => tests the warm-up runs (see WarmUpPlan);
      *                                                     null = the whole suite
-     * @param float|null $nullMutantTimeout seconds the null mutant may take (see WarmUpPlan::nullMutantTimeout);
-     *                                      null = five times the warm-up plus one second
+     * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string}>|null $checks
+     *        the runs with no mutant active, in the order they start (see WarmUpPlan::checks); ids are 0 or negative.
+     *        null = one check 0 of every test the plan selects, limited to five times the warm-up plus one second
      */
     public function __construct(
         private readonly PhpUnitAdapter $adapter,
         private readonly int $jobs,
         private readonly bool $warm,
         private readonly ?array $warmUpTests = null,
-        private readonly ?float $nullMutantTimeout = null,
+        private readonly ?array $checks = null,
     ) {
         if ($jobs < 1) {
             throw new \InvalidArgumentException('At least one job is needed.');
@@ -90,7 +95,8 @@ final class ForkRunner
      * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun from MutationPlan
      * @param callable(int $id, string $state): void $onResult called in the parent as each mutant finishes
      * @return array<int, string> id => killed|escaped|timeout|error
-     * @throws RuntimeException when the planned tests are not in this process's suite or the tool failed in a child
+     * @throws RuntimeException when the planned tests are not in this process's suite, the tool failed in a child
+     *                          or a check did not pass
      */
     public function run(array $toRun, callable $onResult): array
     {
@@ -99,8 +105,9 @@ final class ForkRunner
         }
 
         $warmUpSeconds = $this->warm ? $this->warmUp() : 0.0;
+        $checks = $this->warm ? ($this->checks ?? [self::nullMutant($toRun, 5 * $warmUpSeconds + 1.0)]) : [];
         // Children run from this build: each class suite can run only once per build, and each child has its own copy.
-        self::checkPlanAgainst($toRun, $this->adapter->build());
+        self::checkPlanAgainst([...$toRun, ...$checks], $this->adapter->build());
         $bypassed = SourceInterceptor::bypassed();
         if ($bypassed !== []) {
             throw new RuntimeException(SourceInterceptor::bypassMessage($bypassed));
@@ -124,29 +131,39 @@ final class ForkRunner
         $results = [];
 
         try {
-            // The null mutant (id 0) takes one of the jobs and the mutants start beside it; with one job it
-            // runs first and alone, as it holds the only one. The run does not end before the null mutant does,
-            // and its failure aborts the run, also when every mutant has already reported.
-            $nullMutant = $this->warm ? self::nullMutant($toRun, $this->nullMutantTimeout ?? 5 * $warmUpSeconds + 1.0) : null;
-            $checking = $nullMutant !== null;
-            if ($nullMutant !== null) {
-                $this->spawn($nullMutant);
+            // Checks go first, at most $checkJobs of them at a time; mutants take the slots the queue of checks
+            // cannot use now. Every check stays open until it passed, and its failure aborts the run, also when
+            // every mutant has already reported.
+            $checkJobs = max(1, $this->jobs - 1);
+            $queued = $checks;
+            $open = []; // check id => check, queued or running
+            foreach ($checks as $check) {
+                // Mutant ids start at 1, and a check is told apart from the others by its id alone.
+                if ($check['id'] > 0 || isset($open[$check['id']])) {
+                    throw new \InvalidArgumentException(sprintf('Check id %d is positive or repeated; checks have distinct ids 0 and below.', $check['id']));
+                }
+                $open[$check['id']] = $check;
             }
 
             $next = 0;
             $count = count($toRun);
-            while ($next < $count || $this->live !== []) {
+            while ($queued !== [] || $next < $count || $this->live !== []) {
+                while ($queued !== [] && count($this->live) < $this->jobs && $this->liveChecks() < $checkJobs) {
+                    $this->spawn(array_shift($queued));
+                }
                 while ($next < $count && count($this->live) < $this->jobs) {
                     $this->spawn($toRun[$next++]);
                 }
 
                 $finished = $this->reap();
-                if ($nullMutant !== null && array_key_exists(0, $finished)) {
-                    $this->checkNullMutant($finished[0], $this->messages[0] ?? '', $nullMutant);
-                    $checking = false;
+                foreach ($finished as $id => $state) {
+                    if ($id <= 0) {
+                        $this->checkPassed($state, $this->messages[$id] ?? '', $open[$id]);
+                        unset($open[$id]);
+                    }
                 }
                 foreach ($finished as $id => $state) {
-                    if ($id !== 0) {
+                    if ($id > 0) {
                         $results[$id] = $state;
                         $onResult($id, $state);
                     }
@@ -156,8 +173,11 @@ final class ForkRunner
                     $this->waitForChildOrDeadline();
                 }
             }
-            if ($checking) {
-                throw new RuntimeException('The run with no mutant active ended without a result.');
+            if ($open !== []) {
+                throw new RuntimeException(sprintf(
+                    'The run with no mutant active ended without a result (%s).',
+                    self::listOf(array_map(static fn (array $check): string => $check['alone'] ?? 'the tests the warm-up ran', array_values($open))),
+                ));
             }
         } finally {
             $this->killAll();
@@ -212,12 +232,11 @@ final class ForkRunner
     }
 
     /**
-     * The child with no mutant active, which runs every test the plan selects, as the children do. A failure
-     * there would decide every mutant those tests cover: for a test the warm-up ran (and passed) it comes from
-     * the state the warm-up left behind; a test the warm-up left out runs there for the first time in this process.
+     * The check used when the constructor got none: one child with no mutant active that runs every test the
+     * plan selects, as the children do. A failure there would decide every mutant those tests cover.
      *
      * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun
-     * @return array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}
+     * @return array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string}
      */
     private static function nullMutant(array $toRun, float $timeout): array
     {
@@ -234,49 +253,53 @@ final class ForkRunner
             $classes[] = ['class' => (string) $class, 'tests' => array_map('strval', array_keys($tests))];
         }
 
-        return ['id' => 0, 'timeout' => $timeout, 'classes' => $classes];
+        return ['id' => 0, 'timeout' => $timeout, 'classes' => $classes, 'alone' => null];
+    }
+
+    /** @return int how many checks are running */
+    private function liveChecks(): int
+    {
+        return count(array_filter($this->live, static fn (array $child): bool => $child['id'] <= 0));
     }
 
     /**
-     * Only a failure of tests the warm-up ran (and passed) is blamed on the warm-up and answered with --no-warm;
-     * for tests it left out, --no-warm would only score the mutants by the same failure.
+     * A failure of check 0 comes from the state the warm-up left behind, as its tests passed there, and is
+     * answered with --no-warm. A check of one test runs it for the first time in this process, so --no-warm
+     * would only score the mutants by the same failure; it most likely depends on a test it does not declare.
      *
-     * @param string $failures what the null mutant's child wrote after its verdict: the failed tests the warm-up
-     *                         ran, a newline, the failed tests it left out
-     * @param array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>} $nullMutant
-     * @throws RuntimeException naming the tests that failed, unless the null mutant passed (escaped)
+     * @param string $failures what the check's child wrote after its verdict: the tests that failed
+     * @param array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string} $check
+     * @throws RuntimeException naming the tests that failed, unless the check passed (escaped)
      */
-    private function checkNullMutant(string $state, string $failures, array $nullMutant): void
+    private function checkPassed(string $state, string $failures, array $check): void
     {
         if ($state === 'escaped') {
             return;
         }
-        [$warmed, $leftOut] = array_pad(explode("\n", $failures, 2), 2, '');
-        $messages = [];
-        if ($warmed === '' && $leftOut === '') {
-            $why = match ($state) {
-                'timeout' => sprintf('they did not finish within %.1f s', $nullMutant['timeout']),
-                'killed' => 'the process ended while they ran',
-                default => 'the child ended without a verdict',
-            };
-            $messages[] = $this->leavesOutAnyOf($nullMutant)
-                // Some of them never ran in the warm-up, so it cannot be told what made them fail.
-                ? sprintf('With no mutant active, the tests the mutants select did not pass in the mutation run (%s).'
-                    . ' That would decide every mutant they cover.', $why)
-                : self::afterWarmUp($why);
-        }
-        if ($warmed !== '') {
-            $messages[] = self::afterWarmUp($warmed);
-        }
-        if ($leftOut !== '') {
-            $messages[] = sprintf(
-                'Tests that passed in the recording run failed in the mutation run with no mutant active, where the'
-                . ' warm-up did not run them: %s. They would decide every mutant they cover.',
-                $leftOut,
-            );
+        $why = match ($state) {
+            'timeout' => sprintf('they did not finish within %.1f s', $check['timeout']),
+            'killed' => 'the process ended while they ran',
+            default => 'the child ended without a verdict',
+        };
+        $test = $check['alone'];
+        if ($test === null) {
+            throw new RuntimeException(self::afterWarmUp($failures !== '' ? $failures : $why));
         }
 
-        throw new RuntimeException(implode(' ', $messages));
+        throw new RuntimeException($failures !== ''
+            ? sprintf(
+                'Test %s passed in the recording run but fails with no mutant active when run on its own, as the mutants'
+                . ' run it (%s). It most likely depends on another test without declaring it: declare the dependency'
+                . ' with #[Depends]. Otherwise it would decide every mutant it covers.',
+                $test,
+                $failures,
+            )
+            : sprintf(
+                'Test %s passed in the recording run but did not pass with no mutant active when run on its own (%s).'
+                . ' That would decide every mutant it covers.',
+                $test,
+                $why,
+            ));
     }
 
     private static function afterWarmUp(string $what): string
@@ -288,31 +311,6 @@ final class ForkRunner
         );
     }
 
-    /** Whether the warm-up ran this test, or (with a null test) any test of this class. */
-    private function warmedUp(string $class, ?string $test = null): bool
-    {
-        if ($this->warmUpTests === null) {
-            return true;
-        }
-        $tests = $this->warmUpTests[$class] ?? [];
-
-        return $test === null ? $tests !== [] : in_array($test, $tests, true);
-    }
-
-    /** @param array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>} $nullMutant */
-    private function leavesOutAnyOf(array $nullMutant): bool
-    {
-        foreach ($nullMutant['classes'] as $group) {
-            foreach ($group['tests'] as $test) {
-                if (!$this->warmedUp($group['class'], $test)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
     /** @param list<string> $items */
     private static function listOf(array $items): string
     {
@@ -320,10 +318,10 @@ final class ForkRunner
     }
 
     /**
-     * Every class and test the plan names must be in the build the children run from; otherwise every
-     * child that selects them would fail inside the tool.
+     * Every class and test the plan and the checks name must be in the build the children run from; otherwise
+     * every child that selects them would fail inside the tool.
      *
-     * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun
+     * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun mutants and checks
      * @param array<string, list<string>> $built class => test ids
      */
     private static function checkPlanAgainst(array $toRun, array $built): void
@@ -422,36 +420,33 @@ final class ForkRunner
             pcntl_sigprocmask(SIG_UNBLOCK, [SIGALRM]);
             self::silenceStandardStreams();
 
-            M::$id = $mutant['id'];
+            // A check (id 0 or below) runs with no mutant active.
+            $check = $mutant['id'] <= 0;
+            M::$id = $check ? 0 : $mutant['id'];
             pcntl_alarm(max(1, (int) ceil($mutant['timeout'])));
 
-            // The null mutant (id 0) runs everything and names every failure, the tests the warm-up ran apart
-            // from those it left out; a mutant stops at the first.
-            $warmed = $leftOut = [];
+            // A check runs everything and names every failure; a mutant stops at the first.
+            $failures = [];
             $noop = static function (): void {};
-            $class = '';
-            $failed = function (string $what, ?string $test = null) use (&$warmed, &$leftOut, &$class): void {
-                if ($this->warmedUp($class, $test)) {
-                    $warmed[] = $what;
-                } else {
-                    $leftOut[] = $what;
+            $onEnd = static function (string $id, Outcome $outcome) use ($finish, $check, &$failures): void {
+                if ($outcome !== Outcome::Fail && $outcome !== Outcome::Warned) {
+                    return;
                 }
-            };
-            $onEnd = static function (string $id, Outcome $outcome) use ($finish, $mutant, $failed): void {
-                if ($outcome === Outcome::Fail || $outcome === Outcome::Warned) {
-                    $mutant['id'] === 0 ? $failed(sprintf('%s (%s)', $id, $outcome->value), $id) : $finish(self::KILLED);
+                if (!$check) {
+                    $finish(self::KILLED);
                 }
+                $failures[] = sprintf('%s (%s)', $id, $outcome->value);
             };
             foreach ($mutant['classes'] as $group) {
-                $class = $group['class'];
                 if (!$this->adapter->runClass($group['class'], $group['tests'], $noop, $onEnd)) {
-                    $mutant['id'] === 0 ? $failed(sprintf('%s (class-level hook errored)', $class)) : $finish(self::KILLED);
+                    if (!$check) {
+                        $finish(self::KILLED);
+                    }
+                    $failures[] = sprintf('%s (class-level hook errored)', $group['class']);
                 }
             }
 
-            $warmed === [] && $leftOut === []
-                ? $finish(self::ESCAPED)
-                : $finish(self::KILLED, ($warmed === [] ? '' : self::listOf($warmed)) . "\n" . ($leftOut === [] ? '' : self::listOf($leftOut)));
+            $failures === [] ? $finish(self::ESCAPED) : $finish(self::KILLED, self::listOf($failures));
         } catch (\Throwable $e) {
             $finish(self::ERROR, get_class($e) . ': ' . $e->getMessage());
         }
@@ -492,7 +487,7 @@ final class ForkRunner
             if ($byte === self::ERROR) {
                 throw new RuntimeException(sprintf(
                     'The tool failed while running %s: %s',
-                    $child['id'] === 0 ? 'the tests with no mutant active' : 'mutant #' . $child['id'],
+                    $child['id'] <= 0 ? 'the tests with no mutant active' : 'mutant #' . $child['id'],
                     substr($heard, 1),
                 ));
             }

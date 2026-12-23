@@ -6,6 +6,7 @@ namespace Strain\Tests\Runtime;
 
 use PHPUnit\Framework\TestCase;
 use Strain\Runtime\MutationPlan;
+use Strain\Runtime\WarmUpPlan;
 
 /**
  * Compiles the fixture project into a temporary cache, records it and runs
@@ -14,6 +15,9 @@ use Strain\Runtime\MutationPlan;
 final class ForkRunnerTest extends TestCase
 {
     private const CONFIG = 'phpunit.mutate.xml';
+
+    /** A threshold every recorded test is over, so the warm-up leaves out all of them (0 is not a valid value). */
+    private const LEAVE_ALL_OUT = '--warm-max-test=0.000001';
 
     private string $cache = '';
 
@@ -329,8 +333,11 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('killed', $skipping[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
 
-    /** A slow test that fails when run again in one process is not run by the warm-up, so the null mutant runs it first. */
-    public function testSlowTestFailingOnlyWhenRunAgainPassesTheNullMutantWhenNotWarmed(): void
+    /**
+     * A slow test that fails when run again in one process: warmed, it runs a second time in the run with no
+     * mutant active and aborts it; left out, its own check runs it once, as the mutants do, and passes.
+     */
+    public function testSlowTestFailingOnlyWhenRunAgainPassesItsOwnCheckWhenNotWarmed(): void
     {
         $config = 'phpunit.warm-slow-once.xml';
         [$code, $out, $err] = $this->worker(['record'], config: $config);
@@ -339,6 +346,7 @@ final class ForkRunnerTest extends TestCase
         [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
         self::assertSame(2, $code, 'warmed by the default threshold, the test runs twice in the null mutant');
         self::assertStringContainsString('Fixture\TestsWarmSlowOnce\OnceSlowTest::testSlowRegistersOnce', $err);
+        self::assertStringContainsString('after the warm-up', $err);
 
         $skipping = $this->mutate(['--warm-max-test=0.2'], config: $config);
         self::assertSame($this->mutate(['--no-warm'], config: $config), $skipping);
@@ -346,9 +354,9 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
-     * A test the warm-up left out never ran in this process before the null mutant, so its failure there is not
-     * state the warm-up left behind: the message says so and does not advise --no-warm, which would score the
-     * mutants by that failure.
+     * A test the warm-up left out never ran in this process before its own check, so its failure there is not
+     * state the warm-up left behind: the message names the test and does not advise --no-warm, which would
+     * score the mutants by that failure.
      */
     public function testLeftOutTestFailingWithNoMutantIsNotBlamedOnTheWarmUp(): void
     {
@@ -360,14 +368,72 @@ final class ForkRunnerTest extends TestCase
 
         self::assertSame(2, $code, $err);
         self::assertStringContainsString(
-            'Tests that passed in the recording run failed in the mutation run with no mutant active, where the warm-up'
-            . ' did not run them: Fixture\TestsWarmSlowFails\SlowFailsWhenMutatingTest::testSlowAdd (fail).'
-            . ' They would decide every mutant they cover.',
+            'Test Fixture\TestsWarmSlowFails\SlowFailsWhenMutatingTest::testSlowAdd passed in the recording run but fails'
+            . ' with no mutant active when run on its own, as the mutants run it'
+            . ' (Fixture\TestsWarmSlowFails\SlowFailsWhenMutatingTest::testSlowAdd (fail)). It most likely depends on another'
+            . ' test without declaring it: declare the dependency with #[Depends]. Otherwise it would decide every mutant it covers.',
             $err,
         );
         self::assertStringNotContainsString('after the warm-up', $err);
         self::assertStringNotContainsString('--no-warm', $err);
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /**
+     * The defect the checks exist for: a slow test needing what an earlier test built, without declaring it,
+     * fails on its own in every mutant that selects only it, which would score those mutants as killed.
+     */
+    public function testLeftOutTestFailingOnItsOwnAbortsTheRunAndNamesIt(): void
+    {
+        $config = 'phpunit.order-dependent.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--warm-max-test=0.2'], config: $config);
+
+        self::assertSame(2, $code, $err);
+        self::assertStringContainsString('Test Fixture\TestsOrderDependent\OrderTest::testUse passed', $err);
+        self::assertStringContainsString('when run on its own', $err);
+        self::assertStringContainsString('#[Depends]', $err);
+        self::assertStringNotContainsString('--no-warm', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    public function testLeftOutTestWithADeclaredDependencyPassesItsCheck(): void
+    {
+        $config = 'phpunit.order-declared.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        $results = $this->mutate(['--warm-max-test=0.2'], config: $config);
+
+        self::assertSame('escaped', $results[$this->mutantOn('if ($a > $b) {', 'GreaterThan')]);
+    }
+
+    public function testLeftOutTestPassingOnItsOwnGivesTheSameStatesAsWhenWarmed(): void
+    {
+        $config = 'phpunit.warm-slow.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        self::assertArrayNotHasKey('Fixture\TestsWarmSlow\SlowTest', WarmUpPlan::select($this->recording(), 0.2));
+        self::assertArrayHasKey('Fixture\TestsWarmSlow\SlowTest', WarmUpPlan::select($this->recording(), 10.0));
+
+        $leftOut = $this->mutate(['--warm-max-test=0.2'], config: $config);
+        $warmed = $this->mutate(['--warm-max-test=10'], config: $config);
+
+        self::assertSame($warmed, $leftOut);
+    }
+
+    /** With every test left out there is no run of the warmed tests, only one check per selected test. */
+    public function testWithNoWarmedTestSelectedOnlyTheSingleTestChecksRun(): void
+    {
+        $recording = $this->recording();
+        self::assertSame([], WarmUpPlan::select($recording, 0.000001));
+        $checks = WarmUpPlan::checks($recording, MutationPlan::build($this->mutants, $recording, false, 10.0)['toRun'], []);
+        self::assertNotContains(0, array_column($checks, 'id'));
+        self::assertGreaterThan(1, count($checks));
+
+        self::assertSame($this->mutate(), $this->mutate([self::LEAVE_ALL_OUT]));
     }
 
     /**
@@ -419,8 +485,68 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(0, $code, $err);
         self::assertCount(1, glob($dir . '/null.*'));
         self::assertNotSame([], glob($dir . '/m.*'));
+        self::assertSame(['1'], self::contentsOf(glob($dir . '/m.*')));
         self::assertSame([], glob($dir . '/overlap.*'));
         self::assertCount(count($this->mutants), $this->results());
+    }
+
+    /** With one job the checks run one at a time, and the first mutant starts only after the last check ended. */
+    public function testWithOneJobTheChecksRunOneAtATimeBeforeTheMutants(): void
+    {
+        [$code, $err, $dir] = $this->runNullCheck('lock', ['--jobs=1', self::LEAVE_ALL_OUT]);
+
+        self::assertSame(0, $code, $err);
+        self::assertCount(2, glob($dir . '/null.*'));
+        self::assertNotSame([], glob($dir . '/m.*'));
+        // Every check had started before any mutant, and none overlapped another process.
+        self::assertSame(['2'], self::contentsOf(glob($dir . '/m.*')));
+        self::assertSame([], glob($dir . '/overlap.*'));
+        self::assertCount(count($this->mutants), $this->results());
+    }
+
+    /**
+     * As many checks as jobs, each waiting until every mutant has ended: only the slot kept for the mutants
+     * lets them run, otherwise the checks would wait out their 20 s and fail.
+     */
+    public function testWithSeveralJobsOneSlotStaysForTheMutants(): void
+    {
+        [$code, $err, $dir, $count] = $this->runNullCheck('wait', ['--jobs=2', self::LEAVE_ALL_OUT]);
+
+        self::assertSame(0, $code, $err);
+        self::assertCount(2, glob($dir . '/null.*'));
+        self::assertSame((string) $count, (string) @file_get_contents($dir . '/seen'));
+        self::assertMatchesRegularExpression('/^[.MTE]{' . $count . '}\n$/', $err);
+        self::assertCount(count($this->mutants), $this->results());
+    }
+
+    /** A check of one test failing after every mutant has reported still aborts the run. */
+    public function testCheckFailingAfterTheMutantsFinishedAbortsTheRun(): void
+    {
+        [$code, $err, $dir, $count] = $this->runNullCheck('wait-fail', ['--jobs=3', self::LEAVE_ALL_OUT]);
+
+        self::assertSame(2, $code, $err);
+        self::assertSame((string) $count, (string) @file_get_contents($dir . '/seen'));
+        self::assertMatchesRegularExpression('/^[.MTE]{' . $count . '}\n/', $err);
+        self::assertMatchesRegularExpression('/Test Fixture\\\\TestsNullCheck\\\\NullCheckTest::test\w+ passed in the recording run but fails/', $err);
+        self::assertStringContainsString('when run on its own', $err);
+        self::assertStringNotContainsString('--no-warm', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /** A check of one test running out of its time aborts the run, also after the mutants ended. */
+    public function testCheckRunningOutOfTimeAbortsTheRun(): void
+    {
+        // One slot for the mutants and 5 s for all of them to end before the checks' limit, also on a loaded host.
+        [$code, $err, $dir, $count] = $this->runNullCheck('wait-hang', ['--jobs=3', '--null-timeout=5', self::LEAVE_ALL_OUT]);
+
+        self::assertSame(2, $code, $err);
+        self::assertSame((string) $count, (string) @file_get_contents($dir . '/seen'));
+        self::assertMatchesRegularExpression(
+            '/Test Fixture\\\\TestsNullCheck\\\\NullCheckTest::test\w+ passed in the recording run but did not pass with no mutant'
+            . ' active when run on its own \\(they did not finish within 5\\.0 s\\)\\. That would decide every mutant it covers\\./',
+            $err,
+        );
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
     }
 
     /** Only the parent's kill at the hard deadline and the child's own alarm make a timeout. */
@@ -597,6 +723,18 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('', $out);
 
         return [$code, $err, $dir, $count];
+    }
+
+    /**
+     * @param list<string>|false $files
+     * @return list<string> the distinct contents, sorted
+     */
+    private static function contentsOf(array|false $files): array
+    {
+        $contents = array_values(array_unique(array_map(static fn (string $file): string => (string) file_get_contents($file), $files ?: [])));
+        sort($contents);
+
+        return $contents;
     }
 
     /** @return array<int, string> */

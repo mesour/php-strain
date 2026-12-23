@@ -6,8 +6,8 @@ namespace Strain\Runtime;
 
 /**
  * Chooses the tests the warm-up runs: only the quick ones. The warm-up only loads code into the
- * parent before it forks, so a test that takes long buys little and costs its whole time; the run
- * with no mutant active still runs every test the plan selects, the left-out ones included.
+ * parent before it forks, so a test that takes long buys little and costs its whole time. The checks
+ * still run every test the plan selects with no mutant active, each left-out one on its own (checks()).
  */
 final class WarmUpPlan
 {
@@ -62,39 +62,6 @@ final class WarmUpPlan
         }
 
         return $selected;
-    }
-
-    /**
-     * Time limit in seconds of the run with no mutant active, taken from the recording: ten times the recorded
-     * time of every test the plan selects and of the overhead of their classes, each counted once however many
-     * mutants select it, plus 60 s. Generous on purpose: that run now shares the machine with the mutants,
-     * and running out of it throws the whole run away, while a child that hangs costs only the wait.
-     *
-     * @param array{tests?: array<string, array{ms?: float}>, classes?: array<string, array{overheadMs?: float}>} $recording
-     * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun from MutationPlan
-     */
-    public static function nullMutantTimeout(array $recording, array $toRun): float
-    {
-        $tests = [];
-        $classes = [];
-        foreach ($toRun as $mutant) {
-            foreach ($mutant['classes'] as $group) {
-                $classes[$group['class']] = true;
-                foreach ($group['tests'] as $test) {
-                    $tests[$test] = true;
-                }
-            }
-        }
-
-        $ms = 0.0;
-        foreach (array_keys($tests) as $test) {
-            $ms += (float) ($recording['tests'][(string) $test]['ms'] ?? 0.0);
-        }
-        foreach (array_keys($classes) as $class) {
-            $ms += (float) ($recording['classes'][(string) $class]['overheadMs'] ?? 0.0);
-        }
-
-        return 10 * $ms / 1000 + 60.0;
     }
 
     /**
