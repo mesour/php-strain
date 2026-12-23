@@ -113,7 +113,10 @@ Covered Code MSI:                 85.71% (precise 85.71%)
 ```
 
 The first line is progress, one character per mutant run, in the order the children finish: `.` killed,
-`M` escaped, `T` timed out, `E` error. It goes to stderr, and `--no-progress` turns it off.
+`M` escaped, `T` timed out, `E` error. It goes to stderr, and `--no-progress` turns it off. What PHP logs on its
+own while the mutants run (a warning the tests leave to PHP, `error_log()`) is discarded when no `error_log` is
+set, where PHP would write it to stderr (as under `php.ini-production`), so the output is the same on every PHP
+configuration. An `error_log` you configure is left as it is.
 
 To see what survived, add `--show-mutations` (the absolute path is shortened here):
 

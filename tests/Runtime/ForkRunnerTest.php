@@ -20,6 +20,15 @@ final class ForkRunnerTest extends TestCase
     /** A threshold every recorded test is over, so the warm-up leaves out all of them (0 is not a valid value). */
     private const LEAVE_ALL_OUT = '--warm-max-test=0.000001';
 
+    /**
+     * PHP's own output of errors as php.ini-production configures it (as setup-php does on CI: PHP logs to stderr) and
+     * with no php.ini (as in the php Docker images: PHP displays them on stdout), set explicitly whatever this suite runs on.
+     */
+    private const PHP_OUTPUT_INI = [
+        'php.ini-production' => ['display_errors' => '0', 'log_errors' => '1', 'error_log' => ''],
+        'no php.ini' => ['display_errors' => '1', 'log_errors' => '0', 'error_log' => ''],
+    ];
+
     private string $cache = '';
 
     /** @var list<array<string, mixed>> */
@@ -1509,6 +1518,57 @@ final class ForkRunnerTest extends TestCase
         self::assertMatchesRegularExpression('/^[.MTE]{' . count($plan['toRun']) . '}\n$/', $err);
     }
 
+    /**
+     * What PHP writes to stderr on its own while the parent builds the suite and runs the warm-up (its log lines under
+     * log_errors with no error_log, as php.ini-production sets it, and error_log() under every configuration; see
+     * phpunit.php-log.xml) is not the worker's output, which holds the progress only, and the results are the same
+     * under either configuration. The children write nothing anyway: their standard streams are /dev/null.
+     */
+    public function testWhatPhpPrintsOnItsOwnInTheParentIsNotTheWorkersOutput(): void
+    {
+        $config = 'phpunit.php-log.xml';
+        $results = [];
+        foreach (self::PHP_OUTPUT_INI as $name => $ini) {
+            [$code, $out, $err] = $this->worker(['record'], config: $config, ini: $ini);
+            self::assertSame(0, $code, "$name: record failed:\n$out\n$err");
+
+            [$code, $out, $err] = $this->worker(['mutate', '--jobs=2'], config: $config, ini: $ini);
+
+            self::assertSame(0, $code, "$name: mutate failed:\n$out\n$err");
+            self::assertSame('', $out, $name);
+            $count = count(MutationPlan::build($this->mutants, $this->recording(), false, 10.0)['toRun']);
+            self::assertMatchesRegularExpression('/^[.MTE]{' . $count . '}\n\z/', $err, $name);
+            $results[$name] = $this->results();
+        }
+
+        self::assertSame($results['no php.ini'], $results['php.ini-production']);
+        self::assertContains('killed', $results['php.ini-production']);
+    }
+
+    /**
+     * A fatal error that ends the parent (here in the warm-up, which the recording run passed) is named on the worker's
+     * stderr, as the record mode names one, whatever PHP's own display and log of errors are set to.
+     */
+    public function testFatalErrorInTheParentIsNamedOnEveryConfiguration(): void
+    {
+        $config = 'phpunit.php-log.xml';
+        foreach (self::PHP_OUTPUT_INI as $name => $ini) {
+            [$code, $out, $err] = $this->worker(['record'], config: $config, ini: $ini);
+            self::assertSame(0, $code, "$name: record failed:\n$out\n$err");
+
+            [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], ['FIXTURE_PHP_LOG_FATAL' => '1'], $config, $ini);
+
+            self::assertSame(2, $code, "$name:\n$err");
+            self::assertMatchesRegularExpression(
+                '~^Mutation run failed: the PHP process ended before the run was complete \(exit\(\) or a fatal error in the'
+                    . ' bootstrap, a test or the code it runs\)\. Fatal error: Allowed memory size of 33554432 bytes exhausted'
+                    . ' \(tried to allocate \d+ bytes\) in \S+/tests-php-log/PhpLogTest\.php on line \d+\.\n\z~',
+                $err,
+                $name,
+            );
+        }
+    }
+
     /** Compiles the fixture source $source (in src/) in place of what setUp() compiled. */
     private function compile(string $source): void
     {
@@ -1710,15 +1770,20 @@ final class ForkRunnerTest extends TestCase
      * @param list<string> $args mode followed by options
      * @param array<string, string> $env added to the inherited environment
      * @param string $config the fixture project's phpunit configuration
+     * @param array<string, string> $ini PHP settings the worker is started with (-d name=value)
      * @return array{int, string, string}
      */
-    private function worker(array $args, array $env = [], string $config = self::CONFIG): array
+    private function worker(array $args, array $env = [], string $config = self::CONFIG, array $ini = []): array
     {
         $mode = array_shift($args);
+        $phpArgs = ['-d', 'opcache.enable_cli=0'];
+        foreach ($ini as $name => $value) {
+            array_push($phpArgs, '-d', "$name=$value");
+        }
 
         return self::php(
             [self::root() . '/bin/strain-worker', $mode, self::root() . '/tests/fixtures/project', $config, $this->cache . '/cache', ...$args],
-            ['-d', 'opcache.enable_cli=0'],
+            $phpArgs,
             $env === [] ? null : getenv() + $env,
         );
     }
