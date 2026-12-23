@@ -31,10 +31,12 @@ require dirname(__DIR__) . '/vendor/autoload.php';
         $target = '../phpunit-' . $major . '/vendor';
         if (!is_file(__DIR__ . '/fixtures/phpunit-' . $major . '/vendor/autoload.php')) {
             $fail(sprintf(
-                "the fixture vendor for PHPUnit %s is not installed; install it with\n"
-                . "    ./dev composer install --working-dir=tests/fixtures/phpunit-%s",
+                "the fixture vendor for PHPUnit %1\$s is not installed; install it with\n"
+                . "    %2\$s./dev composer install --working-dir=tests/fixtures/phpunit-%1\$s\n"
+                . "or run %2\$s./dev bin/test-matrix %1\$s, which installs it",
                 $major,
-                $major,
+                // ./dev runs PHP 8.4 unless STRAIN_PHP names another; install on the PHP running the tests.
+                PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION === '8.4' ? '' : 'STRAIN_PHP=' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . ' ',
             ));
         }
     }
