@@ -35,9 +35,10 @@ a library.
   another and a real endless loop waits for its limit twice. On the klivo-cms
   unit suite (9 jobs, two measured runs) the total grew by about 120–170 s, of
   which about 100 s are the re-runs (mostly 41 endless loops waiting for a 2 s
-  alarm twice) and the rest is unexplained; a benefit of the re-runs was not
-  demonstrated in those runs (their states matched the earlier ones, and the
-  first attempt's state is not kept).
+  alarm twice) and the rest is unexplained; those two runs did
+  not show a benefit. A later traced run did: 46 of 89 re-run mutants had timed
+  out only because of the load (45 of them are in fact not detected by any
+  test) and finished alone in well under a second.
 
 ## Development
 

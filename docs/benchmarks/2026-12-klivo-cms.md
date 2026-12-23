@@ -831,6 +831,44 @@ Co změřené není: mediány (každý údaj je jeden běh), stav prvního pokus
 mutanti změnili stav, příčina delších prvních pokusů v obou měřených bězích, režie vzorkovače, Automations
 (nemá žádný vypršelý mutant, nepřeměřeno).
 
+## Opakování vypršených mutantů: běh se záznamem `STRAIN_TRACE` (24. 12. 2026)
+
+Jeden běh, jen fáze mutací nad záznamem výchozího stavu (`unit-1`), kód `e0892fa`, 9 procesů, se záznamem
+`STRAIN_TRACE` (popis v `bench/README.md`). Fáze mutací 679,4 s, kód ukončení 0, stejní mutanti jako ve
+výchozím stavu a **0 rozdílných stavů** proti němu, bez `--ignore`.
+
+Tento běh doplňuje oddíl výše: skupinové zdržení se v něm vyskytlo a opakování ho opravilo.
+
+| | počet |
+|---|---|
+| první pokusy se stavem `timeout` | 297 |
+| – testy delší než limit, neopakuje se | 208 |
+| – zařazeno k opakování | 89 |
+| opakování, stav znovu `timeout` | 43 |
+| opakování, stav jiný | 46 (45 `escaped`, 1 `killed`) |
+| první pokusy s verdiktem po limitu (před budíkem) | 10 (5 `killed`, 5 `escaped`) |
+
+- **46 mutantů by bez opakování vyšlo `timeout`, ač je žádný test nezachytí.** 44 z nich je souvislá řada
+  `85917701`–`85917746` (do ní patří dříve pozorovaná devítice `85917746`–`85917754` jen svým prvním
+  členem), dál `49872898`, `85983236` a `852415`. Výchozí stav je má jako `escaped` (`852415` jako `killed`).
+- **Zdržení není procesorové.** První pokus těchto 45 mutantů spotřeboval 0,13–0,43 s procesorového času
+  za 2–4 s do budíku (ostatních dětí naživu 7–8); samotné doběhly za 0,14–0,56 s. Proces tedy na něco
+  čekal. Na co, změřené není.
+- **`852415` se opakoval**: první pokus `timeout` (budík po 2,02 s, procesor 2,00 s, vrchol paměti
+  724 MB), opakování `killed` za 1,53 s koncem procesu při vrcholu 1 025 MB, tedy na paměťovém limitu.
+  To potvrzuje výklad, že o jeho stavu rozhoduje závod budíku s limitem paměti; proč samotný běží rychleji,
+  změřené není (procesor/čas je v obou pokusech 0,99–1,00).
+- **Cena:** 89 opakování trvalo dohromady 109,3 s; 100,4 s z toho je 43 mutantů, které vypršely znovu,
+  8,9 s je 46 opravených.
+- **Pravidlo „opakuj jen při nízkém procesorovém čase“ by tu nestačilo:** z 43 znovu vypršených má
+  10 poměr procesor/čas ≤ 0,2 (čekají, ne počítají) a `852415` má 0,99 a přesto se opakováním změnil.
+- **Přesný limit místo budíku** by v tomto běhu změnil stav 10 mutantů, které doběhly mezi limitem
+  a budíkem.
+
+Stav nápravy se tím mění ze „zavedeno, přínos neprokázán“ na **zavedeno, přínos pozorován v jednom běhu
+z jednoho**. `6619163`, `6619171` a `85917746`–`85917754` zůstávají v doporučeném `--ignore` prozatímně,
+dokud to nepotvrdí další běhy.
+
 ## Unsupported podle mutátoru (celé `src`, vstup pro plán 2)
 
 9291 z 77 489 mutantů (12 %): 8946 tvar, 345 konstantní kontext.
