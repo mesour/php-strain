@@ -8,11 +8,14 @@ declare(strict_types=1);
 // by default for every major the running PHP allows, installing tests/fixtures/phpunit-<major>/vendor when
 // missing. Prints one line per major, links the fixture back to the tool's vendor and exits 1 if any failed.
 // The full PHPUnit output of each major is kept in .phpunit.cache/test-matrix/phpunit-<major>.log.
+// A major passes only when PHPUnit exits 0 and ran at least one test (see Strain\Tests\Support\MatrixVerdict).
+// STRAIN_MATRIX_FILTER, if set, is passed as --filter (used to check that an empty selection fails).
 
 $root = dirname(__DIR__);
 require $root . '/vendor/autoload.php';
 
 use Strain\Tests\Support\FixturePhpunit;
+use Strain\Tests\Support\MatrixVerdict;
 
 $requested = array_slice($argv, 1);
 foreach ($requested as $arg) {
@@ -86,19 +89,15 @@ try {
             continue;
         }
 
+        $filter = getenv('STRAIN_MATRIX_FILTER');
         [$code, $output] = $run(
-            [PHP_BINARY, 'vendor/bin/phpunit', '--colors=never', 'tests/Runtime', 'tests/Cli'],
+            [PHP_BINARY, 'vendor/bin/phpunit', '--colors=never', ...($filter === false ? [] : ['--filter', $filter]), 'tests/Runtime', 'tests/Cli'],
             ['STRAIN_FIXTURE_PHPUNIT' => (string) $major],
         );
         file_put_contents("$logDir/phpunit-$major.log", $output);
-        $lines = array_values(array_filter(array_map('trim', explode("\n", $output)), static fn (string $l): bool => $l !== ''));
-        $summary = $lines === [] ? 'no output' : end($lines);
-        if ($code === 0) {
-            echo "$label: " . (str_starts_with($summary, 'OK') ? $summary : "OK ($summary)") . ", fixture on $version\n";
-        } else {
-            echo "$label: FAILED ($summary), fixture on $version; log: .phpunit.cache/test-matrix/phpunit-$major.log\n";
-            $failed = true;
-        }
+        [$passed, $line] = MatrixVerdict::of($code, $output);
+        echo "$label: $line, fixture on $version" . ($passed ? '' : "; log: .phpunit.cache/test-matrix/phpunit-$major.log") . "\n";
+        $failed = $failed || !$passed;
     }
 } finally {
     $restore();
