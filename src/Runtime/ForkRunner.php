@@ -21,9 +21,13 @@ use RuntimeException;
  *
  * A timeout can come from what runs beside a mutant (the load of its siblings on the machine). With two jobs or
  * more, a mutant that timed out while its recorded time fits in its timeout is not reported then: it runs once
- * more, with the same timeout and the same child, when no mutant is left to start and no child (mutant or check)
- * is alive, one at a time, and only that run is reported, whatever its state. A mutant whose tests alone were
- * recorded as longer than its timeout, or one without a recorded time, is never re-run.
+ * more, with the same timeout, in a new child started the same way, when no mutant is left to start and no child
+ * (mutant or check) is alive, one at a time, and only that run is reported, whatever its state. A mutant whose
+ * tests alone were recorded as longer than its timeout, or one without a recorded time, is never re-run.
+ *
+ * A measurement aid, not a feature: when the environment variable STRAIN_TRACE names a file, the parent appends one
+ * JSON line for every first attempt of a mutant that timed out, every re-run, and every other first attempt that took
+ * longer than its timeout (see trace()). Children never write it, and a failure to write it is ignored.
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
  * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; a
@@ -66,11 +70,22 @@ final class ForkRunner
 
     /**
      * pid => live child; `heard` is what it wrote (its verdict byte first), `closed` tells the socket
-     * reached EOF, `deadlineKill` that the parent killed it at its hard deadline
+     * reached EOF, `deadlineKill` that the parent killed it at its hard deadline, `started` when it was forked
+     * and `alive` how many other children were alive then
      *
-     * @var array<int, array{id: int, deadline: float, verdict: resource, heard: string, closed: bool, deadlineKill: bool}>
+     * @var array<int, array{id: int, deadline: float, verdict: resource, heard: string, closed: bool, deadlineKill: bool, started: float, alive: int}>
      */
     private array $live = [];
+
+    /** Absolute path of the STRAIN_TRACE file, or null when the variable is unset or empty. */
+    private ?string $trace = null;
+
+    /**
+     * mutant id => how its last child ended, kept only while tracing, from reap() until trace() takes it
+     *
+     * @var array<int, array{wall: float, cpu: float, maxrss: int, endedBy: string, alive: int}>
+     */
+    private array $ended = [];
 
     /** @var array<int, string> mutant or check id => what its child wrote after the verdict byte */
     private array $messages = [];
@@ -110,6 +125,11 @@ final class ForkRunner
         if ($toRun === []) {
             return [];
         }
+
+        // Read before the warm-up, which could change the working directory a relative path is resolved against.
+        $trace = getenv('STRAIN_TRACE');
+        $this->trace = is_string($trace) && $trace !== '' ? ($trace[0] === '/' ? $trace : getcwd() . '/' . $trace) : null;
+        $this->ended = [];
 
         $warmUpSeconds = $this->warm ? $this->warmUp() : 0.0;
         $checks = $this->warm ? ($this->checks ?? [self::nullMutant($toRun, 5 * $warmUpSeconds + 1.0)]) : [];
@@ -180,7 +200,11 @@ final class ForkRunner
                 }
                 foreach ($finished as $id => $state) {
                     if ($id > 0) {
-                        if (!isset($rerun[$id]) && $this->rerunsAlone($planned[$id], $state)) {
+                        $queue = !isset($rerun[$id]) && $this->rerunsAlone($planned[$id], $state);
+                        if ($this->trace !== null) {
+                            $this->trace($planned[$id], isset($rerun[$id]) ? 2 : 1, $state, $queue);
+                        }
+                        if ($queue) {
                             $reruns[] = $planned[$id];
                             continue;
                         }
@@ -285,6 +309,49 @@ final class ForkRunner
     private function rerunsAlone(array $mutant, string $state): bool
     {
         return $state === 'timeout' && $this->jobs >= 2 && isset($mutant['recorded']) && $mutant['recorded'] < $mutant['timeout'];
+    }
+
+    /**
+     * Appends one JSON line to the STRAIN_TRACE file for a mutant's child that was just reaped, when it is a re-run
+     * (attempt 2), a first attempt that timed out, or a first attempt that ended otherwise but took longer than its
+     * timeout (one an exact limit would turn into a timeout). Fields: id, attempt, state, limit (the plan's timeout),
+     * recorded (when the plan has it), wall (seconds from fork to reap), cpu (user + system seconds of the child),
+     * maxrss (its ru_maxrss, KiB on Linux), endedBy (alarm: its own SIGALRM; deadline: the parent's SIGKILL at the
+     * hard deadline; exit: a normal exit; signal:<n> any other signal, signal:9 also for a child that sent its
+     * verdict and killed itself; unknown: gone without a status), queued (whether it waits for a re-run now) and
+     * alive (other children alive at its fork).
+     * Runs only in the parent; a failure to write is ignored, so the trace cannot change a result.
+     *
+     * @param array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>} $mutant
+     */
+    private function trace(array $mutant, int $attempt, string $state, bool $queued): void
+    {
+        $ended = $this->ended[$mutant['id']] ?? null;
+        unset($this->ended[$mutant['id']]);
+        if ($ended === null || $this->trace === null) {
+            return;
+        }
+        if ($attempt === 1 && $state !== 'timeout' && $ended['wall'] <= $mutant['timeout']) {
+            return;
+        }
+
+        $line = ['id' => $mutant['id'], 'attempt' => $attempt, 'state' => $state, 'limit' => $mutant['timeout']];
+        if (isset($mutant['recorded'])) {
+            $line['recorded'] = $mutant['recorded'];
+        }
+        $line += [
+            'wall' => round($ended['wall'], 6),
+            'cpu' => round($ended['cpu'], 6),
+            'maxrss' => $ended['maxrss'],
+            'endedBy' => $ended['endedBy'],
+            'queued' => $queued,
+            'alive' => $ended['alive'],
+        ];
+        try {
+            @file_put_contents($this->trace, json_encode($line, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION) . "\n", FILE_APPEND | LOCK_EX);
+        } catch (\Throwable) {
+            // A measurement aid must not change the run, also when an error handler of the code under test throws.
+        }
     }
 
     /** @return int how many checks are running */
@@ -431,13 +498,16 @@ final class ForkRunner
 
         fclose($pair[1]);
         stream_set_blocking($pair[0], false);
+        $now = self::now();
         $this->live[$pid] = [
             'id' => $mutant['id'],
-            'deadline' => self::now() + $mutant['timeout'] + self::GRACE_SECONDS,
+            'deadline' => $now + $mutant['timeout'] + self::GRACE_SECONDS,
             'verdict' => $pair[0],
             'heard' => '',
             'closed' => false,
             'deadlineKill' => false,
+            'started' => $now,
+            'alive' => count($this->live),
         ];
     }
 
@@ -534,7 +604,9 @@ final class ForkRunner
         $finished = [];
         foreach ($this->live as $pid => $child) {
             $status = 0;
-            $waited = pcntl_waitpid($pid, $status, WNOHANG);
+            $usage = [];
+            // The resource usage only while tracing: wait4() in place of waitpid(), no extra system call either way.
+            $waited = $this->trace === null ? pcntl_waitpid($pid, $status, WNOHANG) : pcntl_waitpid($pid, $status, WNOHANG, $usage);
             if ($waited === 0) {
                 continue;
             }
@@ -555,6 +627,22 @@ final class ForkRunner
                 ));
             }
             $signal = $waited === $pid && pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : null;
+            if ($this->trace !== null && $child['id'] > 0) {
+                $this->ended[$child['id']] = [
+                    'wall' => self::now() - $child['started'],
+                    'cpu' => ($usage['ru_utime.tv_sec'] ?? 0) + ($usage['ru_utime.tv_usec'] ?? 0) / 1e6
+                        + ($usage['ru_stime.tv_sec'] ?? 0) + ($usage['ru_stime.tv_usec'] ?? 0) / 1e6,
+                    'maxrss' => (int) ($usage['ru_maxrss'] ?? 0),
+                    'endedBy' => match (true) {
+                        $waited !== $pid => 'unknown',
+                        $signal === SIGALRM => 'alarm',
+                        $signal === SIGKILL && $deadlineKill => 'deadline',
+                        $signal !== null => 'signal:' . $signal,
+                        default => 'exit',
+                    },
+                    'alive' => $child['alive'],
+                ];
+            }
 
             $finished[$child['id']] = match (true) {
                 $byte === self::KILLED => 'killed',

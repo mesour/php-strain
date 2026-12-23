@@ -771,6 +771,103 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(2, self::runsOf($dir, $greater));
     }
 
+    /** STRAIN_TRACE: a timed-out first attempt and its re-run each leave one line, written by the parent. */
+    public function testTraceRecordsATimeoutAndItsRerun(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        $trace = $this->cache . '/trace.jsonl';
+        [$code, $err] = $this->runRerun('once', [$plus], ['--jobs=4', '--no-progress', '--timeout=1'], env: ['STRAIN_TRACE' => $trace]);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('killed', $this->results()[$plus]);
+        $lines = self::traceOf($trace, $plus);
+        self::assertCount(2, $lines);
+        [$first, $second] = $lines;
+        self::assertSame([1, 'timeout', 'alarm', true], [$first['attempt'], $first['state'], $first['endedBy'], $first['queued']]);
+        // The alarm comes at the limit rounded up to a whole second, inside the time from spawn to reap.
+        self::assertGreaterThanOrEqual($first['limit'], $first['wall']);
+        self::assertSame([2, 'killed', 'signal:' . SIGKILL, false, 0], [$second['attempt'], $second['state'], $second['endedBy'], $second['queued'], $second['alive']]);
+        self::assertSame($first['limit'], $second['limit']);
+    }
+
+    public function testTraceRecordsBothTimeoutsOfAnEndlessLoop(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        $trace = $this->cache . '/trace.jsonl';
+        [$code, $err] = $this->runRerun('always', [$plus], ['--jobs=4', '--no-progress', '--timeout=1'], env: ['STRAIN_TRACE' => $trace]);
+
+        self::assertSame(0, $code, $err);
+        $lines = self::traceOf($trace, $plus);
+        self::assertSame([[1, 'timeout', true], [2, 'timeout', false]], array_map(
+            static fn (array $line): array => [$line['attempt'], $line['state'], $line['queued']],
+            $lines,
+        ));
+        self::assertSame(0, $lines[1]['alive']);
+    }
+
+    public function testTraceRecordsATimeoutThatIsNotRerun(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        $slower = static function (array $recording): array {
+            $recording['tests']['Fixture\TestsRerun\RerunTest::testAdd']['ms'] = 20000.0;
+
+            return $recording;
+        };
+        $trace = $this->cache . '/trace.jsonl';
+        [$code, $err] = $this->runRerun('always', [$plus], ['--jobs=4', '--no-progress', '--timeout=1'], $slower, ['STRAIN_TRACE' => $trace]);
+
+        self::assertSame(0, $code, $err);
+        $lines = self::traceOf($trace, $plus);
+        self::assertCount(1, $lines);
+        self::assertSame([1, 'timeout', false], [$lines[0]['attempt'], $lines[0]['state'], $lines[0]['queued']]);
+        self::assertGreaterThanOrEqual($lines[0]['limit'], $lines[0]['recorded']);
+    }
+
+    /** A child that ended with a verdict after its limit (before its whole-second alarm) leaves a line too. */
+    public function testTraceRecordsAVerdictPastTheLimit(): void
+    {
+        $config = 'phpunit.cross-class.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        $trace = $this->cache . '/trace.jsonl';
+
+        // ADepTest::testSlow sleeps 0.3 s, the limit is 0.2 s and the alarm comes at 1 s.
+        $results = $this->mutate(['--timeout=0.2'], ['STRAIN_TRACE' => $trace], $config);
+
+        $lines = self::traceOf($trace);
+        self::assertNotSame([], $lines);
+        foreach ($lines as $line) {
+            self::assertSame(1, $line['attempt']);
+            self::assertSame($results[$line['id']], $line['state']);
+            self::assertNotSame('timeout', $line['state']);
+            self::assertFalse($line['queued']);
+            self::assertGreaterThan($line['limit'], $line['wall']);
+        }
+    }
+
+    public function testTraceThatCannotBeWrittenChangesNothing(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        // A directory cannot be appended to.
+        [$code, $err, $dir] = $this->runRerun('once', [$plus], ['--jobs=4', '--no-progress', '--timeout=1'], env: ['STRAIN_TRACE' => $this->cache]);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('', $err);
+        self::assertSame('killed', $this->results()[$plus]);
+        self::assertSame(2, self::runsOf($dir, $plus));
+    }
+
+    public function testWithoutStrainTraceNoTraceIsWritten(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        self::assertFalse(getenv('STRAIN_TRACE'));
+        [$code, $err, $dir] = $this->runRerun('once', [$plus], ['--jobs=4', '--no-progress', '--timeout=1']);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame(2, self::runsOf($dir, $plus));
+        self::assertSame(['cache', 'rerun', 'settings.json', 'sources.txt'], array_values(array_diff((array) scandir($this->cache), ['.', '..'])));
+    }
+
     /**
      * Without the warm-up a test skipped when it runs again would be skipped nowhere, and its mutants would silently
      * come out escaped; so a check 0 failing only on skipped tests does not advise --no-warm.
@@ -979,9 +1076,10 @@ final class ForkRunnerTest extends TestCase
      * @param list<int> $ids
      * @param list<string> $options
      * @param (callable(array<string, mixed>): array<string, mixed>)|null $editRecording
+     * @param array<string, string> $env added to the worker's environment
      * @return array{int, string, string, int} exit code, stderr, marker directory, number of mutants to run
      */
-    private function runRerun(string $mode, array $ids, array $options, ?callable $editRecording = null): array
+    private function runRerun(string $mode, array $ids, array $options, ?callable $editRecording = null, array $env = []): array
     {
         $config = 'phpunit.rerun.xml';
         [$code, $out, $err] = $this->worker(['record'], config: $config);
@@ -992,7 +1090,7 @@ final class ForkRunnerTest extends TestCase
 
         $dir = $this->cache . '/rerun';
         mkdir($dir);
-        [$code, $out, $err] = $this->worker(['mutate', ...$options], $this->rerunEnv($dir, $mode, $ids), $config);
+        [$code, $out, $err] = $this->worker(['mutate', ...$options], $env + $this->rerunEnv($dir, $mode, $ids), $config);
         self::assertSame('', $out);
 
         return [$code, $err, $dir, count(MutationPlan::build($this->mutants, $this->recording(), false, 10.0)['toRun'])];
@@ -1011,6 +1109,40 @@ final class ForkRunnerTest extends TestCase
             'FIXTURE_RERUN_MUTANTS' => (string) count(MutationPlan::build($this->mutants, $this->recording(), false, 10.0)['toRun']),
             'FIXTURE_HARNESS_PID' => (string) getmypid(),
         ];
+    }
+
+    /**
+     * The lines of a STRAIN_TRACE file (of mutant $id only, when given), each checked for its fields and their types.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function traceOf(string $file, ?int $id = null): array
+    {
+        self::assertFileExists($file);
+        $lines = [];
+        foreach (file($file, FILE_IGNORE_NEW_LINES) ?: [] as $text) {
+            $line = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
+            $keys = ['id', 'attempt', 'state', 'limit', 'recorded', 'wall', 'cpu', 'maxrss', 'endedBy', 'queued', 'alive'];
+            self::assertSame(array_key_exists('recorded', $line) ? $keys : array_values(array_diff($keys, ['recorded'])), array_keys($line), $text);
+            self::assertIsInt($line['id']);
+            self::assertContains($line['attempt'], [1, 2]);
+            self::assertContains($line['state'], ['killed', 'escaped', 'timeout', 'error']);
+            foreach (['limit', 'wall', 'cpu'] as $seconds) {
+                self::assertTrue(is_float($line[$seconds]) || is_int($line[$seconds]), $text);
+                self::assertGreaterThanOrEqual(0, $line[$seconds], $text);
+            }
+            self::assertIsInt($line['maxrss']);
+            self::assertGreaterThan(0, $line['maxrss']);
+            self::assertMatchesRegularExpression('/^(alarm|deadline|exit|signal:\d+)$/', $line['endedBy']);
+            self::assertIsBool($line['queued']);
+            self::assertIsInt($line['alive']);
+            self::assertGreaterThanOrEqual(0, $line['alive']);
+            if ($id === null || $line['id'] === $id) {
+                $lines[] = $line;
+            }
+        }
+
+        return $lines;
     }
 
     /** How many times the mutant's child started its tests (see RerunTest). */

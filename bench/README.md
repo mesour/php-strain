@@ -41,6 +41,18 @@ mutants known to change state between runs. Exit code 0: identical, 1: different
 
     php bench/same-run.php /bench/baseline/unit-1 /bench/baseline/unit-2 --ignore=123,456
 
+## Tracing timeouts and re-runs
+
+A measurement aid, not a user feature (no option, no stable format): with `STRAIN_TRACE=<file>` in the
+environment of the mutation run, the worker's parent appends one JSON object per line for every first
+attempt of a mutant that timed out, every re-run, and every other first attempt whose wall time exceeded its
+limit (the mutants an exact limit would turn into `timeout`). Fields: `id`, `attempt` (1, or 2 for the
+re-run), `state`, `limit` (the plan's timeout), `recorded`, `wall` (seconds from fork to reap), `cpu` (user +
+system seconds of the child), `maxrss` (KiB), `endedBy` (`alarm`, `deadline`, `exit` or `signal:<n>`;
+`signal:9` also for a child that sent its verdict), `queued` (waits for a re-run), `alive` (other children
+alive at its fork). Children never write it, a failed write is ignored, and without the variable nothing
+is written.
+
 ## How the tools are run
 
 - The project copy is mounted read-only at `/project`, with empty tmpfs over `temp/` and `log/`
