@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- deprecate() is a deprecation trigger, so its deprecation counts as indirect, which is ignored: PHPUnit reports OK. -->
+<!-- deprecate() is a deprecation trigger, so the deprecation counts as direct, which is ignored: PHPUnit 11.5 and 12.5
+     report OK (1 test, 1 assertion), exit 0. Without the <deprecationTrigger> both report 1 deprecation and exit 1. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap.php"
@@ -10,7 +11,7 @@
             <directory>tests-deprecation-trigger</directory>
         </testsuite>
     </testsuites>
-    <source ignoreIndirectDeprecations="true">
+    <source ignoreDirectDeprecations="true">
         <include>
             <directory>src</directory>
         </include>
