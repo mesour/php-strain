@@ -254,6 +254,45 @@ final class RecordRunTest extends TestCase
     }
 
     /**
+     * The suite factory the adapter picks comes from the running copy of the tool, also when the project's autoloader
+     * (registered after the runtime's, and prepended, as Composer's is) knows the classes from another copy, as a project
+     * that has php-strain installed while a clone runs it does; here that copy's classes refuse to be used.
+     */
+    public function testTheSuiteFactoryComesFromTheRunningCopy(): void
+    {
+        $project = $this->cache . '/other-copy';
+        mkdir($project . '/vendor', 0777, true);
+        mkdir($project . '/other');
+        foreach (['SuiteFactory' => 'interface SuiteFactory {}', 'SuiteFactory10' => 'final class SuiteFactory10 { public function __construct() { throw new \\LogicException("SuiteFactory10 of another copy"); } }', 'SuiteFactory13' => 'final class SuiteFactory13 { public function __construct() { throw new \\LogicException("SuiteFactory13 of another copy"); } }'] as $class => $code) {
+            file_put_contents("$project/other/$class.php", "<?php\nnamespace Strain\\Runtime;\n$code\n");
+        }
+        file_put_contents($project . '/vendor/autoload.php', sprintf(
+            <<<'PHP'
+                <?php
+                require_once %s;
+                spl_autoload_register(static function (string $class): void {
+                    if (str_starts_with($class, 'Strain\\Runtime\\SuiteFactory')) {
+                        require __DIR__ . '/../other/' . substr($class, strlen('Strain\\Runtime\\')) . '.php';
+                    }
+                }, prepend: true);
+                PHP,
+            // The fixture project's vendor, so the project runs the PHPUnit STRAIN_FIXTURE_PHPUNIT chose.
+            var_export(self::root() . '/tests/fixtures/project/vendor/autoload.php', true),
+        ));
+        foreach (['src', 'tests', 'bootstrap.php', 'phpunit.xml'] as $entry) {
+            symlink(self::root() . '/tests/fixtures/project/' . $entry, $project . '/' . $entry);
+        }
+
+        [$code, $out, $err] = self::php(
+            [self::root() . '/bin/strain-worker', 'record', $project, 'phpunit.xml', $this->cache . '/cache'],
+            ['-d', 'opcache.enable_cli=0'],
+        );
+
+        self::assertSame(0, $code, "$out\n$err");
+        self::assertFileExists($this->cache . '/cache/recording.json');
+    }
+
+    /**
      * Tests in their own process, PHPT tests and PHPUnit extensions are not run the way PHPUnit runs
      * them in the tool's process; they are named before anything runs instead of failing the baseline
      * for no visible reason or being dropped.

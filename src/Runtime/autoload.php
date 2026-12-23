@@ -11,10 +11,4 @@ foreach (['M', 'SourceInterceptor', 'Outcome', 'PhpUnitAdapter', 'BaselineFailed
     }
 }
 
-// The suite factories are loaded only when the adapter picks one: each names PHPUnit classes that exist only on the
-// majors it is for.
-spl_autoload_register(static function (string $class): void {
-    if (in_array($class, ['Strain\\Runtime\\SuiteFactory', 'Strain\\Runtime\\SuiteFactory10', 'Strain\\Runtime\\SuiteFactory13'], true)) {
-        require_once __DIR__ . '/' . substr($class, strlen('Strain\\Runtime\\')) . '.php';
-    }
-});
+// The suite factories are not loaded here: PhpUnitAdapter::boot() loads the one it picks, by path.

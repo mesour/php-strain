@@ -187,6 +187,7 @@ final class PhpUnitAdapter
             $argv[] = '--random-seed=' . $randomSeed;
         }
         $configuration = (new Builder())->build($major >= 13 ? $argv : [...$argv, '--do-not-cache-result']);
+        self::loadSuiteFactory($major >= 13 ? 'SuiteFactory13' : 'SuiteFactory10');
         $adapter = new self(
             $configuration,
             self::failingIssues($configuration, $major),
@@ -255,6 +256,21 @@ final class PhpUnitAdapter
         }
 
         return $adapter;
+    }
+
+    /**
+     * Loads the suite factory by path from this copy of the tool: the project's autoloader, registered after the
+     * runtime's and prepended, can know these classes from another installed copy. Each names PHPUnit classes that
+     * exist only on the majors it is for, so only the one picked is loaded.
+     */
+    private static function loadSuiteFactory(string $factory): void
+    {
+        if (!interface_exists(SuiteFactory::class, false)) {
+            require_once __DIR__ . '/SuiteFactory.php';
+        }
+        if (!class_exists(__NAMESPACE__ . '\\' . $factory, false)) {
+            require_once __DIR__ . '/' . $factory . '.php';
+        }
     }
 
     /** @return list<string> the supported versions as the refusal names them: "10.5" (10.5 and later 10.x), "12" (any 12.x) */
