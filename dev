@@ -7,4 +7,4 @@ if ! docker image inspect strain-dev >/dev/null 2>&1; then
     docker build -t strain-dev docker
 fi
 
-exec docker run --rm -v "$PWD":/app -w /app strain-dev "$@"
+exec docker run --rm -e STRAIN_FIXTURE_PHPUNIT -v "$PWD":/app -w /app strain-dev "$@"
