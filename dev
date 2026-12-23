@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # Runs a command inside the strain-dev Docker image (builds it when missing).
+# STRAIN_PHP picks the PHP version (default 8.4, image strain-dev; any other in strain-dev-<version>).
+# STRAIN_FIXTURE_PHPUNIT is passed through (see tests/bootstrap.php).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if ! docker image inspect strain-dev >/dev/null 2>&1; then
-    docker build -t strain-dev docker
+php_version="${STRAIN_PHP:-8.4}"
+if [ "$php_version" = 8.4 ]; then
+    image=strain-dev
+else
+    image="strain-dev-$php_version"
 fi
 
-exec docker run --rm -e STRAIN_FIXTURE_PHPUNIT -v "$PWD":/app -w /app strain-dev "$@"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    docker build --build-arg PHP_VERSION="$php_version" -t "$image" docker
+fi
+
+exec docker run --rm -e STRAIN_FIXTURE_PHPUNIT -v "$PWD":/app -w /app "$image" "$@"
