@@ -117,6 +117,9 @@ final class PhpUnitAdapterTest extends TestCase
         };
         PHP;
 
+    /** @var list<string> what PHP logged in the last scenario, see scenario() */
+    private array $phpLog = [];
+
     public function testBuildListsTestsFromPhpunitXmlInOrder(): void
     {
         $tests = $this->scenario('phpunit.xml', 'return $adapter->build();');
@@ -265,11 +268,13 @@ final class PhpUnitAdapterTest extends TestCase
      * PHPUnit 12 collects deprecations raised while it builds the suite: one raised while a test file is loaded
      * counts for every test, one raised by a data provider for the tests it provides. PHPUnit 11 counts neither.
      * Each major reports exactly this for these fixtures (see the comments in their configurations); PHPUnit 13 keeps
-     * the deprecation raised while the test file is loaded as one of the run, outside of tests.
+     * the deprecation raised while the test file is loaded as one of the run, outside of tests. What PHPUnit 10.5 and
+     * 11.5 do not collect is left to PHP, which logs it (on stderr with php.ini-production), as in their own run.
      */
     public function testDeprecationsWhileTheSuiteIsBuiltCountAsPhpunitCountsThem(): void
     {
         $collected = FixturePhpunit::major() >= 12;
+        $fixtures = dirname(__DIR__) . '/fixtures/project';
 
         $load = 'Fixture\TestsBuildDeprecationLoad\LoadDeprecationTest';
         if (FixturePhpunit::major() >= 13) {
@@ -285,6 +290,10 @@ final class PhpUnitAdapterTest extends TestCase
                 ['testFirst' => $collected ? 'warned' : 'pass', 'testSecond' => $collected ? 'warned' : 'pass'],
                 self::endOutcomes($events, $load),
             );
+            self::assertSame(
+                $collected ? [] : ["PHP Deprecated:  deprecated while the test file is loaded in $fixtures/tests-build-deprecation-load/LoadDeprecationTest.php on line 10"],
+                $this->phpLog,
+            );
 
             // Also when the test runs alone, as in a child that runs one mutant's tests.
             $events = $this->scenario('phpunit.build-deprecation-load.xml', "\$adapter->build(); return \$run('$load', ['$load::testSecond']);");
@@ -296,6 +305,10 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(
             ['testWithProvider with data set "one"' => $collected ? 'warned' : 'pass', 'testWithoutProvider' => 'pass'],
             self::endOutcomes($events, $provider),
+        );
+        self::assertSame(
+            $collected ? [] : ["PHP Deprecated:  deprecated in a data provider in $fixtures/tests-build-deprecation-provider/ProviderDeprecationTest.php on line 15"],
+            $this->phpLog,
         );
     }
 
@@ -519,22 +532,25 @@ final class PhpUnitAdapterTest extends TestCase
 
     /**
      * A warning raised while a test file is loaded: PHPUnit 13 keeps it as a warning of the run, outside of tests,
-     * which fails it under failOnWarning (which Infection sets); 10.5 to 12 leave it to PHP and count nothing.
+     * which fails it under failOnWarning (which Infection sets); 10.5 to 12 leave it to PHP, which logs it, and count
+     * nothing.
      */
     public function testWarningsWhileTheSuiteIsBuiltCountAsPhpunitCountsThem(): void
     {
         $class = 'Fixture\TestsBuildWarningLoad\LoadWarningTest';
+        $file = dirname(__DIR__) . '/fixtures/project/tests-build-warning-load/LoadWarningTest.php';
 
         $result = $this->scenario('phpunit.build-warning-load.xml', str_replace("return 'built';", "return \$run('$class');", self::BUILD_FAILURE));
 
         if (FixturePhpunit::major() >= 13) {
             self::assertSame(
-                'BaselineFailed: Baseline tests failed: Warning triggered outside of tests: warning while the test file is loaded ('
-                    . dirname(__DIR__) . '/fixtures/project/tests-build-warning-load/LoadWarningTest.php:10)',
+                "BaselineFailed: Baseline tests failed: Warning triggered outside of tests: warning while the test file is loaded ($file:10)",
                 $result,
             );
+            self::assertSame([], $this->phpLog);
         } else {
             self::assertSame(['testPasses' => 'pass'], self::endOutcomes($result, $class));
+            self::assertSame(["PHP Warning:  warning while the test file is loaded in $file on line 10"], $this->phpLog);
         }
     }
 
@@ -661,7 +677,11 @@ final class PhpUnitAdapterTest extends TestCase
         }
     }
 
-    /** PHPUnit 13's runner warnings about the configuration are reported in the order PHPUnit 13 emits them. */
+    /**
+     * PHPUnit 13's runner warnings about the configuration are reported in the order PHPUnit 13 emits them. It warns once
+     * per PHP setting that is not one for development, so how many there are depends on the PHP that runs the tests
+     * (memory_limit alone with no php.ini; display_errors, error_reporting, zend.assertions and more with php.ini-production).
+     */
     public function testPhpunit13WarningsAboutTheConfigurationComeInPhpunitsOrder(): void
     {
         FixturePhpunit::requireMajor($this, 13);
@@ -672,7 +692,7 @@ final class PhpUnitAdapterTest extends TestCase
             '/^BaselineFailed: Baseline tests failed: '
                 . 'PHPUnit test runner warning: Tests cannot be ordered by defects because recording of the test run history is disabled; '
                 . 'PHPUnit test runner warning: Cannot read baseline \S+baseline-missing\.xml, file does not exist; '
-                . 'PHPUnit test runner warning: PHP is not configured for development: [^;]+; '
+                . '(?:PHPUnit test runner warning: PHP is not configured for development: [^;]+; )+'
                 . 'PHPUnit test runner warning: Function Fixture\\\\TestsDeprecationTrigger\\\\undeclared cannot be configured as a deprecation trigger because it is not declared; '
                 . 'PHPUnit test runner warning: Cannot cache the test index because no cache directory is configured$/',
             $message,
@@ -773,7 +793,8 @@ final class PhpUnitAdapterTest extends TestCase
      * A project error handler installed by the bootstrap. PHPUnit 10.5 to 12 then install none of their own, so a
      * warning the project handler leaves to PHP is no issue; PHPUnit 13 installs its handler on top, forwards to the
      * project's first and records the warning. The warning the project handler turns into an exception is the test's
-     * on every major. The adapter runs PHPUnit's own handler, so it follows each major.
+     * on every major. The adapter runs PHPUnit's own handler, so it follows each major. PHP logs the warning left to it,
+     * which PHPUnit 12 captures as the test's output (it points error_log elsewhere while a test runs).
      */
     public function testProjectErrorHandlerIsChainedAsPhpunitChainsIt(): void
     {
@@ -784,6 +805,12 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(
             ['testMarkedWarningBecomesAnException' => 'pass', 'testOtherWarningIsLeftToPhp' => FixturePhpunit::major() >= 13 ? 'warned' : 'pass'],
             self::endOutcomes($events, $class),
+        );
+        self::assertSame(
+            FixturePhpunit::major() >= 12 ? [] : [
+                'PHP Warning:  a warning the project handler leaves alone in ' . dirname(__DIR__) . '/fixtures/project/tests-error-handler/ErrorHandlerTest.php on line 22',
+            ],
+            $this->phpLog,
         );
     }
 
@@ -885,7 +912,7 @@ final class PhpUnitAdapterTest extends TestCase
 
     /**
      * A notice and a PHP warning raised while a test file is loaded: PHPUnit 13 keeps them as issues of the run,
-     * outside of tests, which fail it under failOnNotice and failOnWarning; 10.5 to 12 leave them to PHP.
+     * outside of tests, which fail it under failOnNotice and failOnWarning; 10.5 to 12 leave them to PHP, which logs them.
      */
     public function testNoticesAndPhpWarningsWhileTheSuiteIsBuiltCountAsPhpunitCountsThem(): void
     {
@@ -900,8 +927,13 @@ final class PhpUnitAdapterTest extends TestCase
                     . "Notice triggered outside of tests: notice while the test file is loaded ($file:10)",
                 $result,
             );
+            self::assertSame([], $this->phpLog);
         } else {
             self::assertSame(['testPasses' => 'pass'], self::endOutcomes($result, $class));
+            self::assertSame(
+                ["PHP Notice:  notice while the test file is loaded in $file on line 10", "PHP Warning:  Undefined array key \"missing\" in $file on line 11"],
+                $this->phpLog,
+            );
         }
     }
 
@@ -1177,7 +1209,8 @@ final class PhpUnitAdapterTest extends TestCase
     /**
      * Boots the adapter over a fixture config in a fresh PHP process, runs $body and returns its result,
      * or the message of the UnsupportedSuite that boot() threw. Fails when the process prints anything
-     * or exits abnormally.
+     * or exits abnormally. What PHP itself logs (an issue nothing handled) goes to a file of its own, whatever
+     * the configuration this suite runs on, and is left in $phpLog.
      *
      * @param string|null $autoload code loaded instead of the fixture project's autoloader
      * @param int|null $randomSeed passed to boot()
@@ -1190,6 +1223,7 @@ final class PhpUnitAdapterTest extends TestCase
         mkdir($dir);
         $script = $dir . '/scenario.php';
         $resultFile = $dir . '/result.json';
+        $logFile = $dir . '/php.log';
         $autoloadFile = $project . '/vendor/autoload.php';
         if ($autoload !== null) {
             $autoloadFile = $dir . '/autoload.php';
@@ -1224,7 +1258,14 @@ final class PhpUnitAdapterTest extends TestCase
             var_export($resultFile, true),
         ));
 
-        $process = proc_open([PHP_BINARY, $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $project);
+        // With no error_log PHP logs to stderr under log_errors=On (php.ini-production), and displays on stdout under
+        // display_errors=On (no php.ini), where the adapter must keep anything printed while the suite is built from.
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'log_errors=1', '-d', 'error_log=' . $logFile, $script],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $project,
+        );
         self::assertIsResource($process);
         $stdout = stream_get_contents($pipes[1]);
         $stderr = stream_get_contents($pipes[2]);
@@ -1232,6 +1273,9 @@ final class PhpUnitAdapterTest extends TestCase
         fclose($pipes[2]);
         $exitCode = proc_close($process);
 
+        // Each entry without the date PHP puts first.
+        $this->phpLog = preg_replace('/^\[[^]]*] /', '', is_file($logFile) ? file($logFile, FILE_IGNORE_NEW_LINES) : []);
+        @unlink($logFile);
         $result = is_file($resultFile) ? file_get_contents($resultFile) : null;
         @unlink($resultFile);
         if ($autoload !== null) {
