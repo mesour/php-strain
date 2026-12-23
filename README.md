@@ -124,11 +124,11 @@ What the project prints while the mutants run never reaches this output: PHP's d
 streams on `/dev/null`, in the process that builds the suite and runs the warm-up and in every child, and the tool
 reports over a channel of its own. So the output is the same on every PHP configuration. The streams stay open: a
 test may write to them as in PHPUnit's own run. An `error_log` file you configure gets PHP's log as usual.
-php-strain changes nothing of PHP's configuration: the recording run, the mutation phase and PHPUnit's own run see the
-same settings, for example the same `ini_get('error_log')`.
+php-strain changes one PHP setting, `opcache.enable_cli=0`, in the processes it starts. Otherwise the recording run,
+the mutation phase and PHPUnit's own run see the same settings, for example the same `ini_get('error_log')`.
 
-When the mutation phase fails, the tool's message says why. An `exit()` or a fatal error with no mutant active (in
-the bootstrap or the warm-up) is named, the fatal error with its message, file and line. The recording run's output
+An `exit()` or a fatal error with no mutant active (in the bootstrap or the warm-up) is named, the fatal error with
+its message, file and line. A mutation phase that is killed by a signal ends with exit code 2 and no message. The recording run's output
 (its stderr, including what the project printed there) is shown only when the recording run fails.
 
 To see what survived, add `--show-mutations` (the absolute path is shortened here):
