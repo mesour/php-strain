@@ -379,6 +379,32 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame('built', $passing);
     }
 
+    /**
+     * A test runner issue PHPUnit emits while the tests run (PHPUnit 11.5: expects() on a test stub in tearDownAfterClass())
+     * is reported by runnerIssues() once, and a later build() does not fail on it. PHPUnit 10.5 emits nothing there
+     * and PHPUnit 12 has no expects() on stubs, so the fixture means something on 11 only.
+     */
+    public function testRunnerIssuesWhileTheTestsRunAreReportedOnce(): void
+    {
+        FixturePhpunit::requireMajor($this, 11);
+        $class = 'Fixture\TestsRunnerDeprecationAtRun\StubExpectationAlwaysTest';
+
+        [$beforeRun, $afterRun, $secondBuild, $afterSecondBuild] = $this->scenario('phpunit.runner-deprecation-at-run.xml', <<<PHP
+            \$adapter->build();
+            \$beforeRun = \$adapter->runnerIssues();
+            \$run('$class');
+            \$afterRun = \$adapter->runnerIssues();
+            \$secondBuild = count(\$adapter->build());
+            return [\$beforeRun, \$afterRun, \$secondBuild, \$adapter->runnerIssues()];
+            PHP);
+
+        self::assertSame([], $beforeRun);
+        self::assertCount(1, $afterRun);
+        self::assertStringStartsWith('PHPUnit test runner deprecation: Expectations configured on test doubles that are created as test stubs', $afterRun[0]);
+        self::assertSame(1, $secondBuild);
+        self::assertSame([], $afterSecondBuild);
+    }
+
     /** A PHPUnit notice (PHPUnit 12) fails the test only when the configuration fails on PHPUnit notices, as PHPUnit's run. */
     public function testPhpunitNoticesFailATestWhenTheConfigurationFailsOnThem(): void
     {

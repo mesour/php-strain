@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Unmutated, StubExpectationTest configures no expectation: PHPUnit 10.5, 11.5 and 12.5 report OK (1 test,
+     1 assertion), exit 0. With src/StubUse.php changed to `$count >= 1 && $count < 100` (the GreaterThan mutant) PHPUnit 11.5 reports
+     1 PHPUnit test runner deprecation and exits 1, so the mutant is detected. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnPhpunitDeprecation="true">
+    <testsuites>
+        <testsuite name="runner-deprecation">
+            <directory>tests-runner-deprecation-mutant</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

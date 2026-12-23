@@ -39,7 +39,8 @@ final class RecordRun
      * and outside points are ascending.
      *
      * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>}>, classes: array<string, array{overheadMs: float}>, outsidePoints: list<int>}
-     * @throws BaselineFailed when a test failed or warned or a class-level hook errored
+     * @throws BaselineFailed when a test failed or warned, a class-level hook errored or PHPUnit emitted a test runner
+     *                        issue that fails its run (see PhpUnitAdapter::runnerIssues())
      */
     public function run(): array
     {
@@ -87,6 +88,8 @@ final class RecordRun
             }
         }
 
+        // Test runner issues PHPUnit emitted while the tests ran fail its whole run.
+        $failures = [...$failures, ...$this->adapter->runnerIssues()];
         if ($failures !== []) {
             throw new BaselineFailed($failures);
         }

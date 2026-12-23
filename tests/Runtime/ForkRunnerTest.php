@@ -281,6 +281,83 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
+    /**
+     * A test runner deprecation PHPUnit 11.5 emits while the tests run (expects() on a test stub in tearDownAfterClass())
+     * fails its run under failOnPhpunitDeprecation, so the recording fails too and says why. PHPUnit 10.5 emits
+     * nothing there and PHPUnit 12 has no expects() on stubs (see the configuration's comment).
+     */
+    public function testRunnerIssuesWhileTheTestsRunFailTheRecording(): void
+    {
+        FixturePhpunit::requireMajor($this, 11);
+        unlink($this->cache . '/cache/recording.json');
+
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.runner-deprecation-at-run.xml');
+
+        self::assertSame(2, $code, "$out\n$err");
+        self::assertStringContainsString("Baseline tests failed:\n  PHPUnit test runner deprecation: Expectations configured on test doubles that are created as test stubs", $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
+    /** The same test runner deprecation with the setting off fails nothing, and decides no mutant, warm or not. */
+    public function testRunnerIssuesWhileTheTestsRunDecideNothingWhenTheyDoNotFailTheRun(): void
+    {
+        FixturePhpunit::requireMajor($this, 11);
+        $this->compile('StubUse.php');
+        $config = 'phpunit.runner-deprecation-at-run-off.xml';
+
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        $warm = $this->mutate(config: $config);
+        $cold = $this->mutate(['--no-warm'], config: $config);
+        self::assertSame($warm, $cold);
+        // The test asserts nothing about StubUse.
+        self::assertSame('escaped', $warm[$this->mutantOn('return $count > 1', 'GreaterThan', 'StubUse.php')]);
+    }
+
+    /**
+     * A test runner deprecation raised only under a mutant would fail PHPUnit's run of that mutant under
+     * failOnPhpunitDeprecation (PHPUnit 11.5 exits 1, see the configuration), so the mutant is killed, warm or not.
+     */
+    public function testRunnerIssueRaisedOnlyUnderAMutantKillsIt(): void
+    {
+        FixturePhpunit::requireMajor($this, 11);
+        $this->compile('StubUse.php');
+        $config = 'phpunit.runner-deprecation-mutant.xml';
+
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        foreach ([[], ['--no-warm']] as $options) {
+            $results = $this->mutate($options, config: $config);
+            $label = implode(' ', $options);
+
+            // `$count >= 1` configures the expectation; `$count <= 100` does not, and nothing else sees the change.
+            self::assertSame('killed', $results[$this->mutantOn('return $count > 1', 'GreaterThan', 'StubUse.php')], $label);
+            self::assertSame('escaped', $results[$this->mutantOn('return $count > 1', 'LessThan', 'StubUse.php')], $label);
+        }
+    }
+
+    /**
+     * Test runner issues the configuration does not fail on are emitted again at every build; the mutation run builds
+     * more than once (warm-up, then the children's build) and must not fail on them, warm or not.
+     */
+    public function testRunnerIssuesThatDoNotFailTheRunDoNotFailTheMutationRun(): void
+    {
+        $this->compile('StubUse.php');
+
+        foreach (['phpunit.runner-warnings-off.xml', 'phpunit.runner-deprecation-off.xml'] as $config) {
+            [$code, $out, $err] = $this->worker(['record'], config: $config);
+            self::assertSame(0, $code, "$config: record failed:\n$out\n$err");
+
+            $warm = $this->mutate(config: $config);
+            $cold = $this->mutate(['--no-warm'], config: $config);
+            self::assertSame($warm, $cold, $config);
+            self::assertSame('killed', $warm[$this->mutantOn('return $count > 1', 'GreaterThan', 'StubUse.php')], $config);
+            self::assertSame('escaped', $warm[$this->mutantOn('return $count > 1', 'LessThan', 'StubUse.php')], $config);
+        }
+    }
+
     /** An unsupported feature (exit 3) wins over a configuration PHPUnit warns about (exit 2). */
     public function testUnsupportedFeatureWinsOverPhpunitWarningsInTheRecording(): void
     {
@@ -1190,6 +1267,19 @@ final class ForkRunnerTest extends TestCase
      * @param array<string, string> $env
      * @return array<int, string>
      */
+    /** Compiles the fixture source $source (in src/) in place of what setUp() compiled. */
+    private function compile(string $source): void
+    {
+        $root = self::root();
+        $this->removeDir($this->cache . '/cache');
+        file_put_contents($this->cache . '/sources.txt', $root . '/tests/fixtures/project/src/' . $source . "\n");
+        [$code, $out, $err] = self::php([
+            $root . '/bin/strain-compile', $this->cache . '/cache', $this->cache . '/sources.txt', $this->cache . '/settings.json',
+        ]);
+        self::assertSame(0, $code, "compile failed:\n$out\n$err");
+        $this->mutants = json_decode((string) file_get_contents($this->cache . '/cache/manifest.json'), true)['mutants'];
+    }
+
     private function mutate(array $options = [], array $env = [], string $config = self::CONFIG): array
     {
         [$code, $out, $err] = $this->worker(['mutate', '--jobs=4', '--no-progress', '--timeout=1', ...$options], $env, $config);

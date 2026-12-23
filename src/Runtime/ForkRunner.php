@@ -264,6 +264,8 @@ final class ForkRunner
                 $failures[] = sprintf('%s (class-level hook errored)', $class);
             }
         }
+        // Read here, so that the children's build() does not report them as its own.
+        array_push($failures, ...$this->adapter->runnerIssues());
 
         if ($failures !== []) {
             throw new RuntimeException(sprintf(
@@ -575,6 +577,12 @@ final class ForkRunner
                     } else {
                         $finish(self::KILLED); // never returns
                     }
+                }
+                // A test runner issue that fails PHPUnit's run (failOnPhpunitWarning, failOnPhpunitDeprecation)
+                // detects the mutant, as PHPUnit's failing run would under Infection.
+                $issues = $this->adapter->runnerIssues();
+                if ($issues !== []) {
+                    $check ? array_push($failures, ...$issues) : $finish(self::KILLED); // never returns for a mutant
                 }
             }
 
