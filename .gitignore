@@ -1,3 +1,5 @@
 .superpowers/
 vendor/
 .phpunit.cache/
+/tests/fixtures/phpunit-*/vendor/
+/tests/fixtures/project/vendor

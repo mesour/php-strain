@@ -1,0 +1,15 @@
+{
+    "name": "mesour/strain-fixture-phpunit-10",
+    "description": "PHPUnit 10 for the fixture project of php-strain's own tests (STRAIN_FIXTURE_PHPUNIT=10)",
+    "type": "project",
+    "license": "BSD-3-Clause",
+    "require": {
+        "phpunit/phpunit": "^10.5"
+    },
+    "config": {
+        "platform": {
+            "php": "8.3.0"
+        },
+        "sort-packages": true
+    }
+}
