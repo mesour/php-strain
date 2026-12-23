@@ -264,6 +264,12 @@ final class SourceInterceptor
 
     public function stream_lock(int $operation): bool
     {
+        // PHP asks with 0 whether the stream can be locked at all (file_put_contents() with LOCK_EX and
+        // stream_supports_lock() do); flock() rejects 0.
+        if (($operation & ~LOCK_NB) === 0) {
+            return stream_supports_lock($this->handle);
+        }
+
         return flock($this->handle, $operation);
     }
 

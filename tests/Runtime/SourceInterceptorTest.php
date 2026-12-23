@@ -103,6 +103,27 @@ final class SourceInterceptorTest extends TestCase
         self::assertSame('abc', file_get_contents($this->dir . '/t.txt'));
     }
 
+    public function testLockedWritesAndLockProbesPassThrough(): void
+    {
+        $tmp = $this->dir . '/locked.txt';
+        SourceInterceptor::enable([$this->orig => $this->repl]);
+
+        // PHP asks the wrapper whether it can lock at all (stream_lock(0)) before a write with LOCK_EX.
+        self::assertSame(1, file_put_contents($tmp, 'a', LOCK_EX));
+        self::assertSame(1, file_put_contents($tmp, 'b', FILE_APPEND | LOCK_EX));
+        self::assertSame('ab', file_get_contents($tmp));
+
+        $first = fopen($tmp, 'c+');
+        $second = fopen($tmp, 'c+');
+        self::assertTrue(stream_supports_lock($first));
+        self::assertTrue(flock($first, LOCK_EX));
+        self::assertFalse(flock($second, LOCK_EX | LOCK_NB));
+        self::assertTrue(flock($first, LOCK_UN));
+        self::assertTrue(flock($second, LOCK_EX | LOCK_NB));
+        fclose($first);
+        fclose($second);
+    }
+
     public function testDisableRestoresNativeWrapper(): void
     {
         SourceInterceptor::enable([$this->orig => $this->repl]);

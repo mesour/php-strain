@@ -66,8 +66,7 @@ final class RerunTest extends TestCase
 
         $runs = sprintf('%s/runs.%d', $dir, $id);
         $rerun = file_exists($runs);
-        // Only one child of a mutant runs at a time, so the append needs no lock.
-        file_put_contents($runs, getmypid() . "\n", FILE_APPEND);
+        file_put_contents($runs, getmypid() . "\n", FILE_APPEND | LOCK_EX);
         if ($rerun) {
             touch(sprintf('%s/rerun.%d', $dir, getmypid()));
             self::watchSiblings($dir);
