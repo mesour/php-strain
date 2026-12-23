@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<files version="1">
+ <file path="tests-baseline/BaselineTest.php">
+  <line number="14" hash="d90dad52f48ce4f1adcc91d3c2558d2dd83f81fa">
+   <issue><![CDATA[deprecation in the baseline]]></issue>
+  </line>
+ </file>
+</files>

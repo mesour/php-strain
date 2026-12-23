@@ -21,6 +21,8 @@ final class PhpUnitAdapterTest extends TestCase
     private const SETUP_ERROR = 'Fixture\TestsOutcomes\SetUpErrorTest';
     private const ISSUES = 'Fixture\TestsIssues\IssuesTest';
     private const ISSUE_FILTER = 'Fixture\TestsIssueFilter\IssueFilterTest';
+    private const BASELINE = 'Fixture\TestsBaseline\BaselineTest';
+    private const TRIGGER = 'Fixture\TestsDeprecationTrigger\DeprecationTriggerTest';
 
     /** A project autoloader with nothing of PHPUnit but a Version class of an unsupported major. */
     private const PHPUNIT_9_AUTOLOAD = <<<'PHP'
@@ -143,6 +145,48 @@ final class PhpUnitAdapterTest extends TestCase
             'testIgnoredDeprecation' => 'pass',
             'testOutsideSourceWarning' => 'pass',
         ], self::endOutcomes($events, self::ISSUE_FILTER));
+    }
+
+    /** An issue listed in the <source baseline="…"> file never counts, as PHPUnit reports OK for it. */
+    public function testIssuesInTheBaselineDoNotFailATest(): void
+    {
+        $events = $this->scenario('phpunit.baseline.xml', '$adapter->build(); return $run(\'' . self::BASELINE . '\');');
+
+        self::assertSame(['testDeprecationInTheBaseline' => 'pass'], self::endOutcomes($events, self::BASELINE));
+    }
+
+    /** A baseline PHPUnit cannot read makes it warn, which fails every run of the suite, as the baseline run must too. */
+    public function testUnreadableBaselineFailsAsPhpunitsRunDoes(): void
+    {
+        $message = $this->scenario('phpunit.baseline-missing.xml', 'return "booted";');
+
+        self::assertIsString($message);
+        self::assertStringContainsString('Baseline tests failed', $message);
+        self::assertStringContainsString('Cannot read baseline', $message);
+    }
+
+    /** With a <deprecationTrigger> PHPUnit looks past its frame, which here makes the deprecation an ignored indirect one. */
+    public function testDeprecationTriggersAreHonoured(): void
+    {
+        $events = $this->scenario('phpunit.deprecation-trigger.xml', '$adapter->build(); return $run(\'' . self::TRIGGER . '\');');
+
+        self::assertSame(['testDeprecationThroughATrigger' => 'pass'], self::endOutcomes($events, self::TRIGGER));
+    }
+
+    /** An undeclared deprecation trigger makes PHPUnit warn, which fails every run of the suite. */
+    public function testUndeclaredDeprecationTriggerFailsAsPhpunitsRunDoes(): void
+    {
+        $message = $this->scenario('phpunit.deprecation-trigger-undeclared.xml', <<<'PHP'
+            try {
+                $adapter->build();
+            } catch (\Strain\Runtime\BaselineFailed $e) {
+                return $e->getMessage();
+            }
+            return 'built';
+            PHP);
+
+        self::assertStringContainsString('Baseline tests failed', $message);
+        self::assertStringContainsString('Fixture\TestsDeprecationTrigger\undeclared cannot be configured as a deprecation trigger', $message);
     }
 
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
@@ -356,7 +400,7 @@ final class PhpUnitAdapterTest extends TestCase
 
     /**
      * Boots the adapter over a fixture config in a fresh PHP process, runs $body and returns its result,
-     * or the message of the UnsupportedSuite that boot() threw. Fails when the process prints anything
+     * or the message of the UnsupportedSuite or BaselineFailed that boot() threw. Fails when the process prints anything
      * or exits abnormally.
      *
      * @param string|null $autoload code loaded instead of the fixture project's autoloader
@@ -383,7 +427,7 @@ final class PhpUnitAdapterTest extends TestCase
                 require %s;
                 try {
                     $adapter = \Strain\Runtime\PhpUnitAdapter::boot(%s);
-                } catch (\Strain\Runtime\UnsupportedSuite $e) {
+                } catch (\Strain\Runtime\UnsupportedSuite | \Strain\Runtime\BaselineFailed $e) {
                     file_put_contents(%s, json_encode($e->getMessage(), JSON_THROW_ON_ERROR));
                     return;
                 }

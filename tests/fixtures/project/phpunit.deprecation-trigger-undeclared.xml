@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The deprecation trigger is not declared: PHPUnit warns and fails the run (failOnPhpunitWarning is on by default). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="deprecation-trigger">
+            <directory>tests-deprecation-trigger</directory>
+        </testsuite>
+    </testsuites>
+    <source ignoreIndirectDeprecations="true">
+        <include>
+            <directory>src</directory>
+        </include>
+        <deprecationTrigger>
+            <function>Fixture\TestsDeprecationTrigger\undeclared</function>
+        </deprecationTrigger>
+    </source>
+</phpunit>

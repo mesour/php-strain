@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The only issue of the suite is in the baseline: PHPUnit reports OK despite failOnDeprecation. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnDeprecation="true">
+    <testsuites>
+        <testsuite name="baseline">
+            <directory>tests-baseline</directory>
+        </testsuite>
+    </testsuites>
+    <source baseline="baseline.xml">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

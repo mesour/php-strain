@@ -50,7 +50,10 @@ use PHPUnit\Event\TestSuite\SkippedSubscriber as SuiteSkippedSubscriber;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\TestSuite;
 use PHPUnit\Metadata\Parser\Registry as MetadataRegistry;
+use PHPUnit\Runner\Baseline\CannotLoadBaselineException;
+use PHPUnit\Runner\Baseline\Reader as BaselineReader;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
+use PHPUnit\Runner\ErrorHandler;
 use PHPUnit\Runner\PhptTestCase;
 use PHPUnit\Runner\ResultCache\NullResultCache;
 use PHPUnit\Runner\TestSuiteSorter;
@@ -105,6 +108,9 @@ final class PhpUnitAdapter
     /** Whether a class-level hook (before- or after-class) of the running runClass() errored. */
     private bool $classHookErrored = false;
 
+    /** Whether the first build() configured the deprecation triggers. */
+    private bool $triggersConfigured = false;
+
     /**
      * @param array<string, bool> $failsOn issue kind => whether it makes PHPUnit's run fail, see failingIssues()
      */
@@ -119,6 +125,7 @@ final class PhpUnitAdapter
      * Loads the configuration and bootstrap and seals PHPUnit's event system; once per process.
      *
      * @throws UnsupportedSuite when the project has no PHPUnit or one of a major version not supported
+     * @throws BaselineFailed when PHPUnit cannot read the baseline of issues and so would fail every run
      */
     public static function boot(string $phpunitXmlPath): self
     {
@@ -153,6 +160,15 @@ final class PhpUnitAdapter
             }
         });
 
+        // As PHPUnit's Application does: issues in the baseline are then marked ignoredByBaseline().
+        if ($configuration->source()->useBaseline()) {
+            try {
+                ErrorHandler::instance()->useBaseline((new BaselineReader())->read($configuration->source()->baseline()));
+            } catch (CannotLoadBaselineException $e) {
+                $adapter->failOnRunnerWarnings([$e->getMessage()]);
+            }
+        }
+
         // Both register their own subscribers, which is impossible once the facade is sealed.
         TestResultFacade::init();
         DeprecationCollector::init();
@@ -160,6 +176,58 @@ final class PhpUnitAdapter
         EventFacade::instance()->seal();
 
         return $adapter;
+    }
+
+    /**
+     * PHPUnit warns about some configuration problems once per run (test runner warnings); such a warning
+     * fails every run of the suite unless the configuration says otherwise, so the baseline run fails.
+     *
+     * @param list<string> $warnings
+     * @throws BaselineFailed
+     */
+    private function failOnRunnerWarnings(array $warnings): void
+    {
+        if ($warnings !== [] && $this->failsOn['phpunitWarning']) {
+            throw new BaselineFailed(array_map(static fn (string $w): string => "PHPUnit test runner warning: $w", $warnings));
+        }
+    }
+
+    /**
+     * Hands the configured deprecation triggers that exist to PHPUnit's error handler, as PHPUnit's
+     * Application does once the test suite is built (test files may declare them).
+     *
+     * @throws BaselineFailed when one does not exist, as PHPUnit then warns and fails the run
+     */
+    private function configureDeprecationTriggers(): void
+    {
+        $triggers = ['functions' => [], 'methods' => []];
+        $warnings = [];
+        $configured = $this->configuration->source()->deprecationTriggers();
+
+        foreach ($configured['functions'] as $function) {
+            if (function_exists($function)) {
+                $triggers['functions'][] = $function;
+            } else {
+                $warnings[] = "Function $function cannot be configured as a deprecation trigger because it is not declared";
+            }
+        }
+        foreach ($configured['methods'] as $method) {
+            if (!str_contains($method, '::')) {
+                $warnings[] = "$method cannot be configured as a deprecation trigger because it is not in ClassName::methodName format";
+                continue;
+            }
+            [$className, $methodName] = explode('::', $method);
+            if (class_exists($className) && method_exists($className, $methodName)) {
+                $triggers['methods'][] = ['className' => $className, 'methodName' => $methodName];
+            } else {
+                $warnings[] = "Method $className::$methodName cannot be configured as a deprecation trigger because it is not declared";
+            }
+        }
+
+        if ($triggers !== ['functions' => [], 'methods' => []]) {
+            ErrorHandler::instance()->useDeprecationTriggers($triggers);
+        }
+        $this->failOnRunnerWarnings($warnings);
     }
 
     /**
@@ -206,6 +274,7 @@ final class PhpUnitAdapter
      * @return array<class-string, list<string>> class => test ids in PHPUnit order
      * @throws UnsupportedSuite when the suite needs process isolation, runs PHPT tests or configures
      *                          extensions, which only PHPUnit's own runner provides
+     * @throws BaselineFailed when a configured deprecation trigger does not exist (first build only)
      */
     public function build(): array
     {
@@ -225,6 +294,11 @@ final class PhpUnitAdapter
         return self::silently(function () use ($unsupported): array {
             $configuration = $this->configuration;
             $suite = (new TestSuiteBuilder())->build($configuration);
+
+            if (!$this->triggersConfigured) {
+                $this->triggersConfigured = true;
+                $this->configureDeprecationTriggers();
+            }
 
             if ($configuration->executionOrder() === TestSuiteSorter::ORDER_RANDOMIZED) {
                 mt_srand($configuration->randomOrderSeed());

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The baseline file does not exist: PHPUnit warns and fails the run (failOnPhpunitWarning is on by default). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="baseline">
+            <directory>tests-baseline</directory>
+        </testsuite>
+    </testsuites>
+    <source baseline="baseline-missing.xml">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

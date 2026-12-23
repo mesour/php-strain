@@ -194,6 +194,39 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(0, $code, "record failed:\n$out\n$err");
     }
 
+    /** Issues in the baseline file do not fail the recording run, as they do not fail PHPUnit's run. */
+    public function testIssuesInTheBaselineDoNotFailTheRecording(): void
+    {
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.baseline.xml');
+
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+    }
+
+    /** A deprecation PHPUnit ignores only because of a <deprecationTrigger> does not fail the recording run. */
+    public function testDeprecationTriggersAreHonouredInTheRecording(): void
+    {
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.deprecation-trigger.xml');
+
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+    }
+
+    /** A baseline or deprecation trigger PHPUnit warns about fails its run, so the recording fails too and says why. */
+    public function testPhpunitWarningsAboutTheConfigurationFailTheRecording(): void
+    {
+        unlink($this->cache . '/cache/recording.json');
+        foreach ([
+            'phpunit.baseline-missing.xml' => 'Cannot read baseline',
+            'phpunit.deprecation-trigger-undeclared.xml' => 'cannot be configured as a deprecation trigger',
+        ] as $config => $warning) {
+            [$code, , $err] = $this->worker(['record'], config: $config);
+
+            self::assertSame(2, $code, $config);
+            self::assertStringContainsString('Baseline tests failed', $err, $config);
+            self::assertStringContainsString($warning, $err, $config);
+            self::assertFileDoesNotExist($this->cache . '/cache/recording.json', $config);
+        }
+    }
+
     /**
      * A child runs the class-level hooks of every class it selects, so their time is part of the timeout:
      * the recording keeps each class's overhead and the plan adds it with the same factor as the tests.
