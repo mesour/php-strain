@@ -125,6 +125,9 @@ final class PhpUnitAdapter
     /** @var list<string> PHPUnit test runner warnings about the configuration not reported yet, see runnerIssues() */
     private array $runnerWarnings = [];
 
+    /** @var list<string> PHPUnit errors raised while the suite was built, not reported yet, see runnerIssues() */
+    private array $buildErrors = [];
+
     /** @var array<string, int> by getter: how many events of that list of PHPUnit's result runnerIssues() has seen */
     private array $seenEvents = [];
 
@@ -274,6 +277,8 @@ final class PhpUnitAdapter
      * test's issue of their kind would (failOnWarning, failOnNotice, failOnDeprecation and its per-trigger settings),
      * an error always.
      *
+     * First the PHPUnit errors raised while the suite was built (see onPhpunitError()), which always fail the run.
+     *
      * The runner warnings this adapter finds itself (an unreadable baseline, an undeclared deprecation trigger) come
      * from code of PHPUnit's Application it mirrors without emitting events, so they never appear twice.
      *
@@ -286,7 +291,9 @@ final class PhpUnitAdapter
         $newDeprecations = self::messagesOf($this->newEvents($result, 'testRunnerTriggeredDeprecationEvents'));
         $this->runnerWarnings = [];
 
-        $issues = [];
+        // A PHPUnit error always fails PHPUnit's run.
+        $issues = $this->buildErrors;
+        $this->buildErrors = [];
         foreach ($this->failsOn['phpunitWarning'] ? array_unique($newWarnings) : [] as $warning) {
             $issues[] = "PHPUnit test runner warning: $warning";
         }
@@ -662,9 +669,10 @@ final class PhpUnitAdapter
             public function __construct(private readonly Closure $on) {}
             public function notify(Errored $event): void { ($this->on)('fail', $event->test()); }
         });
-        $facade->registerSubscriber(new class ($on) implements PhpunitErrorTriggeredSubscriber {
+        $phpunitError = $this->onPhpunitError(...);
+        $facade->registerSubscriber(new class ($phpunitError) implements PhpunitErrorTriggeredSubscriber {
             public function __construct(private readonly Closure $on) {}
-            public function notify(PhpunitErrorTriggered $event): void { ($this->on)('fail', $event->test()); }
+            public function notify(PhpunitErrorTriggered $event): void { ($this->on)($event); }
         });
 
         // A skipped or incomplete test is also an issue when the configuration fails on it.
@@ -810,6 +818,23 @@ final class PhpUnitAdapter
         return !(($event instanceof DeprecationTriggered || $event instanceof PhpDeprecationTriggered) && $event->ignoredByTest())
             && ($suppressionIgnored || !$event->wasSuppressed())
             && (!$restricted || SourceFilter::instance()->includes($event->file()));
+    }
+
+    /**
+     * A PHPUnit error of a running test fails it. One raised while the suite is built (an invalid data provider, on
+     * PHPUnit 13 an invalid attribute: the test is dropped or errored) fails PHPUnit's run, so it is kept for the
+     * build() that raised it, see runnerIssues().
+     */
+    private function onPhpunitError(PhpunitErrorTriggered $event): void
+    {
+        if ($this->run !== null) {
+            $this->onTestEvent('fail', $event->test());
+
+            return;
+        }
+        // PHPUnit's message ends with the trace of the exception (file:line lines), which its output does not show.
+        $message = preg_replace('/(?:\n[^\n]+:\d+)+$/', '', trim($event->message()));
+        $this->buildErrors[] = sprintf('PHPUnit error in %s: %s', $event->test()->id(), $message);
     }
 
     /** @param 'start'|'fail'|'skip'|'warn'|'finish' $kind 'warn' is any issue that fails the run */

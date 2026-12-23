@@ -749,6 +749,51 @@ final class PhpUnitAdapterTest extends TestCase
         );
     }
 
+    /**
+     * A PHPUnit error while the suite is built (a data provider that throws, or one that does not exist) fails
+     * PHPUnit's run on every major (exit 2), so it fails the baseline, naming the test and PHPUnit's text.
+     */
+    public function testPhpunitErrorsWhileTheSuiteIsBuiltFailTheBaseline(): void
+    {
+        $named = FixturePhpunit::major() >= 12;
+        foreach ([
+            'phpunit.provider-throws.xml' => [
+                'Fixture\TestsProviderThrows\ProviderThrowsTest', 'sums', 'the provider cannot provide',
+            ],
+            'phpunit.provider-missing.xml' => [
+                'Fixture\TestsProviderMissing\ProviderMissingTest', 'missingProvider',
+                'Method Fixture\TestsProviderMissing\ProviderMissingTest::missingProvider() does not exist',
+            ],
+        ] as $config => [$class, $provider, $why]) {
+            self::assertSame(
+                "BaselineFailed: Baseline tests failed: PHPUnit error in $class::testAddsFromTheProvider: The data provider "
+                    . ($named ? "$class::$provider " : '') . "specified for $class::testAddsFromTheProvider is invalid\n$why",
+                $this->scenario($config, self::BUILD_FAILURE),
+                $config,
+            );
+        }
+    }
+
+    /** Each build() reports the PHPUnit errors raised while it built the suite, and only those. */
+    public function testPhpunitErrorsWhileTheSuiteIsBuiltAreReportedOncePerBuild(): void
+    {
+        $result = $this->scenario('phpunit.provider-throws.xml', <<<'PHP'
+            $messages = [];
+            foreach ([1, 2] as $build) {
+                try {
+                    $adapter->build();
+                    $messages[] = 'built';
+                } catch (\Strain\Runtime\BaselineFailed $e) {
+                    $messages[] = substr_count($e->getMessage(), 'PHPUnit error in ');
+                }
+            }
+            $messages[] = $adapter->runnerIssues();
+            return $messages;
+            PHP);
+
+        self::assertSame([1, 1, []], $result);
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {

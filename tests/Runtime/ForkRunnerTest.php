@@ -394,6 +394,50 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
 
+    /** A PHPUnit error while the suite is built fails the recording (exit 2), naming the test, on every major. */
+    public function testPhpunitErrorWhileTheSuiteIsBuiltFailsTheRecording(): void
+    {
+        unlink($this->cache . '/cache/recording.json');
+
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.provider-throws.xml');
+
+        self::assertSame(2, $code, "$out\n$err");
+        self::assertStringContainsString(
+            "Baseline tests failed:\n  PHPUnit error in Fixture\TestsProviderThrows\ProviderThrowsTest::testAddsFromTheProvider: The data provider ",
+            $err,
+        );
+        self::assertStringContainsString('the provider cannot provide', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
+    /**
+     * A PHPUnit error raised while the suite is built only in the mutation run fails it as it fails the recording,
+     * warm or not: no mutant is scored by it. PHPUnit 10.5 does not catch an exception of a generator provider (it
+     * crashes, exit 255, see the configuration), so neither does the mutation run, which ends with it (exit 2).
+     */
+    public function testPhpunitErrorWhileTheSuiteIsBuiltInTheMutationRunFailsIt(): void
+    {
+        $config = 'phpunit.provider-throws-mutating.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        foreach ([[], ['--no-warm']] as $options) {
+            [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', ...$options], ['STRAIN_PROVIDER_THROWS' => '1'], $config);
+            $label = implode(' ', $options);
+
+            self::assertSame(2, $code, "$label\n$out\n$err");
+            self::assertSame('', $out, $label);
+            self::assertStringContainsString(
+                FixturePhpunit::major() >= 11
+                    ? "Baseline tests failed: PHPUnit error in Fixture\\TestsProviderThrowsWhenMutating\\ProviderThrowsWhenMutatingTest::testAddsFromTheProvider: The data provider "
+                    : 'RuntimeException: the provider cannot provide',
+                $err,
+                $label,
+            );
+            self::assertFileDoesNotExist($this->cache . '/cache/results.json', $label);
+        }
+    }
+
     /**
      * The bootstrap installs a project error handler that turns marked warnings into exceptions. A mutant raising a
      * marked warning is killed on every major. One raising another warning is killed on PHPUnit 13, whose handler

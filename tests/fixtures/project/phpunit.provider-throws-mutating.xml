@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Without STRAIN_PROVIDER_THROWS, PHPUnit 10.5, 11.5, 12.5 and 13.5: OK (2 tests, 2 assertions), exit 0. With it the
+     generator provider throws while PHPUnit iterates it: 11.5, 12.5 and 13.5 report 1 PHPUnit error "The data provider
+     specified for […]::testAddsFromTheProvider is invalid" / "the provider cannot provide", ERRORS!, exit 2; PHPUnit
+     10.5 does not catch it: "An error occurred inside PHPUnit." / "Message:  the provider cannot provide", exit 255. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php">
+    <testsuites>
+        <testsuite name="provider-throws-mutating">
+            <directory>tests-provider-throws-mutating</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The data provider method of testAddsFromTheProvider does not exist. PHPUnit 10.5, 11.5, 12.5 and 13.5: 1 PHPUnit
+     error "The data provider […] specified for […]::testAddsFromTheProvider is invalid" / "Method
+     Fixture\TestsProviderMissing\ProviderMissingTest::missingProvider() does not exist" (12.5 and 13.5 name the
+     provider), testAdds passes, ERRORS!, exit 2. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php">
+    <testsuites>
+        <testsuite name="provider-missing">
+            <directory>tests-provider-missing</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

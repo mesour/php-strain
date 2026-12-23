@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The data provider of testAddsFromTheProvider throws while the suite is built. PHPUnit 10.5, 11.5, 12.5 and 13.5:
+     1 PHPUnit error "The data provider […] specified for […]::testAddsFromTheProvider is invalid" / "the provider cannot
+     provide" (12.5 and 13.5 name the provider, ProviderThrowsTest::sums), testAdds passes, ERRORS!, exit 2. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php">
+    <testsuites>
+        <testsuite name="provider-throws">
+            <directory>tests-provider-throws</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
