@@ -9,12 +9,19 @@ a library.
 - The warm-up leaves out tests recorded as slower than 1 s (and tests in classes
   whose own overhead is over 1 s). Before trusting the mutants, every left-out
   test that some mutant runs is checked on its own, with no mutant active and
-  with its declared dependencies, the way a mutant covered only by it runs it
-  (the other selected tests are checked together after the warm-up). These
-  checks start at the beginning of the mutation phase, up to jobs − 1 at a
-  time. If one fails, the run ends with exit code 2, writes no results and
-  names the test: it most likely depends on another test without declaring
-  it, so declare the dependency (`#[Depends]` / `@depends`) and run again.
+  with its declared dependencies, the way a mutant covered only by it runs it;
+  the other selected tests are checked together in one shared check of the
+  warmed tests. If a test fails or is skipped when run on its own, the run ends
+  with exit code 2, writes no results and names the test: it most likely
+  depends on another test without declaring it, so declare the dependency
+  (`#[Depends]` / `@depends`) and run again.
+- The shared check and the single-test checks all start at the beginning of the
+  mutation phase, at most jobs − 1 at a time (with two jobs or more one slot
+  stays with the mutants); with `--jobs=1` they run one after another before
+  any mutant.
+- A passed check covers a test run on its own. A mutant that selects it
+  together with other tests runs a subset of the recorded order, and a hidden
+  dependency between the tests of that subset can still give a wrong state.
 - With `--no-warm` nothing is checked. A test that depends on another test
   without declaring it can then give wrong states (for example `killed` for a
   mutant nothing killed).
