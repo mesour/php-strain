@@ -319,6 +319,7 @@ final class RunCommandTest extends TestCase
     public function testInvalidOptionAndMissingConfigurationExitWith3(): void
     {
         self::assertSame(3, $this->runCli(['--bogus']));
+        self::assertStringContainsString('[--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm]', $this->stderr);
         self::assertSame(3, (new RunCommand(null, $this->capture(...), $this->tmp))->run([]));
         self::assertStringContainsString('infection.json5', $this->stderr);
     }

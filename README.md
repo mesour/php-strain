@@ -223,10 +223,8 @@ a malformed value stops the run with exit code 3, for example:
 
 ```
 Unknown or malformed option --bogus
-Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS] [--show-mutations] [--no-progress] [--precise] [--no-warm] [--check-warm]
+Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS] [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm]
 ```
-
-(The usage line does not list `--log-json` and `--tmp-dir`, though both are accepted.)
 
 Infection's other options do not exist here. There is no `--git-diff-filter` or other git-based selection, no
 `--only-covered`, no `--skip-initial-tests` and no coverage options.

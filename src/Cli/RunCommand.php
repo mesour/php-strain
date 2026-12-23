@@ -361,7 +361,7 @@ final class RunCommand
     private function usage(): string
     {
         return 'Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS]'
-            . " [--show-mutations] [--no-progress] [--precise] [--no-warm] [--check-warm]\n";
+            . ' [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm]' . "\n";
     }
 
     private function threads(int|string $value): int
