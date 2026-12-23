@@ -21,7 +21,7 @@ use RuntimeException;
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
  * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; a
- * check's 'k' is followed by the tests that failed) and
+ * check's 'k' is followed by the tests that did not pass) and
  * then kills itself with SIGKILL, skipping PHP's shutdown (exit with 1, 0 or 2 is only a fallback).
  * The parent decides by that byte, never by how the child ended, because the code under test can
  * call exit() with any code. A tool failure aborts the whole run, it is never scored. A child that
@@ -266,8 +266,10 @@ final class ForkRunner
      * A failure of check 0 comes from the state the warm-up left behind, as its tests passed there, and is
      * answered with --no-warm. A check of one test runs it for the first time in this process, so --no-warm
      * would only score the mutants by the same failure; it most likely depends on a test it does not declare.
+     * A test that is skipped there, while it ran in the recording run, would leave the mutants it covers escaped.
      *
-     * @param string $failures what the check's child wrote after its verdict: the tests that failed
+     * @param string $failures what the check's child wrote after its verdict: the tests that did not pass,
+     *                         skipped ones last
      * @param array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string} $check
      * @throws RuntimeException naming the tests that failed, unless the check passed (escaped)
      */
@@ -276,37 +278,49 @@ final class ForkRunner
         if ($state === 'escaped') {
             return;
         }
+        $test = $check['alone'];
+        $who = $test === null ? 'they' : 'it';
         $why = match ($state) {
-            'timeout' => sprintf('they did not finish within %.1f s', $check['timeout']),
-            'killed' => 'the process ended while they ran',
+            'timeout' => sprintf('%s did not finish within %.1f s', $who, $check['timeout']),
+            'killed' => sprintf('the process ended while %s ran', $who),
             default => 'the child ended without a verdict',
         };
-        $test = $check['alone'];
+        // The child lists skipped tests after the others, so a real failure is always among those named.
+        $skippedOnly = $failures !== '' && preg_match('/ \((?:fail|warned|class-level hook errored)\)(?:, | and |$)/', $failures) !== 1;
         if ($test === null) {
-            throw new RuntimeException(self::afterWarmUp($failures !== '' ? $failures : $why));
+            throw new RuntimeException(self::afterWarmUp($failures !== '' ? $failures : $why, $skippedOnly));
         }
 
-        throw new RuntimeException($failures !== ''
-            ? sprintf(
+        throw new RuntimeException(match (true) {
+            $skippedOnly => sprintf(
+                'Test %s ran in the recording run but is skipped with no mutant active when run on its own, as the'
+                . ' mutants run it (%s). It most likely depends on another test without declaring it: declare the'
+                . ' dependency with #[Depends]. Otherwise every mutant only it covers would be reported as escaped.',
+                $test,
+                $failures,
+            ),
+            $failures !== '' => sprintf(
                 'Test %s passed in the recording run but fails with no mutant active when run on its own, as the mutants'
                 . ' run it (%s). It most likely depends on another test without declaring it: declare the dependency'
                 . ' with #[Depends]. Otherwise it would decide every mutant it covers.',
                 $test,
                 $failures,
-            )
-            : sprintf(
+            ),
+            default => sprintf(
                 'Test %s passed in the recording run but did not pass with no mutant active when run on its own (%s).'
                 . ' That would decide every mutant it covers.',
                 $test,
                 $why,
-            ));
+            ),
+        });
     }
 
-    private static function afterWarmUp(string $what): string
+    private static function afterWarmUp(string $what, bool $skippedOnly = false): string
     {
         return sprintf(
-            'With no mutant active, tests fail when run again after the warm-up (%s). State the warm-up leaves'
+            'With no mutant active, tests %s when run again after the warm-up (%s). State the warm-up leaves'
             . ' behind would decide every mutant those tests cover; run with --no-warm.',
+            $skippedOnly ? 'are skipped' : 'fail',
             $what,
         );
     }
@@ -425,27 +439,36 @@ final class ForkRunner
             M::$id = $check ? 0 : $mutant['id'];
             pcntl_alarm(max(1, (int) ceil($mutant['timeout'])));
 
-            // A check runs everything and names every failure; a mutant stops at the first.
+            // A check runs everything and names every test that did not pass; a mutant stops at the first failure.
+            // Every test a check runs passed in the recording run: a test that failed or warned there refused the
+            // recording, a skipped one got no points, and a dependency of a test that ran had passed. So anything
+            // but a pass, a skip included, is a failure of the check. Skipped tests are listed last, so that the
+            // parent sees a real failure among the first it names whenever there is one.
             $failures = [];
+            $skipped = [];
             $noop = static function (): void {};
-            $onEnd = static function (string $id, Outcome $outcome) use ($finish, $check, &$failures): void {
-                if ($outcome !== Outcome::Fail && $outcome !== Outcome::Warned) {
-                    return;
+            $onEnd = static function (string $id, Outcome $outcome) use ($finish, $check, &$failures, &$skipped): void {
+                if ($check) {
+                    if ($outcome === Outcome::Skipped) {
+                        $skipped[] = sprintf('%s (%s)', $id, $outcome->value);
+                    } elseif ($outcome !== Outcome::Pass) {
+                        $failures[] = sprintf('%s (%s)', $id, $outcome->value);
+                    }
+                } elseif ($outcome === Outcome::Fail || $outcome === Outcome::Warned) {
+                    $finish(self::KILLED); // never returns
                 }
-                if (!$check) {
-                    $finish(self::KILLED);
-                }
-                $failures[] = sprintf('%s (%s)', $id, $outcome->value);
             };
             foreach ($mutant['classes'] as $group) {
                 if (!$this->adapter->runClass($group['class'], $group['tests'], $noop, $onEnd)) {
-                    if (!$check) {
-                        $finish(self::KILLED);
+                    if ($check) {
+                        $failures[] = sprintf('%s (class-level hook errored)', $group['class']);
+                    } else {
+                        $finish(self::KILLED); // never returns
                     }
-                    $failures[] = sprintf('%s (class-level hook errored)', $group['class']);
                 }
             }
 
+            $failures = [...$failures, ...$skipped];
             $failures === [] ? $finish(self::ESCAPED) : $finish(self::KILLED, self::listOf($failures));
         } catch (\Throwable $e) {
             $finish(self::ERROR, get_class($e) . ': ' . $e->getMessage());

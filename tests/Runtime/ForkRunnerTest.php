@@ -399,6 +399,33 @@ final class ForkRunnerTest extends TestCase
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
     }
 
+    /**
+     * Every test a check runs passed in the recording run, so a test skipped on its own does not behave as recorded:
+     * every mutant that selects only it would skip it too and come out escaped. The check fails, and the message
+     * says the test is skipped, not that it fails.
+     */
+    public function testLeftOutTestSkippedOnItsOwnAbortsTheRunAndSaysItIsSkipped(): void
+    {
+        $config = 'phpunit.skip-alone.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--warm-max-test=0.2'], config: $config);
+
+        self::assertSame(2, $code, $err);
+        self::assertSame('', $out);
+        self::assertStringContainsString(
+            'Test Fixture\TestsSkipAlone\SkipAloneTest::testUse ran in the recording run but is skipped with no mutant'
+            . ' active when run on its own, as the mutants run it (Fixture\TestsSkipAlone\SkipAloneTest::testUse (skipped)).'
+            . ' It most likely depends on another test without declaring it: declare the dependency with #[Depends].'
+            . ' Otherwise every mutant only it covers would be reported as escaped.',
+            $err,
+        );
+        self::assertStringNotContainsString('fails', $err);
+        self::assertStringNotContainsString('--no-warm', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
     public function testLeftOutTestWithADeclaredDependencyPassesItsCheck(): void
     {
         $config = 'phpunit.order-declared.xml';
@@ -543,7 +570,7 @@ final class ForkRunnerTest extends TestCase
         self::assertSame((string) $count, (string) @file_get_contents($dir . '/seen'));
         self::assertMatchesRegularExpression(
             '/Test Fixture\\\\TestsNullCheck\\\\NullCheckTest::test\w+ passed in the recording run but did not pass with no mutant'
-            . ' active when run on its own \\(they did not finish within 5\\.0 s\\)\\. That would decide every mutant it covers\\./',
+            . ' active when run on its own \\(it did not finish within 5\\.0 s\\)\\. That would decide every mutant it covers\\./',
             $err,
         );
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
