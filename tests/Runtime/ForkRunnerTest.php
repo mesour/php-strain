@@ -1300,7 +1300,7 @@ final class ForkRunnerTest extends TestCase
         mkdir($recordCache);
         copy($this->cache . '/cache/manifest.json', $recordCache . '/manifest.json');
 
-        foreach (['9.6.0', '10.4.2'] as $version) {
+        foreach (['9.6.0', '10.4.2', '13.4.3'] as $version) {
             $project = $this->cache . '/phpunit-' . $version;
             mkdir($project . '/vendor', recursive: true);
             file_put_contents($project . '/phpunit.xml', '<phpunit/>');
@@ -1322,7 +1322,7 @@ final class ForkRunnerTest extends TestCase
                 );
 
                 self::assertSame(3, $code, "$version $mode:\n$out\n$err");
-                self::assertStringContainsString("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.", $err, "$version $mode");
+                self::assertStringContainsString("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.5.", $err, "$version $mode");
                 self::assertFileDoesNotExist($cache . '/' . $output, "$version $mode");
             }
         }

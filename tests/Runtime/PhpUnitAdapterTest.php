@@ -741,17 +741,21 @@ final class PhpUnitAdapterTest extends TestCase
         foreach (['9.6.0' => self::PHPUNIT_9_AUTOLOAD, '14.0.1' => self::PHPUNIT_14_AUTOLOAD, '5.7.27' => self::PHPUNIT_5_AUTOLOAD] as $version => $autoload) {
             $message = $this->scenario('phpunit.xml', 'return "booted";', $autoload);
 
-            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.", $message, $version);
+            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.5.", $message, $version);
         }
     }
 
-    /** Of PHPUnit 10 and 11 only the last minor is supported; an earlier one is refused, naming the minimum. */
+    /**
+     * Of PHPUnit 10, 11 and 13 only the last minor is supported (13.0 to 13.4 lack what the adapter uses of 13.5,
+     * RandomNumberGeneratorSeeder and the deprecation triggers' FailurePolicy among them); an earlier one is
+     * refused, naming the minimum.
+     */
     public function testPhpunitMinorBelowTheMinimumIsRefusedAtBoot(): void
     {
-        foreach (['10.4.2', '10.0.0', '11.4.4'] as $version) {
+        foreach (['10.4.2', '10.0.0', '11.4.4', '13.4.3', '13.0.0'] as $version) {
             $message = $this->scenario('phpunit.xml', 'return "booted";', sprintf(self::PHPUNIT_MINOR_AUTOLOAD, $version));
 
-            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.", $message, $version);
+            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 10.5, 11.5, 12, 13.5.", $message, $version);
         }
     }
 
@@ -759,7 +763,7 @@ final class PhpUnitAdapterTest extends TestCase
     {
         $message = $this->scenario('phpunit.xml', 'return "booted";', '<?php');
 
-        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 10.5, 11.5, 12, 13.', $message);
+        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 10.5, 11.5, 12, 13.5.', $message);
     }
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void
