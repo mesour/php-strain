@@ -19,6 +19,12 @@ use RuntimeException;
  * or more one slot is always left to the mutants; with one job the checks run one by one before any mutant.
  * The run does not return while a check is queued or running.
  *
+ * A timeout can come from what runs beside a mutant (the load of its siblings on the machine). With two jobs or
+ * more, a mutant that timed out while its recorded time fits in its timeout is not reported then: it runs once
+ * more, with the same timeout and the same child, when no mutant is left to start and no child (mutant or check)
+ * is alive, one at a time, and only that run is reported, whatever its state. A mutant whose tests alone were
+ * recorded as longer than its timeout, or one without a recorded time, is never re-run.
+ *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
  * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; a
  * check's 'k' is followed by the tests that did not pass) and
@@ -92,8 +98,9 @@ final class ForkRunner
     }
 
     /**
-     * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun from MutationPlan
-     * @param callable(int $id, string $state): void $onResult called in the parent as each mutant finishes
+     * @param list<array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>}> $toRun from
+     *        MutationPlan; `recorded` (seconds) lets a timed-out mutant run once more alone, see the class
+     * @param callable(int $id, string $state): void $onResult called in the parent once per mutant, with its final state
      * @return array<int, string> id => killed|escaped|timeout|error
      * @throws RuntimeException when the planned tests are not in this process's suite, the tool failed in a child
      *                          or a check did not pass
@@ -147,12 +154,21 @@ final class ForkRunner
 
             $next = 0;
             $count = count($toRun);
-            while ($queued !== [] || $next < $count || $this->live !== []) {
+            $planned = array_column($toRun, null, 'id');
+            $reruns = []; // timed-out mutants waiting to run again alone, in the order they timed out
+            $rerun = []; // mutant id => true once its re-run started
+            while ($queued !== [] || $next < $count || $this->live !== [] || $reruns !== []) {
                 while ($queued !== [] && count($this->live) < $this->jobs && $this->liveChecks() < $checkJobs) {
                     $this->spawn(array_shift($queued));
                 }
                 while ($next < $count && count($this->live) < $this->jobs) {
                     $this->spawn($toRun[$next++]);
+                }
+                // Alone: nothing is left to start before it and no child is alive beside it.
+                if ($reruns !== [] && $queued === [] && $next === $count && $this->live === []) {
+                    $mutant = array_shift($reruns);
+                    $rerun[$mutant['id']] = true;
+                    $this->spawn($mutant);
                 }
 
                 $finished = $this->reap();
@@ -164,6 +180,10 @@ final class ForkRunner
                 }
                 foreach ($finished as $id => $state) {
                     if ($id > 0) {
+                        if (!isset($rerun[$id]) && $this->rerunsAlone($planned[$id], $state)) {
+                            $reruns[] = $planned[$id];
+                            continue;
+                        }
                         $results[$id] = $state;
                         $onResult($id, $state);
                     }
@@ -254,6 +274,17 @@ final class ForkRunner
         }
 
         return ['id' => 0, 'timeout' => $timeout, 'classes' => $classes, 'alone' => null];
+    }
+
+    /**
+     * Whether a mutant that ended in $state on its first run runs once more alone: it timed out, other children could
+     * have run beside it, and its tests fit in its timeout as recorded.
+     *
+     * @param array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>} $mutant
+     */
+    private function rerunsAlone(array $mutant, string $state): bool
+    {
+        return $state === 'timeout' && $this->jobs >= 2 && isset($mutant['recorded']) && $mutant['recorded'] < $mutant['timeout'];
     }
 
     /** @return int how many checks are running */

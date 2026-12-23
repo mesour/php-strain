@@ -74,9 +74,10 @@ final class ForkRunnerTest extends TestCase
         $seconds = (hrtime(true) - $started) / 1e9;
 
         self::assertSame('timeout', $results[$this->mutantOn('$n -= 1;', 'MinusEqual')]);
-        // The alarm is ignored, so only the parent's SIGKILL after timeout + 2 s ends the child.
+        // The alarm is ignored, so only the parent's SIGKILL after timeout + 2 s ends the child. Each looping mutant
+        // then runs once more alone, again until the SIGKILL: about 3 s each, one after another.
         self::assertGreaterThan(2.5, $seconds);
-        self::assertLessThan(10.0, $seconds);
+        self::assertLessThan(25.0, $seconds);
     }
 
     public function testExitInMutatedCodeIsKilledAndOutputStaysClean(): void
@@ -597,6 +598,179 @@ final class ForkRunnerTest extends TestCase
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
     }
 
+    /**
+     * A timeout can come from what runs beside the mutant. A mutant that timed out while its tests fit in its limit
+     * runs once more at the end, alone, and only that run is reported: here each loops only on its first run.
+     */
+    public function testMutantTimingOutOnlyOnItsFirstRunGetsTheStateOfItsRerun(): void
+    {
+        [$plus, $greater] = [$this->mutantOn('return $a + $b;', 'Plus'), $this->mutantOn('if ($a > $b) {', 'GreaterThan')];
+        [$code, $err, $dir] = $this->runRerun('once', [$plus, $greater], ['--jobs=4', '--no-progress', '--timeout=1']);
+
+        self::assertSame(0, $code, $err);
+        $results = $this->results();
+        self::assertSame('killed', $results[$plus]);
+        self::assertSame('escaped', $results[$greater]);
+        self::assertSame(2, self::runsOf($dir, $plus));
+        self::assertSame(2, self::runsOf($dir, $greater));
+    }
+
+    public function testMutantTimingOutAgainStaysTimeoutAndRunsExactlyTwice(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        [$code, $err, $dir] = $this->runRerun('always', [$plus], ['--jobs=4', '--no-progress', '--timeout=1']);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('timeout', $this->results()[$plus]);
+        self::assertSame(2, self::runsOf($dir, $plus));
+        // Every other mutant ran once.
+        foreach (glob($dir . '/runs.*') ?: [] as $runs) {
+            self::assertSame($runs === "$dir/runs.$plus" ? 2 : 1, count(file($runs) ?: []), $runs);
+        }
+    }
+
+    /** Tests recorded as longer than the mutant's limit time out whatever runs beside them: no re-run. */
+    public function testMutantWhoseTestsAreRecordedLongerThanItsLimitIsNotRerun(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        $slower = static function (array $recording): array {
+            $recording['tests']['Fixture\TestsRerun\RerunTest::testAdd']['ms'] = 20000.0;
+
+            return $recording;
+        };
+        [$code, $err, $dir] = $this->runRerun('always', [$plus], ['--jobs=4', '--no-progress', '--timeout=1'], $slower);
+
+        self::assertSame(0, $code, $err);
+        $planned = array_column(MutationPlan::build($this->mutants, $this->recording(), false, 1.0)['toRun'], null, 'id')[$plus];
+        self::assertGreaterThanOrEqual($planned['timeout'], $planned['recorded']);
+        self::assertSame('timeout', $this->results()[$plus]);
+        self::assertSame(1, self::runsOf($dir, $plus));
+    }
+
+    /** A re-run starts only when no other child is alive, and no child starts beside it. */
+    public function testNoOtherChildIsAliveDuringARerun(): void
+    {
+        [$plus, $greater] = [$this->mutantOn('return $a + $b;', 'Plus'), $this->mutantOn('if ($a > $b) {', 'GreaterThan')];
+        [$code, $err, $dir] = $this->runRerun('once', [$plus, $greater], ['--jobs=3', '--no-progress', '--timeout=1']);
+
+        self::assertSame(0, $code, $err);
+        self::assertCount(2, glob($dir . '/rerun.*') ?: []);
+        self::assertSame([], glob($dir . '/overlap.*'));
+        self::assertSame(2, self::runsOf($dir, $plus));
+        self::assertSame(2, self::runsOf($dir, $greater));
+    }
+
+    /** With one job every mutant already ran alone. */
+    public function testWithOneJobNothingIsRerun(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        [$code, $err, $dir] = $this->runRerun('always', [$plus], ['--jobs=1', '--no-progress', '--timeout=1']);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('timeout', $this->results()[$plus]);
+        self::assertSame(1, self::runsOf($dir, $plus));
+        self::assertSame([], glob($dir . '/rerun.*'));
+    }
+
+    /** A mutant to re-run is not reported after its first run; it is reported once, at the end, with its final state. */
+    public function testEveryMutantIsReportedExactlyOnce(): void
+    {
+        [$plus, $greater] = [$this->mutantOn('return $a + $b;', 'Plus'), $this->mutantOn('if ($a > $b) {', 'GreaterThan')];
+        [$code, $err, , $count] = $this->runRerun('once', [$plus, $greater], ['--jobs=3', '--timeout=1']);
+
+        self::assertSame(0, $code, $err);
+        self::assertMatchesRegularExpression('/^[.MTE]{' . $count . '}\n$/', $err);
+        $raw = (string) file_get_contents($this->cache . '/cache/results.json');
+        foreach ($this->mutants as $mutant) {
+            self::assertSame(1, substr_count($raw, sprintf('"%d":', $mutant['id'])), (string) $mutant['id']);
+        }
+        self::assertCount(count($this->mutants), $this->results());
+        // The two re-runs are the last to report, in either order.
+        $last = str_split(substr($err, -3, 2));
+        sort($last);
+        self::assertSame(['.', 'M'], $last);
+        self::assertSame(['killed', 'escaped'], [$this->results()[$plus], $this->results()[$greater]]);
+    }
+
+    public function testToolFailureInARerunAbortsTheRun(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        [$code, $err, $dir] = $this->runRerun('fail-rerun', [$plus], ['--jobs=3', '--no-progress', '--timeout=1']);
+
+        self::assertSame(2, $code, $err);
+        self::assertStringContainsString("The tool failed while running mutant #$plus: the tool failed in a re-run", $err);
+        self::assertSame(2, self::runsOf($dir, $plus));
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /** A check failing after every mutant has ended aborts the run, also while a re-run waits for it. */
+    public function testCheckFailingWhileRerunsWaitAbortsTheRunWithoutRerunning(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        // The checks wait for the looping mutant, so they get a limit well past its 1 s.
+        [$code, $err, $dir] = $this->runRerun('check-fail', [$plus], ['--jobs=3', '--no-progress', '--timeout=1', '--null-timeout=20', self::LEAVE_ALL_OUT]);
+
+        self::assertSame(2, $code, $err);
+        self::assertMatchesRegularExpression('/Test Fixture\\\\TestsRerun\\\\RerunTest::test\w+ passed in the recording run but fails/', $err);
+        self::assertSame(1, self::runsOf($dir, $plus));
+        self::assertSame([], glob($dir . '/rerun.*'));
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    public function testInterruptDuringARerunLeavesNoChildrenBehind(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to watch the children');
+        }
+
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        $config = 'phpunit.rerun.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        $dir = $this->cache . '/rerun';
+        mkdir($dir);
+
+        // The default limit: its alarm leaves the looping re-run 2 s to be interrupted, also on a loaded host.
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'opcache.enable_cli=0', self::root() . '/bin/strain-worker', 'mutate',
+                self::root() . '/tests/fixtures/project', $config, $this->cache . '/cache', '--jobs=3', '--no-progress'],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            null,
+            getenv() + $this->rerunEnv($dir, 'always', [$plus]),
+        );
+        self::assertIsResource($process);
+        $worker = proc_get_status($process)['pid'];
+        $until = microtime(true) + 30.0;
+        while (glob($dir . '/rerun.*') === [] && proc_get_status($process)['running'] && microtime(true) < $until) {
+            usleep(5000);
+        }
+        $reruns = glob($dir . '/rerun.*') ?: [];
+        self::assertCount(1, $reruns);
+        posix_kill($worker, SIGTERM);
+        $err = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[2]);
+        self::assertSame(2, proc_close($process), $err);
+
+        self::assertStringContainsString('Interrupted by signal ' . SIGTERM, $err);
+        self::assertDirectoryDoesNotExist('/proc/' . substr((string) strrchr($reruns[0], '.'), 1));
+        self::assertSame([], self::processesMentioning($this->cache));
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    public function testRerunsHappenWithoutTheWarmUpToo(): void
+    {
+        [$plus, $greater] = [$this->mutantOn('return $a + $b;', 'Plus'), $this->mutantOn('if ($a > $b) {', 'GreaterThan')];
+        [$code, $err, $dir] = $this->runRerun('once', [$plus, $greater], ['--jobs=4', '--no-progress', '--timeout=1', '--no-warm']);
+
+        self::assertSame(0, $code, $err);
+        $results = $this->results();
+        self::assertSame('killed', $results[$plus]);
+        self::assertSame('escaped', $results[$greater]);
+        self::assertSame(2, self::runsOf($dir, $plus));
+        self::assertSame(2, self::runsOf($dir, $greater));
+    }
+
     /** Only the parent's kill at the hard deadline and the child's own alarm make a timeout. */
     public function testChildEndedBySigkillNotFromTheParentIsAnError(): void
     {
@@ -771,6 +945,53 @@ final class ForkRunnerTest extends TestCase
         self::assertSame('', $out);
 
         return [$code, $err, $dir, $count];
+    }
+
+    /**
+     * Records the re-run fixture (its recording changed by $editRecording, when given) and runs the mutate mode
+     * over it, the listed mutants acting by $mode (see RerunTest).
+     *
+     * @param list<int> $ids
+     * @param list<string> $options
+     * @param (callable(array<string, mixed>): array<string, mixed>)|null $editRecording
+     * @return array{int, string, string, int} exit code, stderr, marker directory, number of mutants to run
+     */
+    private function runRerun(string $mode, array $ids, array $options, ?callable $editRecording = null): array
+    {
+        $config = 'phpunit.rerun.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        if ($editRecording !== null) {
+            file_put_contents($this->cache . '/cache/recording.json', json_encode($editRecording($this->recording()), JSON_THROW_ON_ERROR));
+        }
+
+        $dir = $this->cache . '/rerun';
+        mkdir($dir);
+        [$code, $out, $err] = $this->worker(['mutate', ...$options], $this->rerunEnv($dir, $mode, $ids), $config);
+        self::assertSame('', $out);
+
+        return [$code, $err, $dir, count(MutationPlan::build($this->mutants, $this->recording(), false, 10.0)['toRun'])];
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return array<string, string>
+     */
+    private function rerunEnv(string $dir, string $mode, array $ids): array
+    {
+        return [
+            'FIXTURE_RERUN_DIR' => $dir,
+            'FIXTURE_RERUN_MODE' => $mode,
+            'FIXTURE_RERUN_IDS' => implode(',', $ids),
+            'FIXTURE_RERUN_MUTANTS' => (string) count(MutationPlan::build($this->mutants, $this->recording(), false, 10.0)['toRun']),
+            'FIXTURE_HARNESS_PID' => (string) getmypid(),
+        ];
+    }
+
+    /** How many times the mutant's child started its tests (see RerunTest). */
+    private static function runsOf(string $dir, int $id): int
+    {
+        return count(@file("$dir/runs.$id") ?: []);
     }
 
     /**
