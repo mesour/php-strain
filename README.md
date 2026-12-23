@@ -25,6 +25,17 @@ a library.
 - With `--no-warm` nothing is checked. A test that depends on another test
   without declaring it can then give wrong states (for example `killed` for a
   mutant nothing killed).
+- A mutant can time out because of what runs beside it (the load of the other
+  children on the machine). With two jobs or more, a mutant that timed out
+  although its recorded tests fit in its limit runs once more at the very end
+  of the mutation phase, alone (no other child alive), with the same limit, and
+  only that second result is reported. Nothing is re-run with `--jobs=1`, and a
+  mutant whose tests alone were recorded as longer than its limit (tests over
+  the 10 s cap) is not re-run and stays `timeout`. The re-runs run one after
+  another and a real endless loop waits for its limit twice: on the klivo-cms
+  unit suite (9 jobs, 43 of 251 timed-out mutants re-run and timing out again,
+  most with a 2 s alarm) the re-runs took about 100 s at the end of a run of
+  about 970–1020 s.
 
 ## Development
 
