@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit notices do not fail the run by default: PHPUnit 12.5 reports 1 PHPUnit notice for
+     testMockWithoutExpectations and exits 0. PHPUnit 11.5 raises none: OK (2 tests), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="phpunit-notice">
+            <directory>tests-phpunit-notice</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

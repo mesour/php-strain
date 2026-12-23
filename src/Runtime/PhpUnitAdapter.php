@@ -35,6 +35,8 @@ use PHPUnit\Event\Test\PhpunitDeprecationTriggered;
 use PHPUnit\Event\Test\PhpunitDeprecationTriggeredSubscriber;
 use PHPUnit\Event\Test\PhpunitErrorTriggered;
 use PHPUnit\Event\Test\PhpunitErrorTriggeredSubscriber;
+use PHPUnit\Event\Test\PhpunitNoticeTriggered;
+use PHPUnit\Event\Test\PhpunitNoticeTriggeredSubscriber;
 use PHPUnit\Event\Test\PhpunitWarningTriggered;
 use PHPUnit\Event\Test\PhpunitWarningTriggeredSubscriber;
 use PHPUnit\Event\Test\PhpWarningTriggered;
@@ -269,6 +271,8 @@ final class PhpUnitAdapter
             'incomplete' => $failsOn('Incomplete'),
             'skipped' => $failsOn('Skipped'),
             'phpunitDeprecation' => $failsOn('PhpunitDeprecation'),
+            // New in PHPUnit 12, as are PHPUnit notices themselves.
+            'phpunitNotice' => $failsOn('PhpunitNotice'),
             // PHPUnit 11 versions without the setting fail on PHPUnit warnings.
             'phpunitWarning' => $failsOn('PhpunitWarning', true),
         ];
@@ -509,6 +513,13 @@ final class PhpUnitAdapter
             public function __construct(private readonly Closure $issue) {}
             public function notify(PhpunitDeprecationTriggered $event): void { ($this->issue)('phpunitDeprecation', $event->test()); }
         });
+        // PHPUnit notices are new in PHPUnit 12; declaring the subscriber where its interface is missing would be fatal.
+        if (interface_exists(PhpunitNoticeTriggeredSubscriber::class)) {
+            $facade->registerSubscriber(new class ($issue) implements PhpunitNoticeTriggeredSubscriber {
+                public function __construct(private readonly Closure $issue) {}
+                public function notify(PhpunitNoticeTriggered $event): void { ($this->issue)('phpunitNotice', $event->test()); }
+            });
+        }
         $facade->registerSubscriber(new class ($on) implements FinishedSubscriber {
             public function __construct(private readonly Closure $on) {}
             public function notify(Finished $event): void { ($this->on)('finish', $event->test()); }

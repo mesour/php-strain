@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 12 and newer only (failOnPhpunitNotice is new in 12). PHPUnit 12.5 reports 1 PHPUnit notice for
+     testMockWithoutExpectations and exits 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnPhpunitNotice="true">
+    <testsuites>
+        <testsuite name="phpunit-notice">
+            <directory>tests-phpunit-notice</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

@@ -266,6 +266,19 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(['testDeprecationThroughATrigger' => 'pass'], self::endOutcomes($events, self::TRIGGER));
     }
 
+    /** A PHPUnit notice (PHPUnit 12) fails the test only when the configuration fails on PHPUnit notices, as PHPUnit's run. */
+    public function testPhpunitNoticesFailATestWhenTheConfigurationFailsOnThem(): void
+    {
+        FixturePhpunit::requireMajor($this, 12, 13);
+        $class = 'Fixture\TestsPhpunitNotice\PhpunitNoticeTest';
+
+        $on = $this->scenario('phpunit.phpunit-notice-on.xml', "\$adapter->build(); return \$run('$class');");
+        $off = $this->scenario('phpunit.phpunit-notice-off.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame(['testMockWithoutExpectations' => 'warned', 'testWithoutNotice' => 'pass'], self::endOutcomes($on, $class));
+        self::assertSame(['testMockWithoutExpectations' => 'pass', 'testWithoutNotice' => 'pass'], self::endOutcomes($off, $class));
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {
