@@ -1041,7 +1041,7 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
-    /** A project on a PHPUnit major the runtime does not support ends both modes with exit 3 and writes nothing. */
+    /** A project on a PHPUnit major the runtime does not support (here 9.6, whose Version has no majorVersionNumber()) ends both modes with exit 3 and writes nothing. */
     public function testUnsupportedPhpunitMajorExitsWithCode3InBothModes(): void
     {
         $project = $this->cache . '/phpunit-9';
@@ -1054,7 +1054,7 @@ final class ForkRunnerTest extends TestCase
             {
                 public static function id(): string { return '9.6.0'; }
                 public static function series(): string { return '9.6'; }
-                public static function majorVersionNumber(): int { return 9; }
+                public static function getVersionString(): string { return 'PHPUnit 9.6.0 by Sebastian Bergmann and contributors.'; }
             }
             PHP);
         // A cache with no recording for the record mode; the one setUp() recorded for the mutate mode.
@@ -1070,8 +1070,7 @@ final class ForkRunnerTest extends TestCase
             );
 
             self::assertSame(3, $code, "$mode:\n$out\n$err");
-            self::assertStringContainsString('PHPUnit 9.6.0', $err, $mode);
-            self::assertStringContainsString('11', $err, $mode);
+            self::assertStringContainsString('PHPUnit 9.6.0 is not supported; php-strain supports PHPUnit 11.', $err, $mode);
             self::assertFileDoesNotExist($cache . '/' . $output, $mode);
         }
     }

@@ -24,7 +24,7 @@ final class PhpUnitAdapterTest extends TestCase
     private const BASELINE = 'Fixture\TestsBaseline\BaselineTest';
     private const TRIGGER = 'Fixture\TestsDeprecationTrigger\DeprecationTriggerTest';
 
-    /** A project autoloader with nothing of PHPUnit but a Version class of an unsupported major. */
+    /** A project autoloader with nothing of PHPUnit but its 9.6 Version class (9.6 has no majorVersionNumber()). */
     private const PHPUNIT_9_AUTOLOAD = <<<'PHP'
         <?php
         namespace PHPUnit\Runner;
@@ -32,7 +32,31 @@ final class PhpUnitAdapterTest extends TestCase
         {
             public static function id(): string { return '9.6.0'; }
             public static function series(): string { return '9.6'; }
-            public static function majorVersionNumber(): int { return 9; }
+            public static function getVersionString(): string { return 'PHPUnit 9.6.0 by Sebastian Bergmann and contributors.'; }
+        }
+        PHP;
+
+    /** The Version class of a future major, with the 11.5 surface. */
+    private const PHPUNIT_14_AUTOLOAD = <<<'PHP'
+        <?php
+        namespace PHPUnit\Runner;
+        final class Version
+        {
+            public static function id(): string { return '14.0.1'; }
+            public static function series(): string { return '14.0'; }
+            public static function majorVersionNumber(): int { return 14; }
+            public static function getVersionString(): string { return 'PHPUnit 14.0.1 by Sebastian Bergmann and contributors.'; }
+        }
+        PHP;
+
+    /** The Version class of PHPUnit 5 and older, before namespaces. */
+    private const PHPUNIT_5_AUTOLOAD = <<<'PHP'
+        <?php
+        class PHPUnit_Runner_Version
+        {
+            public static function id() { return '5.7.27'; }
+            public static function series() { return '5.7'; }
+            public static function getVersionString() { return 'PHPUnit 5.7.27 by Sebastian Bergmann and contributors.'; }
         }
         PHP;
 
@@ -192,20 +216,18 @@ final class PhpUnitAdapterTest extends TestCase
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {
-        $message = $this->scenario('phpunit.xml', 'return "booted";', self::PHPUNIT_9_AUTOLOAD);
+        foreach (['9.6.0' => self::PHPUNIT_9_AUTOLOAD, '14.0.1' => self::PHPUNIT_14_AUTOLOAD, '5.7.27' => self::PHPUNIT_5_AUTOLOAD] as $version => $autoload) {
+            $message = $this->scenario('phpunit.xml', 'return "booted";', $autoload);
 
-        self::assertIsString($message);
-        self::assertStringContainsString('PHPUnit 9.6.0', $message);
-        self::assertStringContainsString('11', $message);
+            self::assertSame("PHPUnit $version is not supported; php-strain supports PHPUnit 11.", $message, $version);
+        }
     }
 
     public function testMissingPhpunitIsRefusedAtBoot(): void
     {
         $message = $this->scenario('phpunit.xml', 'return "booted";', '<?php');
 
-        self::assertIsString($message);
-        self::assertStringContainsString('PHPUnit', $message);
-        self::assertStringContainsString('not installed', $message);
+        self::assertSame('PHPUnit is not installed in the project; php-strain needs PHPUnit 11.', $message);
     }
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void

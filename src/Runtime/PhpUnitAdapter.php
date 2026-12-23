@@ -130,11 +130,15 @@ final class PhpUnitAdapter
     public static function boot(string $phpunitXmlPath): self
     {
         // Before any other PHPUnit class is touched: on another major they may not exist or behave differently.
-        if (!class_exists(Version::class)) {
-            throw UnsupportedSuite::phpunitVersion(null, self::SUPPORTED_MAJORS);
-        }
-        if (!in_array(Version::majorVersionNumber(), self::SUPPORTED_MAJORS, true)) {
-            throw UnsupportedSuite::phpunitVersion(Version::id(), self::SUPPORTED_MAJORS);
+        // Only id() exists on every version (majorVersionNumber() is new in 10); PHPUnit 5 and older
+        // have the class without a namespace.
+        $version = match (true) {
+            class_exists(Version::class) => Version::id(),
+            class_exists('PHPUnit_Runner_Version') => \PHPUnit_Runner_Version::id(),
+            default => throw UnsupportedSuite::phpunitVersion(null, self::SUPPORTED_MAJORS),
+        };
+        if (!in_array((int) explode('.', $version)[0], self::SUPPORTED_MAJORS, true)) {
+            throw UnsupportedSuite::phpunitVersion($version, self::SUPPORTED_MAJORS);
         }
 
         if (self::$booted) {
