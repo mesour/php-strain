@@ -1,5 +1,7 @@
 # php-strain
 
+[![Tests](https://github.com/mesour/php-strain/actions/workflows/tests.yml/badge.svg)](https://github.com/mesour/php-strain/actions/workflows/tests.yml)
+
 Mutation testing for PHP projects tested with PHPUnit. It uses Infection's mutators and reads Infection's
 configuration file (`infection.json5`); Infection 0.35.16 is a library dependency, not a separate tool you run.
 
