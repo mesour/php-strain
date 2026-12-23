@@ -491,6 +491,10 @@ second image:
 `bin/test-matrix 12` runs one major. `STRAIN_FIXTURE_PHPUNIT=12 ./dev vendor/bin/phpunit` runs the whole suite
 with the fixture on PHPUnit 12.
 
+The image's PHP has no php.ini (errors are displayed on stdout); CI's setup-php installs `php.ini-production` (errors
+are logged to stderr). `STRAIN_INI=production` runs any of these commands with the image's `php.ini-production`, for
+example `STRAIN_INI=production ./dev bin/test-matrix`. CI runs the suite under both.
+
 `tests/Cli/InstalledPackageTest.php` installs the working tree into temporary projects with Composer, one for each
 PHPUnit major, and needs network access. When Composer reports that it is offline, the test is skipped.
 

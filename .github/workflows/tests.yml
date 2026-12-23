@@ -16,13 +16,16 @@ env:
 
 jobs:
   suite:
-    name: Suite (PHP ${{ matrix.php }})
+    name: Suite (PHP ${{ matrix.php }}, ${{ matrix.ini }} php.ini)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         php: ["8.3", "8.4"]
+        # production: errors logged to stderr (setup-php's default); none: displayed on stdout, as in the php Docker
+        # images ./dev uses. The suite must pass on both (STRAIN_INI=production ./dev runs the first locally).
+        ini: ["production", "none"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +37,7 @@ jobs:
           extensions: pcntl, posix
           coverage: none
           tools: composer:v2
+          ini-file: ${{ matrix.ini }}
 
       - name: Locate Composer cache
         id: composer-cache
@@ -76,6 +80,8 @@ jobs:
           extensions: pcntl, posix
           coverage: none
           tools: composer:v2
+          # ./dev bin/test-matrix runs the majors with no php.ini locally.
+          ini-file: production
 
       - name: Locate Composer cache
         id: composer-cache
