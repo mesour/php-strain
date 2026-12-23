@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Both warnings are suppressed with @, so PHPUnit drops them: PHPUnit 10.5, 11.5 and 12.5 report OK (2 tests, 2 assertions), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="suppressed">
+            <directory>tests-suppressed</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

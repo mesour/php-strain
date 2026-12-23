@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Every issue of these tests is dropped by PHPUnit's issue filter: PHPUnit reports OK. -->
+<!-- Every issue of these tests is dropped by PHPUnit's issue filter: PHPUnit 10.5, 11.5 and 12.5 report OK. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap.php"

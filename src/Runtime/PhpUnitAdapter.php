@@ -66,6 +66,7 @@ use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
 use PHPUnit\TextUI\Configuration\Builder;
 use PHPUnit\TextUI\Configuration\Configuration;
 use PHPUnit\TextUI\Configuration\PhpHandler;
+use PHPUnit\TextUI\Configuration\SourceFilter;
 use PHPUnit\TextUI\Configuration\TestSuiteBuilder;
 use PHPUnit\TextUI\TestSuiteFilterProcessor;
 
@@ -155,7 +156,7 @@ final class PhpUnitAdapter
         $adapter = new self(
             $configuration,
             self::failingIssues($configuration),
-            // PHPUnit 10.5 has no issue filter; there only suppression (@) drops an issue.
+            // PHPUnit 10.5 has no issue filter, see countsOnPhpunit10().
             class_exists(IssueFilter::class) ? new IssueFilter($configuration->source()) : null,
         );
 
@@ -592,12 +593,34 @@ final class PhpUnitAdapter
             if ($event->ignoredByBaseline()) {
                 return;
             }
-            if ($this->issueFilter !== null ? !$this->issueFilter->shouldBeProcessed($event) : $event->wasSuppressed()) {
+            if (!($this->issueFilter !== null ? $this->issueFilter->shouldBeProcessed($event) : $this->countsOnPhpunit10($event))) {
                 return;
             }
         }
 
         $this->onTestEvent('warn', $test);
+    }
+
+    /**
+     * Whether PHPUnit 10, which has no IssueFilter, counts the issue: its result collector drops a deprecation the
+     * test ignores, an issue suppressed with @ unless the suppression of its kind is ignored, and an issue outside
+     * the source when issues of its kind are restricted to it.
+     */
+    private function countsOnPhpunit10(object $event): bool
+    {
+        $source = $this->configuration->source();
+        [$suppressionIgnored, $restricted] = match (true) {
+            $event instanceof DeprecationTriggered => [$source->ignoreSuppressionOfDeprecations(), $source->restrictDeprecations()],
+            $event instanceof PhpDeprecationTriggered => [$source->ignoreSuppressionOfPhpDeprecations(), $source->restrictDeprecations()],
+            $event instanceof NoticeTriggered => [$source->ignoreSuppressionOfNotices(), $source->restrictNotices()],
+            $event instanceof PhpNoticeTriggered => [$source->ignoreSuppressionOfPhpNotices(), $source->restrictNotices()],
+            $event instanceof WarningTriggered => [$source->ignoreSuppressionOfWarnings(), $source->restrictWarnings()],
+            $event instanceof PhpWarningTriggered => [$source->ignoreSuppressionOfPhpWarnings(), $source->restrictWarnings()],
+        };
+
+        return !(($event instanceof DeprecationTriggered || $event instanceof PhpDeprecationTriggered) && $event->ignoredByTest())
+            && ($suppressionIgnored || !$event->wasSuppressed())
+            && (!$restricted || SourceFilter::instance()->includes($event->file()));
     }
 
     /** @param 'start'|'fail'|'skip'|'warn'|'finish' $kind 'warn' is any issue that fails the run */

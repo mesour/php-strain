@@ -183,6 +183,21 @@ final class PhpUnitAdapterTest extends TestCase
         ], self::endOutcomes($events, self::ISSUE_FILTER));
     }
 
+    /**
+     * A warning suppressed with @ counts only when the configuration ignores the suppression of its kind
+     * (ignoreSuppressionOfWarnings for E_USER_WARNING), as PHPUnit reports it on every major.
+     */
+    public function testSuppressedWarningsCountOnlyWhenTheSuppressionIsIgnored(): void
+    {
+        $class = 'Fixture\TestsSuppressed\SuppressedTest';
+
+        $dropped = $this->scenario('phpunit.suppressed.xml', "\$adapter->build(); return \$run('$class');");
+        $reported = $this->scenario('phpunit.suppressed-reported.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame(['testSuppressedUserWarning' => 'pass', 'testSuppressedPhpWarning' => 'pass'], self::endOutcomes($dropped, $class));
+        self::assertSame(['testSuppressedUserWarning' => 'warned', 'testSuppressedPhpWarning' => 'pass'], self::endOutcomes($reported, $class));
+    }
+
     /** An issue listed in the <source baseline="…"> file never counts, as PHPUnit reports OK for it. */
     public function testIssuesInTheBaselineDoNotFailATest(): void
     {

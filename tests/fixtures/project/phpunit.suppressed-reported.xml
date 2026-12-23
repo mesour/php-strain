@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ignoreSuppressionOfWarnings keeps the suppressed E_USER_WARNING (not the suppressed PHP warning, which has its own
+     setting): PHPUnit 10.5, 11.5 and 12.5 report "OK, but there were issues!" with 1 warning, exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnWarning="true">
+    <testsuites>
+        <testsuite name="suppressed">
+            <directory>tests-suppressed</directory>
+        </testsuite>
+    </testsuites>
+    <source ignoreSuppressionOfWarnings="true">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
