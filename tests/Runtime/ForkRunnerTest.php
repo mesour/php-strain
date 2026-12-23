@@ -235,6 +235,40 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(0, $code, "record failed:\n$out\n$err");
     }
 
+    /**
+     * A deprecation the covering test ignores (#[IgnoreDeprecations]) or that is in the baseline never decides
+     * a mutant: the assertion does, as in PHPUnit's run. The deprecation comes from a mutated source, so the
+     * baseline must match the issue PHPUnit's error handler sees in the variant the worker serves (its line
+     * numbers are those of the original, and Baseline\Issue hashes the original file's line on disk).
+     */
+    public function testIgnoredAndBaselinedDeprecationsLeaveTheMutantStatesToTheAssertions(): void
+    {
+        $root = self::root();
+        $this->removeDir($this->cache . '/cache');
+        file_put_contents($this->cache . '/sources.txt', $root . '/tests/fixtures/project/src/Legacy.php' . "\n");
+        [$code, $out, $err] = self::php([
+            $root . '/bin/strain-compile', $this->cache . '/cache', $this->cache . '/sources.txt', $this->cache . '/settings.json',
+        ]);
+        self::assertSame(0, $code, "compile failed:\n$out\n$err");
+        $this->mutants = json_decode((string) file_get_contents($this->cache . '/cache/manifest.json'), true)['mutants'];
+
+        foreach (['phpunit.legacy-ignored.xml', 'phpunit.legacy-baseline.xml'] as $config) {
+            [$code, $out, $err] = $this->worker(['record'], config: $config);
+            self::assertSame(0, $code, "$config: record failed:\n$out\n$err");
+
+            foreach ([[], ['--no-warm']] as $options) {
+                $results = $this->mutate($options, config: $config);
+                $label = $config . ' ' . implode(' ', $options);
+
+                // Removing the deprecation changes nothing the test can see; neither does the boundary of the cap.
+                self::assertSame('escaped', $results[$this->mutantOn('trigger_error(', 'FunctionCallRemoval', 'Legacy.php')], $label);
+                self::assertSame('escaped', $results[$this->mutantOn('if ($n > 100) {', 'GreaterThan', 'Legacy.php')], $label);
+                self::assertSame('killed', $results[$this->mutantOn('if ($n > 100) {', 'GreaterThanNegotiation', 'Legacy.php')], $label);
+                self::assertSame('killed', $results[$this->mutantOn('return $n + $n;', 'Plus', 'Legacy.php')], $label);
+            }
+        }
+    }
+
     /** An unsupported feature (exit 3) wins over a configuration PHPUnit warns about (exit 2). */
     public function testUnsupportedFeatureWinsOverPhpunitWarningsInTheRecording(): void
     {
@@ -1304,9 +1338,9 @@ final class ForkRunnerTest extends TestCase
         );
     }
 
-    private function mutantOn(string $needle, string $mutator): int
+    private function mutantOn(string $needle, string $mutator, string $source = 'Calc.php'): int
     {
-        $lines = file(self::root() . '/tests/fixtures/project/src/Calc.php');
+        $lines = file(self::root() . '/tests/fixtures/project/src/' . $source);
         foreach ($lines as $i => $text) {
             if (!str_contains($text, $needle)) {
                 continue;

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The deprecation of the covered code is in the baseline, so it never fails the run: PHPUnit reports OK. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnDeprecation="true">
+    <testsuites>
+        <testsuite name="legacy">
+            <directory>tests-legacy-baseline</directory>
+        </testsuite>
+    </testsuites>
+    <source baseline="legacy-baseline.xml">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

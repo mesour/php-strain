@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<files version="1">
+ <file path="src/Legacy.php">
+  <line number="12" hash="948fae1fdfdee93e337a0941b628c979920d2f04">
+   <issue><![CDATA[Legacy::capped() is deprecated]]></issue>
+  </line>
+ </file>
+</files>
