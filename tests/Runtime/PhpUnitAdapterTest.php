@@ -820,6 +820,53 @@ final class PhpUnitAdapterTest extends TestCase
         );
     }
 
+    /** #[Repeat] and #[Retry] on a test with a data provider are refused on PHPUnit 13 too, naming each data set. */
+    public function testRepeatAndRetryOnDataProviderTestsAreRefusedWherePhpunitHasThem(): void
+    {
+        $class = 'Fixture\TestsRepeatProvider\RepeatProviderTest';
+
+        $result = $this->scenario('phpunit.repeat-provider.xml', str_replace("return 'built';", "return \$run('$class');", self::BUILD_FAILURE));
+
+        if (FixturePhpunit::major() >= 13) {
+            self::assertSame(
+                self::unsupported(
+                    "$class::testRepeated with data set \"one\", which #[Repeat] runs more than once",
+                    "$class::testRepeated with data set \"two\", which #[Repeat] runs more than once",
+                    "$class::testRetried with data set \"one\", which #[Retry] runs again when it fails",
+                    "$class::testRetried with data set \"two\", which #[Retry] runs again when it fails",
+                ),
+                $result,
+            );
+        } else {
+            self::assertSame(
+                ['testRepeated with data set "one"' => 'pass', 'testRepeated with data set "two"' => 'pass', 'testRetried with data set "one"' => 'pass', 'testRetried with data set "two"' => 'pass'],
+                self::endOutcomes($result, $class),
+            );
+        }
+    }
+
+    /**
+     * A notice and a PHP warning raised while a test file is loaded: PHPUnit 13 keeps them as issues of the run,
+     * outside of tests, which fail it under failOnNotice and failOnWarning; 10.5 to 12 leave them to PHP.
+     */
+    public function testNoticesAndPhpWarningsWhileTheSuiteIsBuiltCountAsPhpunitCountsThem(): void
+    {
+        $class = 'Fixture\TestsBuildIssuesLoad\LoadIssuesTest';
+        $file = dirname(__DIR__) . '/fixtures/project/tests-build-issues-load/LoadIssuesTest.php';
+
+        $result = $this->scenario('phpunit.build-issues-load.xml', str_replace("return 'built';", "return \$run('$class');", self::BUILD_FAILURE));
+
+        if (FixturePhpunit::major() >= 13) {
+            self::assertSame(
+                "BaselineFailed: Baseline tests failed: PHP warning triggered outside of tests: Undefined array key \"missing\" ($file:11); "
+                    . "Notice triggered outside of tests: notice while the test file is loaded ($file:10)",
+                $result,
+            );
+        } else {
+            self::assertSame(['testPasses' => 'pass'], self::endOutcomes($result, $class));
+        }
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {

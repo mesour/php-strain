@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #[Repeat]/#[Retry] on tests with a data provider. PHPUnit 13.5: OK (6 tests, 6 assertions), testdox "Repeated with
+     data set "one" (repetition 1 of 2)" and so on; 10.5, 11.5 and 12.5 ignore the attributes: OK (4 tests, 4
+     assertions). All exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php">
+    <testsuites>
+        <testsuite name="repeat-provider">
+            <directory>tests-repeat-provider</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

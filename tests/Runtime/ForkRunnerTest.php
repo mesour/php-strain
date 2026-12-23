@@ -451,6 +451,32 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
+     * A test runner issue raised only when a test left out of the warm-up runs on its own in its check fails that
+     * check, named as a runner issue and blamed on the undeclared dependency, not on the warm-up.
+     */
+    public function testRunnerIssueOfATestRunOnItsOwnIsNamedAsOne(): void
+    {
+        FixturePhpunit::requireMajor($this, 11);
+        $config = 'phpunit.runner-issue-alone.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--warm-max-test=0.2'], config: $config);
+
+        self::assertSame(2, $code, $err);
+        self::assertSame('', $out);
+        self::assertStringContainsString(
+            'Test Fixture\TestsRunnerIssueAlone\RunnerIssueAloneTest::testSlowAdd passed in the recording run, but with no'
+            . ' mutant active, when run on its own as the mutants run it, PHPUnit reports a test runner issue that fails'
+            . ' its run (PHPUnit test runner deprecation: Expectations configured on test doubles that are created as test stubs',
+            $err,
+        );
+        self::assertStringContainsString('(runner issue)). It most likely depends on another test without declaring it', $err);
+        self::assertStringNotContainsString('--no-warm', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /**
      * The bootstrap installs a project error handler that turns marked warnings into exceptions. A mutant raising a
      * marked warning is killed on every major. One raising another warning is killed on PHPUnit 13, whose handler
      * chains to the project's and records the warning (failOnWarning), and escapes on 10.5 to 12, which install no
