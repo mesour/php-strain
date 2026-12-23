@@ -1,0 +1,107 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Usage: bin/test-matrix [MAJOR...]   (run in the container: ./dev bin/test-matrix, STRAIN_PHP=8.3 ./dev bin/test-matrix)
+// Runs tests/Runtime and tests/Cli once per PHPUnit major of the fixture project (STRAIN_FIXTURE_PHPUNIT),
+// by default for every major the running PHP allows, installing tests/fixtures/phpunit-<major>/vendor when
+// missing. Prints one line per major, links the fixture back to the tool's vendor and exits 1 if any failed.
+// The full PHPUnit output of each major is kept in .phpunit.cache/test-matrix/phpunit-<major>.log.
+
+$root = dirname(__DIR__);
+require $root . '/vendor/autoload.php';
+
+use Strain\Tests\Support\FixturePhpunit;
+
+$requested = array_slice($argv, 1);
+foreach ($requested as $arg) {
+    if (!in_array($arg, array_map('strval', FixturePhpunit::MAJORS), true)) {
+        fwrite(STDERR, sprintf("test-matrix: unknown PHPUnit major %s (known: %s)\n", $arg, implode(', ', FixturePhpunit::MAJORS)));
+        exit(2);
+    }
+}
+$majors = $requested === [] ? FixturePhpunit::MAJORS : array_map('intval', $requested);
+
+/** The PHP phpunit/phpunit of the fixture's lock file requires, as a lower bound such as "8.4.1". */
+$minimumPhp = static function (int $major) use ($root): string {
+    $lock = json_decode((string) file_get_contents("$root/tests/fixtures/phpunit-$major/composer.lock"), true, flags: JSON_THROW_ON_ERROR);
+    foreach ($lock['packages'] as $package) {
+        if ($package['name'] === 'phpunit/phpunit' && preg_match('/^>=\s*(\d+\.\d+(?:\.\d+)?)$/', $package['require']['php'], $m) === 1) {
+            return $m[1];
+        }
+    }
+    throw new LogicException("tests/fixtures/phpunit-$major/composer.lock has no phpunit/phpunit with a php requirement of the form >=X.Y");
+};
+
+/** @return array{int, string} exit code and combined output */
+$run = static function (array $command, array $env = []) use ($root): array {
+    $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root, $env + getenv());
+    $output = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+
+    return [proc_close($process), $output];
+};
+
+$restore = static function () use ($root): void {
+    $link = "$root/tests/fixtures/project/vendor";
+    if (is_link($link) && readlink($link) === '../../../vendor') {
+        return;
+    }
+    $tmp = $link . '.' . getmypid() . '.tmp';
+    @unlink($tmp);
+    symlink('../../../vendor', $tmp);
+    rename($tmp, $link);
+};
+
+$logDir = "$root/.phpunit.cache/test-matrix";
+is_dir($logDir) || mkdir($logDir, 0777, true);
+$failed = false;
+
+try {
+    foreach ($majors as $major) {
+        $label = "PHPUnit $major";
+        $minimum = $minimumPhp($major);
+        if (version_compare(PHP_VERSION, $minimum, '<')) {
+            echo "$label: not runnable on PHP " . PHP_VERSION . " (needs $minimum)\n";
+            continue;
+        }
+
+        $fixture = "tests/fixtures/phpunit-$major";
+        if (!is_file("$root/$fixture/vendor/autoload.php")) {
+            [$code, $output] = $run(['composer', 'install', "--working-dir=$fixture", '--no-interaction', '--no-progress']);
+            if ($code !== 0) {
+                file_put_contents("$logDir/phpunit-$major.log", $output);
+                echo "$label: FAILED (composer install of $fixture exited $code; log: .phpunit.cache/test-matrix/phpunit-$major.log)\n";
+                $failed = true;
+                continue;
+            }
+        }
+
+        $installed = require "$root/$fixture/vendor/composer/installed.php";
+        $version = (string) ($installed['versions']['phpunit/phpunit']['pretty_version'] ?? '?');
+        if ((int) $version !== $major) {
+            echo "$label: FAILED ($fixture/vendor holds phpunit/phpunit $version)\n";
+            $failed = true;
+            continue;
+        }
+
+        [$code, $output] = $run(
+            [PHP_BINARY, 'vendor/bin/phpunit', '--colors=never', 'tests/Runtime', 'tests/Cli'],
+            ['STRAIN_FIXTURE_PHPUNIT' => (string) $major],
+        );
+        file_put_contents("$logDir/phpunit-$major.log", $output);
+        $lines = array_values(array_filter(array_map('trim', explode("\n", $output)), static fn (string $l): bool => $l !== ''));
+        $summary = $lines === [] ? 'no output' : end($lines);
+        if ($code === 0) {
+            echo "$label: " . (str_starts_with($summary, 'OK') ? $summary : "OK ($summary)") . ", fixture on $version\n";
+        } else {
+            echo "$label: FAILED ($summary), fixture on $version; log: .phpunit.cache/test-matrix/phpunit-$major.log\n";
+            $failed = true;
+        }
+    }
+} finally {
+    $restore();
+}
+
+exit($failed ? 1 : 0);
