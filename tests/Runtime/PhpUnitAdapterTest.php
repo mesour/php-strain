@@ -661,6 +661,24 @@ final class PhpUnitAdapterTest extends TestCase
         }
     }
 
+    /** PHPUnit 13's runner warnings about the configuration are reported in the order PHPUnit 13 emits them. */
+    public function testPhpunit13WarningsAboutTheConfigurationComeInPhpunitsOrder(): void
+    {
+        FixturePhpunit::requireMajor($this, 13);
+
+        $message = $this->scenario('phpunit.warnings-order.xml', self::BUILD_FAILURE);
+
+        self::assertMatchesRegularExpression(
+            '/^BaselineFailed: Baseline tests failed: '
+                . 'PHPUnit test runner warning: Tests cannot be ordered by defects because recording of the test run history is disabled; '
+                . 'PHPUnit test runner warning: Cannot read baseline \S+baseline-missing\.xml, file does not exist; '
+                . 'PHPUnit test runner warning: PHP is not configured for development: [^;]+; '
+                . 'PHPUnit test runner warning: Function Fixture\\\\TestsDeprecationTrigger\\\\undeclared cannot be configured as a deprecation trigger because it is not declared; '
+                . 'PHPUnit test runner warning: Cannot cache the test index because no cache directory is configured$/',
+            $message,
+        );
+    }
+
     /**
      * <phpunit timeout="…">: no major has the attribute (PHPUnit 13's time limit for the run is the --timeout option,
      * which php-strain never passes); like any unknown attribute it fails schema validation, a runner warning that

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 13 only. Five runner warnings, which PHPUnit 13.5 emits in this order: ordering by defects without a test
+     run history, the unreadable baseline, the PHP configuration check, the undeclared deprecation trigger, the test
+     index without a cache directory; 1 deprecation, exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         executionOrder="defects"
+         recordTestRunHistory="false"
+         cacheTestIndex="true"
+         warnWhenPhpIsNotConfiguredForDevelopment="true">
+    <testsuites>
+        <testsuite name="warnings-order">
+            <directory>tests-deprecation-trigger</directory>
+        </testsuite>
+    </testsuites>
+    <source baseline="baseline-missing.xml">
+        <include>
+            <directory>src</directory>
+        </include>
+        <deprecationTrigger>
+            <function>Fixture\TestsDeprecationTrigger\undeclared</function>
+        </deprecationTrigger>
+    </source>
+</phpunit>

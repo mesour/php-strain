@@ -203,6 +203,10 @@ final class PhpUnitAdapter
             self::loadBootstraps($configuration);
         });
 
+        if ($major >= 13) {
+            $adapter->warnAsPhpunit13Does('history');
+        }
+
         // As PHPUnit's Application does: issues in the baseline are then marked ignoredByBaseline().
         if ($configuration->source()->useBaseline()) {
             try {
@@ -214,6 +218,9 @@ final class PhpUnitAdapter
                 // Reported by build(), so that a refusal of the suite wins over it.
                 $adapter->runnerWarnings[] = $e->getMessage() !== '' || $major < 13 ? $e->getMessage() : 'Cannot load baseline';
             }
+        }
+        if ($major >= 13) {
+            $adapter->warnAsPhpunit13Does('php');
         }
 
         // Both register their own subscribers, which is impossible once the facade is sealed.
@@ -233,7 +240,7 @@ final class PhpUnitAdapter
             self::silently(static function () use ($adapter): void {
                 $adapter->configureDeprecationTriggers();
                 $adapter->configureIssueTriggerResolversAndDeprecationFilters();
-                $adapter->warnAsPhpunit13Does();
+                $adapter->warnAsPhpunit13Does('index');
             });
         }
 
@@ -434,29 +441,29 @@ final class PhpUnitAdapter
 
     /**
      * The runner warnings PHPUnit 13's Application emits about the configuration before it runs the tests, for the
-     * settings that change nothing in the adapter but would fail PHPUnit's run (failOnPhpunitWarning).
+     * settings that change nothing in the adapter but would fail PHPUnit's run (failOnPhpunitWarning), in the order it
+     * emits them: $step 'history' (initializeTestRunHistory(), before the baseline), 'php' (checkPhpConfiguration(),
+     * after it), 'index' (initializeTestIndex(), after the triggers, filters and resolvers, while building the suite).
+     *
+     * @param 'history'|'php'|'index' $step
      */
-    private function warnAsPhpunit13Does(): void
+    private function warnAsPhpunit13Does(string $step): void
     {
         $configuration = $this->configuration;
-        // initializeTestRunHistory(): the adapter records no history either way, see SuiteFactory13.
-        if (!$configuration->recordTestRunHistory()) {
+        $warnings = [];
+        if ($step === 'history' && !$configuration->recordTestRunHistory()) {
+            // The adapter records no history either way, see SuiteFactory13.
             if ($configuration->executionOrderDefects() === TestSuiteSorter::ORDER_DEFECTS_FIRST) {
-                $this->runnerWarnings[] = 'Tests cannot be ordered by defects because recording of the test run history is disabled';
+                $warnings[] = 'Tests cannot be ordered by defects because recording of the test run history is disabled';
             }
             if (in_array($configuration->executionOrder(), [TestSuiteSorter::ORDER_DURATION_ASCENDING, TestSuiteSorter::ORDER_DURATION_DESCENDING], true)) {
-                $this->runnerWarnings[] = 'Tests cannot be ordered by duration because recording of the test run history is disabled';
+                $warnings[] = 'Tests cannot be ordered by duration because recording of the test run history is disabled';
             }
         }
-        // initializeTestIndex(): with a cache directory the index only spares loading files with no selected test.
-        if ($configuration->cacheTestIndex() && !$configuration->hasCacheDirectory()) {
-            $this->runnerWarnings[] = 'Cannot cache the test index because no cache directory is configured';
-        }
-        // checkPhpConfiguration()
-        if ($configuration->warnWhenPhpIsNotConfiguredForDevelopment()) {
+        if ($step === 'php' && $configuration->warnWhenPhpIsNotConfiguredForDevelopment()) {
             foreach ((new PhpConfigurationChecker())->check() as $result) {
                 if (!$result->isOk()) {
-                    $this->runnerWarnings[] = sprintf(
+                    $warnings[] = sprintf(
                         'PHP is not configured for development: %s should be %s, but is %s',
                         $result->name(),
                         $result->valueForConfiguration(),
@@ -465,6 +472,11 @@ final class PhpUnitAdapter
                 }
             }
         }
+        // With a cache directory the index only spares loading files with no selected test.
+        if ($step === 'index' && $configuration->cacheTestIndex() && !$configuration->hasCacheDirectory()) {
+            $warnings[] = 'Cannot cache the test index because no cache directory is configured';
+        }
+        array_push($this->runnerWarnings, ...$warnings);
     }
 
     /**
