@@ -28,11 +28,15 @@ final class RunCommand
      * @param list<string>|null $loadedExtensions names of the loaded PHP extensions, null = this process's
      * @param (callable(string, bool): void)|null $write receives the text and whether it is an error message, null = stdout/stderr
      * @param string|null $workingDir where the default configuration file is looked for, null = the current directory
+     * @param string|null $autoloader the Composer autoloader that knows this tool's classes (bin/strain passes the one it
+     *                                loaded), handed to the compile step, which needs them too; null = the compile step
+     *                                looks for one itself
      */
     public function __construct(
         private readonly ?array $loadedExtensions = null,
         ?callable $write = null,
         private readonly ?string $workingDir = null,
+        private readonly ?string $autoloader = null,
     ) {
         $this->write = $write ?? static function (string $text, bool $error): void {
             fwrite($error ? STDERR : STDOUT, $text);
@@ -125,7 +129,8 @@ final class RunCommand
         }
 
         $bin = dirname(__DIR__, 2) . '/bin';
-        [$code] = $this->exec([$bin . '/strain-compile', $cacheDir, $tmpDir . '/sources.txt', $tmpDir . '/settings.json'], false);
+        $compile = [$bin . '/strain-compile', ...($this->autoloader !== null ? ['--autoload=' . $this->autoloader] : [])];
+        [$code] = $this->exec([...$compile, $cacheDir, $tmpDir . '/sources.txt', $tmpDir . '/settings.json'], false);
         if ($code !== 0) {
             return $this->fail("Compilation failed.\n", 2);
         }

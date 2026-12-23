@@ -78,6 +78,37 @@ final class InstalledPackageTest extends TestCase
         );
     }
 
+    /**
+     * A symlinked `path` install (Composer's default for a path repository) of a checkout with no vendor/ of its own: PHP
+     * resolves the scripts' directory through the symlink to the checkout, from which the compile step is started, so it
+     * gets the autoloader bin/strain loaded (the project's) instead of looking for one next to the checkout.
+     */
+    public function testRunsFromASymlinkedPathInstallOfACheckoutWithoutVendor(): void
+    {
+        if (version_compare(PHP_VERSION, '8.2.0', '<')) {
+            self::markTestSkipped('phpunit/phpunit ^11.5 needs PHP 8.2');
+        }
+        // What a clone holds before its own composer install: the package's files, no vendor/.
+        $checkout = $this->tmp . '/checkout';
+        foreach (['bin/strain', 'bin/strain-compile', 'bin/strain-worker', 'src', 'composer.json', 'LICENSE', 'README.md', 'CHANGELOG.md'] as $entry) {
+            self::copy(self::root() . '/' . $entry, $checkout . '/' . $entry);
+        }
+        $project = $this->tmp . '/project';
+        $this->createProject($project, ['phpunit/phpunit' => '^11.5'], [
+            'type' => 'path',
+            'url' => $checkout,
+            'options' => ['symlink' => true, 'versions' => ['mesour/php-strain' => 'dev-main']],
+        ]);
+        $this->composer($project, ['install']);
+        self::assertTrue(is_link($project . '/vendor/mesour/php-strain'), 'Composer did not symlink the package');
+        self::assertDirectoryDoesNotExist($checkout . '/vendor');
+
+        [$code, $out, $err] = self::exec([PHP_BINARY, 'vendor/bin/strain', '--threads=2', '--no-progress'], $project);
+
+        self::assertSame(0, $code, "vendor/bin/strain exited $code:\n$out\n$err");
+        self::assertMatchesRegularExpression('/^  ([1-9]\d*) killed, /m', $out, $out);
+    }
+
     /** A project that requires a nikic/php-parser the tool cannot run with is refused by Composer, not at run time. */
     public function testAnUnsatisfiableRequirementFailsInComposer(): void
     {
@@ -96,15 +127,16 @@ final class InstalledPackageTest extends TestCase
      * A project with one class, one test, its phpunit.xml and infection.json5; the tool comes from this checkout.
      *
      * @param array<string, string> $require the project's other requirements
+     * @param array<string, mixed>|null $repository the repository the tool comes from; null = this checkout, copied
      */
-    private function createProject(string $dir, array $require): void
+    private function createProject(string $dir, array $require, ?array $repository = null): void
     {
         mkdir($dir . '/src', 0777, true);
         mkdir($dir . '/tests');
         $composer = [
             'name' => 'example/installed-strain',
             'type' => 'project',
-            'repositories' => [['type' => 'path', 'url' => self::root(), 'options' => ['symlink' => false]]],
+            'repositories' => [$repository ?? ['type' => 'path', 'url' => self::root(), 'options' => ['symlink' => false]]],
             'require-dev' => ['mesour/php-strain' => '@dev', ...$require],
             'autoload' => ['psr-4' => ['Example\\' => 'src/']],
             'autoload-dev' => ['psr-4' => ['Example\\Tests\\' => 'tests/']],
@@ -224,6 +256,20 @@ final class InstalledPackageTest extends TestCase
         fclose($pipes[2]);
 
         return [proc_close($process), $out, $err];
+    }
+
+    private static function copy(string $from, string $to): void
+    {
+        if (!is_dir($from)) {
+            is_dir(dirname($to)) || mkdir(dirname($to), 0777, true);
+            copy($from, $to);
+            chmod($to, fileperms($from) & 0777);
+
+            return;
+        }
+        foreach (array_diff(scandir($from), ['.', '..']) as $entry) {
+            self::copy($from . '/' . $entry, $to . '/' . $entry);
+        }
     }
 
     private static function root(): string

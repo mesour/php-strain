@@ -3,12 +3,19 @@
 
 declare(strict_types=1);
 
-// Usage: strain-compile <cacheDir> <file with one source path per line> <file with the mutator settings as JSON>
+// Usage: strain-compile [--autoload=FILE] <cacheDir> <file with one source path per line> <file with the mutator settings as JSON>
 
-// The autoloader that knows this tool's classes: the one Composer's bin proxy (vendor/bin/strain) names, otherwise
-// this checkout's (vendor/ next to bin/) or, installed as a dependency in <project>/vendor/mesour/php-strain, the project's.
+// The autoloader that knows this tool's classes: the one bin/strain hands over (--autoload, the one it loaded), the one
+// Composer's bin proxy names, otherwise this checkout's (vendor/ next to bin/) or, installed as a dependency in
+// <project>/vendor/mesour/php-strain, the project's.
+$handed = null;
+if (str_starts_with($argv[1] ?? '', '--autoload=')) {
+    $handed = substr($argv[1], strlen('--autoload='));
+    array_splice($argv, 1, 1);
+    $argc--;
+}
 $autoload = array_values(array_filter(
-    [$_composer_autoload_path ?? null, __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'],
+    [$handed, $_composer_autoload_path ?? null, __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'],
     static fn (?string $file): bool => $file !== null && is_file($file),
 ))[0] ?? null;
 if ($autoload === null) {
@@ -16,12 +23,12 @@ if ($autoload === null) {
     exit(2);
 }
 require $autoload;
-unset($autoload);
+unset($autoload, $handed);
 
 use Strain\Compiler\ProjectCompiler;
 
 if ($argc !== 4) {
-    fwrite(STDERR, "Usage: strain-compile <cacheDir> <source list file> <mutator settings JSON file>\n");
+    fwrite(STDERR, "Usage: strain-compile [--autoload=FILE] <cacheDir> <source list file> <mutator settings JSON file>\n");
     exit(2);
 }
 

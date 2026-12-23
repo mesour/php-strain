@@ -18,6 +18,7 @@ if ($autoload === null) {
     exit(3);
 }
 require $autoload;
-unset($autoload);
 
-exit((new Strain\Cli\RunCommand())->run(array_slice($argv, 1)));
+// The compile step is started from bin/ of the directory this file resolves to, which may be a clone behind a
+// symlinked Composer `path` install and so have no autoloader of its own that knows the tool: it gets this one.
+exit((new Strain\Cli\RunCommand(autoloader: realpath($autoload) ?: $autoload))->run(array_slice($argv, 1)));

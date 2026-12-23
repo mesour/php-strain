@@ -55,6 +55,9 @@ of two ways.
     composer config allow-plugins.infection/extension-installer false
     composer require --dev mesour/php-strain:@dev
 
+A symlinked install (the `path` repository's default, without `"symlink": false`) works too, also when the clone
+has no `vendor/` of its own.
+
 The second `composer config` line is needed because Infection depends on the `infection/extension-installer`
 Composer plugin. php-strain does not use that plugin. Without the setting, an interactive `composer require` asks
 whether to allow the plugin, and a non-interactive one stops with "infection/extension-installer contains a Composer
