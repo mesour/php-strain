@@ -104,3 +104,7 @@ jobs:
 
       # Installs tests/fixtures/phpunit-<major>/vendor from its lock file, runs tests/Runtime and tests/Cli against it.
       - run: php bin/test-matrix ${{ matrix.phpunit }}
+
+      - name: Show the PHPUnit log of a failed run
+        if: failure()
+        run: cat .phpunit.cache/test-matrix/*.log
