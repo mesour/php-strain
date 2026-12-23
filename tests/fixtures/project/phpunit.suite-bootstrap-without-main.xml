@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 12 and newer only. Without a main bootstrap PHPUnit 12.5 loads no test suite bootstrap either, so the
+     test fails: FAILURES! (1 test, 1 failure, the bootstraps that ran are []), exit 1. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         cacheResult="false"
+         defaultTestSuite="a">
+    <testsuites>
+        <testsuite name="a" bootstrap="tests-suite-bootstrap/a-bootstrap.php">
+            <directory>tests-suite-bootstrap/a</directory>
+        </testsuite>
+        <testsuite name="b" bootstrap="tests-suite-bootstrap/b-bootstrap.php">
+            <directory>tests-suite-bootstrap/b</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

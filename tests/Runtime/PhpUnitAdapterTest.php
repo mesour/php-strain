@@ -290,6 +290,23 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(['testIgnoresItsPhpunitWarning' => 'pass', 'testKeepsItsPhpunitWarning' => 'warned'], self::endOutcomes($events, $class));
     }
 
+    /**
+     * PHPUnit 12 loads the bootstrap of each selected <testsuite bootstrap="…"> after the main one, and none
+     * when there is no main bootstrap; so does the adapter.
+     */
+    public function testTestSuiteBootstrapsAreLoadedAsPhpunitLoadsThem(): void
+    {
+        FixturePhpunit::requireMajor($this, 12, 13);
+        $class = 'Fixture\TestsSuiteBootstrap\SuiteBootstrapATest';
+
+        $withMain = $this->scenario('phpunit.suite-bootstrap.xml', "return [\$adapter->build(), \$run('$class')];");
+        $withoutMain = $this->scenario('phpunit.suite-bootstrap-without-main.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame([$class => ["$class::testBootstrapsRanInOrder"]], $withMain[0]);
+        self::assertSame(['testBootstrapsRanInOrder' => 'pass'], self::endOutcomes($withMain[1], $class));
+        self::assertSame(['testBootstrapsRanInOrder' => 'fail'], self::endOutcomes($withoutMain, $class));
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {

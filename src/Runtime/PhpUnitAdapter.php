@@ -162,11 +162,7 @@ final class PhpUnitAdapter
         self::silently(static function () use ($configuration): void {
             (new PhpHandler())->handle($configuration->php());
 
-            if ($configuration->hasBootstrap()) {
-                (static function (string $file): void {
-                    require_once $file;
-                })($configuration->bootstrap());
-            }
+            self::loadBootstraps($configuration);
         });
 
         // As PHPUnit's Application does: issues in the baseline are then marked ignoredByBaseline().
@@ -186,6 +182,35 @@ final class PhpUnitAdapter
         EventFacade::instance()->seal();
 
         return $adapter;
+    }
+
+    /**
+     * Loads the bootstrap scripts as PHPUnit's Application does: the main one, then (PHPUnit 12 and newer, as its
+     * BootstrapLoader) the <testsuite bootstrap="…"> of each selected test suite, in configuration order. Without a
+     * main bootstrap PHPUnit loads none of them.
+     */
+    private static function loadBootstraps(Configuration $configuration): void
+    {
+        if (!$configuration->hasBootstrap()) {
+            return;
+        }
+
+        $load = static function (string $file): void {
+            require_once $file;
+        };
+        $load($configuration->bootstrap());
+
+        if (!method_exists($configuration, 'bootstrapForTestSuite')) {
+            return;
+        }
+        $included = $configuration->includeTestSuites();
+        $excluded = $configuration->excludeTestSuites();
+        foreach ($configuration->bootstrapForTestSuite() as $testSuite => $file) {
+            if (($included !== [] && !in_array($testSuite, $included, true)) || in_array($testSuite, $excluded, true)) {
+                continue;
+            }
+            $load($file);
+        }
     }
 
     /**
