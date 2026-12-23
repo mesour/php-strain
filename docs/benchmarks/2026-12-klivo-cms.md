@@ -530,13 +530,14 @@ kontejneru); jejich režie změřená není. Výstupy:
 
 **Kontroly začínají společně na začátku fáze mutací.** Všechny kontroly jsou ve frontě před mutanty a běží
 jich nanejvýš `jobs − 1` naráz, takže s 9 procesy jich na začátku fáze mutací naráz startuje až 8 a mutanti
-mají jeden proces. Prvních asi 20 s je tak stroj vytížený kontrolami (s testy po 14–28 s, nejdelší
-`SkeletonInvariantsTest::noPointOfTheSignalSpaceExhaustsARole` kolem 125–134 s) právě ve chvíli, kdy běží
-první mutanti v pořadí plánu.
+mají jeden proces. Prvních asi 20 s je náraz: běží většina kontrol naráz (s testy po 14–28 s) právě ve
+chvíli, kdy běží první mutanti v pořadí plánu. Nejdelší kontrola
+(`SkeletonInvariantsTest::noPointOfTheSignalSpaceExhaustsARole`) pak drží jeden proces asi 125–134 s.
 
 ### Kolik kontrol běželo
 
-Spočítáno funkcí `WarmUpPlan::checks` nad záznamem a plánem každého běhu a potvrzeno vzorkovačem:
+Spočítáno funkcí `WarmUpPlan::checks` nad záznamem a plánem každého běhu, vzorkovačem potvrzeno jen zčásti
+(viděl 7 z 8 a 8 z 10 potomků; vzorkuje po 5 s, kratší kontroly mu mohou uniknout):
 
 - Měřené běhy (skutečné časy): zahřátí pouští 7031 z 7038 testů, vynechává 7 (`SkeletonInvariantsTest` 2,
   `OnePageInvariantsTest` 5), tedy **8 kontrol**. Vzorkovač v běhu 1 ukázal 2 s po startu fáze mutací
@@ -583,10 +584,10 @@ Každé číslo je z jednoho běhu, žádné mediány:
 | celkem | 836,68 s | 849,20 s | **830,97 s** | **864,55 s** |
 
 Load average na začátku a konci: běh 1 2,82 → 13,08 (1 min), běh 2 3,49 → 5,44; cizí kontejnery jako dřív.
-Cíl „první výsledek do 30 s“ je splněný v obou bězích. Celkový čas je v rozptylu běhů z 22. 12.; design
-čekal stejný nebo o něco kratší čas, rozdíl mezi dvěma jednotlivými běhy (34 s) je ale větší než jakýkoli
-rozdíl, který by se dal přičíst změně, takže úsporu ani zdražení tvrdit nelze. Čas samotných kontrol
-změřený není (`phases.php` ho nerozepisuje).
+Cíl „první výsledek do 30 s“ je splněný v obou bězích. Celkový čas v rozptylu běhů z 22. 12. není: 830,97 s
+je pod oběma (836,68 s a 849,20 s), 864,55 s nad oběma. Design čekal stejný nebo o něco kratší čas; dva
+jednotlivé běhy na každé straně nepodporují ani úsporu, ani zdražení. Čas samotných kontrol změřený není
+(`phases.php` ho nerozepisuje).
 
 ### Stavy proti výchozímu stavu (skutečné časy)
 
@@ -594,25 +595,35 @@ Body a plán: v obou bězích jen rozdíl denní doby (dva testy, mutanti 813957
 
 | id | mutátor, místo | výchozí 1 | 23. 12. běh 1 | 23. 12. běh 2 | limit výchozí → běh 1 / běh 2 (alarm) | zařazení |
 |---|---|---|---|---|---|---|
-| 852415 | LogicalAndAllSubExprNegation, `src/Ai/Builder/PageEditApplier.php:1209` | killed | **timeout** | **timeout** | 1,00 s (2 s) → 1,01 / 1,01 s (2 s) | hrana limitu (paměť proti alarmu) |
+| 852415 | LogicalAndAllSubExprNegation, `src/Ai/Builder/PageEditApplier.php:1209` | killed | **timeout** | **timeout** | 1,00 s (2 s) → 1,01 / 1,01 s (2 s) | ve všech 4 bězích s kontrolami `timeout`, v 5 dřívějších `killed`; nejspíš důsledek rozvrhu (zátěž od kontrol na začátku fáze), neměřeno; níže |
 | 46202915 | ArrayItemRemoval, `src/Build/Variables/PaletteTradeClass.php:76` | killed | **timeout** | killed | 3,58 s (4 s) → 1,98 s (2 s) / 2,10 s (3 s) | hrana limitu, jako 22. 12. |
 | 85917746–85917754 (9) | MethodCallRemoval a FalseValue, `src/Plugins/Eshop/Modules/CheckoutElements/CheckoutAddressModule.php:234`–`:289` | escaped | **timeout** | escaped | 1,81 s (2 s) → 1,64 / 1,66 s (2 s) | otevřený problém: skupinové zdržení (níže) |
 
 Sledovaní mutanti: 6619163 a 6619171 `escaped` v obou bězích (limit 1,47 / 1,45 s, alarm 2 s), 76349472
 `killed` (1,00 s). **852415 přibývá mezi sledované:** mutant v `subtreeOf()` (`PageEditApplier.php:1205`–`:1216`)
 vkládá kořen pořád znovu, smyčka nekončí a pole roste, dokud `memory_limit` 1024M neskončí fatální chybou
-(`killed`). Samotný (`task1/repro/run.sh`, `--jobs=1`): se skutečným limitem 3 ze 3 `timeout` (celý worker
-2,24–2,30 s), s limitem zvednutým 3 ze 3 `killed` za 3,24–3,44 s; s 8 zátěžovými smyčkami vedle 2,55–2,63 s
-`timeout` a 5,28–5,64 s `killed`. Ve všech pěti dřívějších bězích (výchozí 1 a 2, 22. 12. ověřovací, 1 a 2)
-vyšel `killed`, ve všech čtyřech bězích s kontrolami `timeout`. Leží na pozici 410 z 38 106, běží tedy
-v prvních sekundách fáze mutací, kdy běží i kontroly. Že ho zpomaluje zátěž od kontrol, je domněnka,
-změřené to není. Seznam pro `--ignore` při srovnání se skutečnými časy je teď
+(`killed`). Rozhoduje tedy závod mezi plněním paměti a alarmem 2 s.
+
+- **Samotný se skutečným limitem, bez jakékoli kontroly, vyprší 3 ze 3** (`task1/repro/run.sh`, `--jobs=1`,
+  celý worker 2,24–2,30 s). S limitem zvednutým 3 ze 3 `killed` za 3,24–3,44 s; s 8 zátěžovými smyčkami
+  vedle 2,55–2,63 s `timeout` a 5,28–5,64 s `killed`.
+- **Ve všech pěti bězích celé sady před kontrolami vyšel `killed`** (výchozí 1 a 2, 22. 12. ověřovací, 1 a 2),
+  **ve všech čtyřech bězích s kontrolami `timeout`.**
+- **Závěrečná revize v kódu nenašla jiné vysvětlení než zátěž, ta ale není náhodná.** Mutant leží na pozici
+  410 z 38 106. Mutanti mají jen jeden proces, dokud kontroly neskončí, takže rané pozice běží vždy ve chvíli,
+  kdy žije až `jobs − 1` těžkých kontrol. Mutant, o jehož stavu rozhoduje rychlost a který je v plánu brzy,
+  se proto teď na projektu s dlouhými vynechanými testy kloní k `timeout`.
+- **Je to úvaha, ne měření.** Potvrdil by ji běh jen fáze mutací, který 852415 postaví až za kontroly.
+- **Proč v dřívějších bězích celé sady vyšel `killed`, když samotný vyprší, vysvětlené není.**
+
+Seznam pro `--ignore` při srovnání se skutečnými časy je teď
 `76349472,46202915,6619163,6619171,852415`.
 
 ### Skupinové zdržení sousedních mutantů (otevřený problém)
 
-Dva výskyty stejného jevu: sousední mutanti v plánu skončí `timeout` zároveň, i když každý samotný doběhne
-hluboko pod alarmem.
+Dva výskyty, pravděpodobně stejný jev; příčina u obou neznámá: sousední mutanti v plánu skončí `timeout`
+zároveň, i když každý samotný doběhne hluboko pod alarmem. První výskyt byl na kódu bez kontrol, to je jedno
+pozorování, ne důkaz, že kontroly s jevem nesouvisí.
 
 - **22. 12., běh 1 pokusu (kód bez kontrol):** 6619163 a 6619171 (`src/Ai/Markdown/FrontMatterParser.php:33`
   a `:45`), limit 1,48–1,49 s, alarm 2 s; samotný worker 0,59–0,69 s, 12 ze 12 `escaped` (oddíl „Pozorování 2“).
@@ -631,8 +642,20 @@ hluboko pod alarmem.
   pár sekund zastaví, tím ani nepotvrzená, ani vyvrácená: v běhu 2 k zdržení nedošlo a v běhu 1 se tlak
   nevzorkoval.
 
-Příčina je neznámá. Kandidát na nápravu, **nerozhodnutý**: mutanty, kteří skončili `timeout`, na konci běhu
-pustit znovu, každého samotného.
+Příčina je neznámá. Kandidát na nápravu viz „Pro další plán“ níže.
+
+### Náklady kontrol, které změřené nejsou
+
+Na klivo-cms se neprojevují (sedm vynechaných testů, žádné závislosti, zanedbatelná příprava tříd), jinde ano:
+
+- **Mez z návrhu (kap. 5, „nanejvýš tolik co stejný počet mutantů“) neplatí, když je ve třídě s drahou přípravou
+  víc testů než mutantů.** Třída s přípravou nad 1 s má vynechané všechny testy a každá kontrola platí přípravu
+  znovu; mutant pokrytý všemi ji platí jednou. Příklad z revize: 200 testů pod `setUpBeforeClass` 5 s je 1000 s
+  kontrol, kde kontrola 0 stála 5 s.
+- **Deklarovaný řetěz k vynechaných testů** pustí v kontrolách k(k+1)/2 testů (každá kontrola i se všemi
+  závislostmi).
+- **Špička paměti:** naráz teď běží až `jobs − 1` nejpomalejších testů, kde je dřív jediná kontrola bez mutanta pouštěla po sobě.
+  Potomek kontroly, kterého ukončí systém, skončí hláškou „the child ended without a verdict“ a běh kódem 2.
 
 ### Co se mění v „Pro další plán“ u výsledku z 22. 12.
 
@@ -640,9 +663,15 @@ pustit znovu, každého samotného.
   vynechaného testu zvlášť); zůstává jen `--no-warm`, kde se neověřuje nic.
 - Přibývá skupinové zdržení (výše) a vlastnost sady: záznam závisí na denní době, srovnávací běhy proto
   buď zaznamenávat po 9:00 pražského času, nebo ověřovat jen fázi mutací nad uloženým záznamem.
+- 852415: běh jen fáze mutací, který ho postaví až za kontroly, by potvrdil (nebo vyvrátil), že ho k `timeout`
+  posouvá zátěž od kontrol na začátku fáze.
+- Kandidát na nápravu, **nerozhodnutý**: mutanty, kteří skončili `timeout`, na konci běhu pustit znovu, každého
+  samotného. Pokryl by obojí, skupinové zdržení sousedních mutantů i posun raných pozic k `timeout` během
+  kontrol.
 
 Co změřené není: čas kontrol zvlášť, příčina skupinového zdržení, vliv obou vzorkovačů na časy, víc než
-dva měřené běhy (žádné mediány), Automations (nepřeměřené).
+dva měřené běhy (žádné mediány), Automations (nepřeměřené), náklady kontrol mimo klivo-cms (oddíl výše),
+příčina posunu 852415 k `timeout`.
 
 ## Unsupported podle mutátoru (celé `src`, vstup pro plán 2)
 
@@ -709,4 +738,4 @@ ladilo pět oprav popsaných výše, a veřejné projekty z kap. 8 specifikace z
 | `--check-warm` | 0 rozdílů |
 | celá unit sada, zrychlení ≥ 5× | **neprokázáno** (měřeno před opravami): Infection nedoběhl (paměť), doložená dolní mez 1,69×; php-strain 1390 s, z toho záznam 634 s |
 | celá unit sada po levnějším záznamu (design 2026-12-22) | záznam 250 / 259 s (cíl ≤ 300 s splněn), do prvního výsledku 11,6 / 11,9 s (cíl ≤ 30 s splněn), celkem 837 / 849 s proti 1545 / 1576 s (dva běhy, 9 procesů); stavy a plán totožné s výchozím stavem, jediný rozdíl 46202915 na hraně limitu |
-| celá unit sada s kontrolou vynechaných testů (design 2026-12-23) | 8 kontrol (7 vynechaných testů + kontrola 0), všechny prošly, exit 0; do prvního výsledku 11,4 / 13,8 s (cíl ≤ 30 s splněn), celkem 831 / 865 s proti 837 / 849 s (dva jednotlivé běhy, 9 procesů); jen fáze mutací nad záznamem výchozího stavu: body a plán totožné, jediný rozdíl stavu 852415 na hraně limitu; otevřené: skupinové zdržení sousedních mutantů |
+| celá unit sada s kontrolou vynechaných testů (design 2026-12-23) | 8 kontrol (7 vynechaných testů + kontrola 0), všechny prošly, exit 0; do prvního výsledku 11,4 / 13,8 s (cíl ≤ 30 s splněn), celkem 831 / 865 s proti 837 / 849 s (dva jednotlivé běhy, 9 procesů); celkový čas jeden běh pod, jeden nad oběma běhy z 22. 12., úsporu ani zdražení nedokládá; jen fáze mutací nad záznamem výchozího stavu: body a plán totožné, jediný rozdíl stavu 852415 (`timeout` ve všech 4 bězích s kontrolami, `killed` v 5 předchozích; nejspíš důsledek rozvrhu, kdy rané pozice plánu běží vedle kontrol, neměřeno); otevřené: skupinové zdržení sousedních mutantů, potvrzení u 852415 |

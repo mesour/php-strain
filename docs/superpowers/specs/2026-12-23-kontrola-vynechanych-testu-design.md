@@ -121,6 +121,13 @@ Kde to může být drahé (mimo klivo-cms): rychlé testy závislé na pomalém 
 a ve třídě s přípravou nad 1 s platí přípravu každý test. Stejnou cenu ale platí i každý mutant pokrytý
 takovým testem, takže kontrola stojí nanejvýš tolik co stejný počet mutantů.
 
+**Oprava (23. 12. 2026, po závěrečné revizi):** tahle mez neplatí, když je ve třídě s drahou přípravou víc
+testů než mutantů. Každá kontrola platí přípravu třídy znovu, kdežto mutant pokrytý všemi těmi testy ji
+platí jednou: 200 testů pod `setUpBeforeClass` 5 s stojí 1000 s kontrol, kde dřívější kontrola bez mutanta
+stála 5 s. Deklarovaný řetěz k vynechaných testů pustí v kontrolách k(k+1)/2 testů. Naráz navíc běží až
+`jobs − 1` nejpomalejších testů, takže roste i špička paměti. Nic z toho změřené není (viz
+`docs/benchmarks/2026-12-klivo-cms.md`, oddíl „Náklady kontrol, které změřené nejsou“).
+
 ## 6. Ověření
 
 - Fixture s reprodukcí z kap. 1: běh končí kódem 2, hláška jmenuje druhý test, `results.json` nevznikne.
