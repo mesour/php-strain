@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With two or more threads, a mutant that timed out although its recorded tests fit in its limit is re-run once,
   alone, at the end.
 - Installation as the Composer package `mesour/php-strain` (not yet published).
+- A configuration file with no `vendor/autoload.php` next to it is refused with exit code 3 and a message.
 
 ### Known limitations
 
@@ -43,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
   unsupported in the measured project, and others are unsupported in some positions.
 - Mutants in code that runs only while files load, in data providers or in class-level hooks are `out-of-reach`.
-- The configuration file must be in the project root, and the project's autoloader must be `vendor/autoload.php`.
+- The configuration file must be in the project root, and the project's autoloader must be `vendor/autoload.php`
+  (a custom Composer `vendor-dir` is not supported).
 - Tested only on Linux (in Docker); never run natively on macOS. Windows is not supported.
 - See the "Known limitations" section of the README for the full list.

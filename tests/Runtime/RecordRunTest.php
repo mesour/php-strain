@@ -281,6 +281,27 @@ final class RecordRunTest extends TestCase
         self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
     }
 
+    /** Started directly on a directory with no vendor/autoload.php, the worker says so instead of a raw fatal error. */
+    public function testAProjectWithoutAnAutoloaderIsRefusedWithExitCode3(): void
+    {
+        $project = $this->cache . '/no-vendor';
+        mkdir($project);
+        file_put_contents($project . '/phpunit.xml', '<phpunit/>');
+
+        [$code, $out, $err] = self::php(
+            [self::root() . '/bin/strain-worker', 'record', $project, 'phpunit.xml', $this->cache . '/cache'],
+            ['-d', 'opcache.enable_cli=0'],
+        );
+
+        self::assertSame(3, $code, "$out\n$err");
+        self::assertSame(
+            realpath($project) . '/vendor/autoload.php was not found: the configuration file must be in the project root,'
+                . " next to vendor/ (a custom Composer vendor-dir is not supported).\n",
+            $err,
+        );
+        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
     public function testMissingExtensionsAreDetected(): void
     {
         self::assertSame([], RecordRun::missingExtensions(['Core', 'pcntl', 'POSIX']));

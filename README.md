@@ -225,7 +225,7 @@ Infection's other options do not exist here. There is no `--git-diff-filter` or 
 | 0 | the run finished and no minimum was missed |
 | 1 | the MSI or the covered code MSI is below the required minimum, or `--check-warm` found differences. The summary and the JSON report are still written |
 | 2 | the tests failed with no mutant active (`Baseline tests failed:` and the tests), a check of left-out tests failed, or a step of the tool failed. No scores are reported |
-| 3 | a missing extension, an invalid configuration file or command line, no configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused feature of the suite (see below), or a work directory or report file that cannot be written |
+| 3 | a missing extension, an invalid configuration file or command line, no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused feature of the suite (see below), or a work directory or report file that cannot be written |
 
 ## Reading the output
 
@@ -412,9 +412,10 @@ exit code 2. Some cases where this matters:
 
 - **The configuration file must be in the project root.** php-strain takes the directory of the configuration
   file as the project directory and loads `<that directory>/vendor/autoload.php`. With `--configuration` pointing
-  to a file elsewhere, the recording run fails with exit code 2. It currently prints no message in that case.
+  to a file elsewhere, the run stops with exit code 3 before any work:
+  `/path/to/elsewhere/vendor/autoload.php was not found: the configuration file must be in the project root, next to vendor/ (a custom Composer vendor-dir is not supported).`
 - **A custom Composer `vendor-dir` is not supported**, for the same reason: the project's autoloader must be
-  `vendor/autoload.php`.
+  `vendor/autoload.php`. Without it the run stops with the same message.
 - **Dependencies are shared with the project.** Installed as a dependency, php-strain needs Infection 0.35.16
   exactly and `nikic/php-parser` ^5.7 next to the project's own packages, see Installation. Their autoloaded
   functions and polyfills (for example `thecodingmachine/safe` and the Symfony polyfills) are visible to the

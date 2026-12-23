@@ -81,6 +81,10 @@ final class RunCommand
         if (!is_file($config->phpunitXml)) {
             return $this->fail("PHPUnit configuration not found: {$config->phpunitXml}\n", 3);
         }
+        // The workers load the project's classes and PHPUnit from there and from nowhere else.
+        if (!is_file($config->projectDir . '/vendor/autoload.php')) {
+            return $this->fail(\Strain\Runtime\RecordRun::autoloaderMissingMessage($config->projectDir) . "\n", 3);
+        }
 
         $sources = $config->sourceFiles;
         if (isset($options['filter'])) {

@@ -26,6 +26,19 @@ final class RecordRun
         return array_values(array_filter(['pcntl', 'posix'], static fn (string $e): bool => !in_array($e, $have, true)));
     }
 
+    /**
+     * Why a project directory cannot be run: it has no vendor/autoload.php, the only autoloader the worker loads.
+     * The project directory is the directory of the configuration file.
+     */
+    public static function autoloaderMissingMessage(string $projectDir): string
+    {
+        return sprintf(
+            '%s/vendor/autoload.php was not found: the configuration file must be in the project root, next to vendor/'
+            . ' (a custom Composer vendor-dir is not supported).',
+            rtrim($projectDir, '/'),
+        );
+    }
+
     /** True when opcache could serve a cached original instead of the replacement file. */
     public static function opcacheEnabledForCli(): bool
     {

@@ -293,6 +293,29 @@ final class RunCommandTest extends TestCase
         }
     }
 
+    /** A configuration file outside the project root (no vendor/autoload.php next to it) is refused before any work. */
+    public function testAConfigurationOutsideTheProjectRootIsRefusedWithExitCode3(): void
+    {
+        $elsewhere = $this->tmp . '/elsewhere';
+        mkdir($elsewhere);
+        file_put_contents($elsewhere . '/infection.json', json_encode([
+            'source' => ['directories' => [self::fixture() . '/src']],
+            'phpUnit' => ['configDir' => self::fixture()],
+            'tmpDir' => $this->tmp . '/work',
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+
+        [$code, $out, $err] = $this->strain(['--configuration=' . $elsewhere . '/infection.json'], self::fixture());
+
+        self::assertSame(3, $code, $err);
+        self::assertSame('', $out);
+        self::assertSame(
+            "$elsewhere/vendor/autoload.php was not found: the configuration file must be in the project root, next to"
+                . " vendor/ (a custom Composer vendor-dir is not supported).\n",
+            $err,
+        );
+        self::assertDirectoryDoesNotExist($this->tmp . '/work/cache');
+    }
+
     public function testInvalidOptionAndMissingConfigurationExitWith3(): void
     {
         self::assertSame(3, $this->runCli(['--bogus']));

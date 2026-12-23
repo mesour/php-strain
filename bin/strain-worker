@@ -158,6 +158,12 @@ register_shutdown_function(static function () use (&$finished, &$midLine, $pid, 
     }
 });
 
+// bin/strain checks this before any worker starts; the guard keeps a direct run from a raw fatal error.
+if (!is_file($projectDir . '/vendor/autoload.php')) {
+    $finished = true;
+    fwrite($report, RecordRun::autoloaderMissingMessage($projectDir) . "\n");
+    exit(3);
+}
 require $projectDir . '/vendor/autoload.php';
 
 $writeJson = static function (string $target, array $data, int $flags = 0) use ($report): void {
