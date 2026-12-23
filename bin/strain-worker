@@ -124,13 +124,18 @@ $writeJson = static function (string $target, array $data, int $flags = 0): void
 
 if ($mode === 'record') {
     // exit() or a fatal error in the bootstrap, a test or the code it runs ends the process with no recording.
-    // PHPUnit 11 then exits 0 and PHPUnit 12 exits 2 (its ShutdownHandler), neither with a word on stderr.
+    // On exit() PHPUnit 10 and 11 then exit 0 and PHPUnit 12 exits 2 (its ShutdownHandler), none with a word on stderr;
+    // a fatal error is named from error_get_last().
     $finished = false;
     $pid = getmypid();
     register_shutdown_function(static function () use (&$finished, $pid): void {
         if (!$finished && getmypid() === $pid) {
+            $error = error_get_last();
+            $fatal = $error !== null && ($error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_PARSE)) !== 0;
             fwrite(STDERR, "Recording run failed: the PHP process ended before the recording was complete"
-                . " (exit() or a fatal error in the bootstrap, a test or the code it runs).\n");
+                . " (exit() or a fatal error in the bootstrap, a test or the code it runs)."
+                . ($fatal ? sprintf(' Fatal error: %s in %s on line %d.', $error['message'], $error['file'], $error['line']) : '')
+                . "\n");
             exit(2);
         }
     });

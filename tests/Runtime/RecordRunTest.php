@@ -123,8 +123,8 @@ final class RecordRunTest extends TestCase
     }
 
     /**
-     * A test that ends the process makes the recording fail with a reason, on every PHPUnit major: PHPUnit 11 itself
-     * then exits 0 without a result, PHPUnit 12 exits 2 (its ShutdownHandler) without saying so outside its output.
+     * A test that ends the process makes the recording fail with a reason, on every PHPUnit major: PHPUnit 10 and 11
+     * themselves then exit 0 without a result, PHPUnit 12 exits 2 (its ShutdownHandler) without saying so outside its output.
      */
     public function testTestThatEndsTheProcessFailsTheRecordingAndSaysSo(): void
     {
@@ -133,6 +133,20 @@ final class RecordRunTest extends TestCase
         self::assertSame(2, $code, "$out\n$err");
         self::assertSame('', $out);
         self::assertStringContainsString('Recording run failed: the PHP process ended before the recording was complete', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+    }
+
+    /** A fatal error that ends the recording is named with its file and line, as PHP itself prints it. */
+    public function testFatalErrorThatEndsTheRecordingIsNamed(): void
+    {
+        [$code, $out, $err] = $this->worker('phpunit.fatal.xml');
+
+        self::assertSame(2, $code, "$out\n$err");
+        self::assertStringContainsString('Recording run failed: the PHP process ended before the recording was complete', $err);
+        self::assertMatchesRegularExpression(
+            '~Allowed memory size of 33554432 bytes exhausted \\(tried to allocate \\d+ bytes\\) in \\S+/tests-fatal/FatalTest\\.php on line 15~',
+            $err,
+        );
         self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
     }
 

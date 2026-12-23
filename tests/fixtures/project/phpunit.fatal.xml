@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The test exhausts the memory, a fatal error. PHPUnit 10.5 and 11.5 print PHP's "Fatal error: Allowed memory size of
+     33554432 bytes exhausted (…) in …/tests-fatal/FatalTest.php on line 15" and exit 255; PHPUnit 12.5 prints the same
+     and "Fatal error: Premature end of PHP process when running …::testExhaustsTheMemory.", exit 2. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fatal">
+            <directory>tests-fatal</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
