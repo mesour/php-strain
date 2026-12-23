@@ -238,7 +238,8 @@ final class RunCommandTest extends TestCase
     {
         mkdir($dir . '/src', 0777, true);
         mkdir($dir . '/tests');
-        symlink(dirname(__DIR__, 2) . '/vendor', $dir . '/vendor');
+        // The fixture project's vendor (the PHPUnit STRAIN_FIXTURE_PHPUNIT chose), not the tool's.
+        symlink(self::fixture() . '/vendor', $dir . '/vendor');
         copy(self::fixture() . '/phpunit.xml', $dir . '/phpunit.xml');
         copy(self::fixture() . '/bootstrap.php', $dir . '/bootstrap.php');
         file_put_contents($dir . '/infection.json', '{"source": {"directories": ["src"]}}');

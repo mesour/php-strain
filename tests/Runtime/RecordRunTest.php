@@ -200,7 +200,8 @@ final class RecordRunTest extends TestCase
         file_put_contents($project . '/src/Early.php', "<?php\nnamespace EagerFixture;\nfinal class Early { public function add(int \$a, int \$b): int { return \$a + \$b; } }\n");
         file_put_contents($project . '/vendor/autoload.php', sprintf(
             "<?php\nrequire_once %s;\nrequire_once __DIR__ . '/../src/Early.php';\n",
-            var_export(self::root() . '/vendor/autoload.php', true),
+            // The fixture project's vendor, so the project runs the PHPUnit STRAIN_FIXTURE_PHPUNIT chose.
+            var_export(self::root() . '/tests/fixtures/project/vendor/autoload.php', true),
         ));
         file_put_contents($project . '/tests/EarlyTest.php', "<?php\nfinal class EarlyTest extends \\PHPUnit\\Framework\\TestCase { public function testAdd(): void { self::assertSame(5, (new \\EagerFixture\\Early())->add(2, 3)); } }\n");
         file_put_contents($project . '/phpunit.xml', '<phpunit bootstrap="vendor/autoload.php"><testsuites><testsuite name="t"><directory>tests</directory></testsuite></testsuites></phpunit>');
