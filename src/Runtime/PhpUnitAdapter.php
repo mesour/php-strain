@@ -81,12 +81,13 @@ final class PhpUnitAdapter
     /** @var list<int> PHPUnit major versions boot() accepts */
     public const SUPPORTED_MAJORS = [10, 11, 12, 13];
 
-    /** @var array<int, int> major => its lowest supported minor, for the majors not supported from .0 */
     /**
-     * The first supported minor of a major, where not every one is: 13.0 to 13.4 lack what SuiteFactory13 and the
-     * adapter use of 13.5 (RandomNumberGeneratorSeeder, Configuration::failOnSelfDeprecation() and the other
-     * deprecation trigger settings). Every 12.x is supported: the adapter checks what appeared within 12 (the
-     * failOnPhpunitNotice/Warning settings, collected issues while the suite is built) before using it.
+     * major => its lowest supported minor, for the majors not supported from .0: 13.0 to 13.4 lack what
+     * SuiteFactory13 and the adapter use of 13.5 (RandomNumberGeneratorSeeder, Configuration::failOnSelfDeprecation()
+     * and the other deprecation trigger settings). Every 12.x is supported: the adapter checks what appeared within 12
+     * (the failOnPhpunitNotice/Warning settings, collected issues while the suite is built) before using it.
+     *
+     * @var array<int, int>
      */
     private const MINIMUM_MINORS = [10 => 5, 11 => 5, 13 => 5];
 

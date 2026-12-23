@@ -1453,8 +1453,10 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
-    /** A project on a PHPUnit major the runtime does not support (here 9.6, whose Version has no majorVersionNumber()) ends both modes with exit 3 and writes nothing. */
-    /** Another major, or a 10.x or 11.x below the minimum minor, is refused with exit 3 in both modes. */
+    /**
+     * A PHPUnit the runtime does not support ends both modes with exit 3 and writes nothing: another major (here 9.6,
+     * whose Version has no majorVersionNumber()), or a 10.x or 13.x below the minimum minor.
+     */
     public function testUnsupportedPhpunitVersionExitsWithCode3InBothModes(): void
     {
         // A cache with no recording for the record mode; the one setUp() recorded for the mutate mode.
