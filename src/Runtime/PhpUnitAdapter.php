@@ -54,6 +54,7 @@ use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use PHPUnit\Runner\PhptTestCase;
 use PHPUnit\Runner\ResultCache\NullResultCache;
 use PHPUnit\Runner\TestSuiteSorter;
+use PHPUnit\Runner\Version;
 use PHPUnit\TestRunner\IssueFilter;
 use PHPUnit\TestRunner\TestResult\Facade as TestResultFacade;
 use PHPUnit\TextUI\Configuration\Builder;
@@ -72,6 +73,9 @@ use PHPUnit\TextUI\TestSuiteFilterProcessor;
  */
 final class PhpUnitAdapter
 {
+    /** @var list<int> PHPUnit major versions boot() accepts */
+    public const SUPPORTED_MAJORS = [11];
+
     private static bool $booted = false;
 
     /** @var array<class-string, TestSuite> class suites from the last build() not run yet */
@@ -111,9 +115,21 @@ final class PhpUnitAdapter
     ) {
     }
 
-    /** Loads the configuration and bootstrap and seals PHPUnit's event system; once per process. */
+    /**
+     * Loads the configuration and bootstrap and seals PHPUnit's event system; once per process.
+     *
+     * @throws UnsupportedSuite when the project has no PHPUnit or one of a major version not supported
+     */
     public static function boot(string $phpunitXmlPath): self
     {
+        // Before any other PHPUnit class is touched: on another major they may not exist or behave differently.
+        if (!class_exists(Version::class)) {
+            throw UnsupportedSuite::phpunitVersion(null, self::SUPPORTED_MAJORS);
+        }
+        if (!in_array(Version::majorVersionNumber(), self::SUPPORTED_MAJORS, true)) {
+            throw UnsupportedSuite::phpunitVersion(Version::id(), self::SUPPORTED_MAJORS);
+        }
+
         if (self::$booted) {
             throw new LogicException('PhpUnitAdapter can be booted only once per process.');
         }

@@ -1008,6 +1008,41 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
+    /** A project on a PHPUnit major the runtime does not support ends both modes with exit 3 and writes nothing. */
+    public function testUnsupportedPhpunitMajorExitsWithCode3InBothModes(): void
+    {
+        $project = $this->cache . '/phpunit-9';
+        mkdir($project . '/vendor', recursive: true);
+        file_put_contents($project . '/phpunit.xml', '<phpunit/>');
+        file_put_contents($project . '/vendor/autoload.php', <<<'PHP'
+            <?php
+            namespace PHPUnit\Runner;
+            final class Version
+            {
+                public static function id(): string { return '9.6.0'; }
+                public static function series(): string { return '9.6'; }
+                public static function majorVersionNumber(): int { return 9; }
+            }
+            PHP);
+        // A cache with no recording for the record mode; the one setUp() recorded for the mutate mode.
+        $recordCache = $this->cache . '/record-cache';
+        mkdir($recordCache);
+        copy($this->cache . '/cache/manifest.json', $recordCache . '/manifest.json');
+
+        foreach ([['record', $recordCache, 'recording.json'], ['mutate', $this->cache . '/cache', 'results.json']] as [$mode, $cache, $output]) {
+            $options = $mode === 'mutate' ? ['--jobs=2', '--no-progress'] : [];
+            [$code, $out, $err] = self::php(
+                [self::root() . '/bin/strain-worker', $mode, $project, 'phpunit.xml', $cache, ...$options],
+                ['-d', 'opcache.enable_cli=0'],
+            );
+
+            self::assertSame(3, $code, "$mode:\n$out\n$err");
+            self::assertStringContainsString('PHPUnit 9.6.0', $err, $mode);
+            self::assertStringContainsString('11', $err, $mode);
+            self::assertFileDoesNotExist($cache . '/' . $output, $mode);
+        }
+    }
+
     public function testOptionsWithoutTheirValueOrWithAnUnexpectedValueExitWithCode2(): void
     {
         foreach (['--jobs', '--timeout', '--jobs=', '--no-warm=1', '--precise=yes', '--warm-max-test', '--warm-max-test=', '--warm-max-test=0', '--warm-max-test=-1', '--warm-max-test=fast', '--null-timeout', '--null-timeout=0', '--null-timeout=x'] as $option) {

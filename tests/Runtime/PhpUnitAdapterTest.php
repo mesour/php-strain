@@ -22,6 +22,18 @@ final class PhpUnitAdapterTest extends TestCase
     private const ISSUES = 'Fixture\TestsIssues\IssuesTest';
     private const ISSUE_FILTER = 'Fixture\TestsIssueFilter\IssueFilterTest';
 
+    /** A project autoloader with nothing of PHPUnit but a Version class of an unsupported major. */
+    private const PHPUNIT_9_AUTOLOAD = <<<'PHP'
+        <?php
+        namespace PHPUnit\Runner;
+        final class Version
+        {
+            public static function id(): string { return '9.6.0'; }
+            public static function series(): string { return '9.6'; }
+            public static function majorVersionNumber(): int { return 9; }
+        }
+        PHP;
+
     /**
      * Scenario helper: runs one class and records start/end events in callback order;
      * $ok holds what the last runClass() returned.
@@ -131,6 +143,25 @@ final class PhpUnitAdapterTest extends TestCase
             'testIgnoredDeprecation' => 'pass',
             'testOutsideSourceWarning' => 'pass',
         ], self::endOutcomes($events, self::ISSUE_FILTER));
+    }
+
+    /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
+    public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
+    {
+        $message = $this->scenario('phpunit.xml', 'return "booted";', self::PHPUNIT_9_AUTOLOAD);
+
+        self::assertIsString($message);
+        self::assertStringContainsString('PHPUnit 9.6.0', $message);
+        self::assertStringContainsString('11', $message);
+    }
+
+    public function testMissingPhpunitIsRefusedAtBoot(): void
+    {
+        $message = $this->scenario('phpunit.xml', 'return "booted";', '<?php');
+
+        self::assertIsString($message);
+        self::assertStringContainsString('PHPUnit', $message);
+        self::assertStringContainsString('not installed', $message);
     }
 
     public function testFailingClassSetUpFailsEverySelectedTest(): void
@@ -324,10 +355,13 @@ final class PhpUnitAdapterTest extends TestCase
     }
 
     /**
-     * Boots the adapter over a fixture config in a fresh PHP process, runs $body and returns its result.
-     * Fails when the process prints anything or exits abnormally.
+     * Boots the adapter over a fixture config in a fresh PHP process, runs $body and returns its result,
+     * or the message of the UnsupportedSuite that boot() threw. Fails when the process prints anything
+     * or exits abnormally.
+     *
+     * @param string|null $autoload code loaded instead of the fixture project's autoloader
      */
-    private function scenario(string $config, string $body): mixed
+    private function scenario(string $config, string $body, ?string $autoload = null): mixed
     {
         $root = dirname(__DIR__, 2);
         $project = $root . '/tests/fixtures/project';
@@ -335,6 +369,11 @@ final class PhpUnitAdapterTest extends TestCase
         mkdir($dir);
         $script = $dir . '/scenario.php';
         $resultFile = $dir . '/result.json';
+        $autoloadFile = $project . '/vendor/autoload.php';
+        if ($autoload !== null) {
+            $autoloadFile = $dir . '/autoload.php';
+            file_put_contents($autoloadFile, $autoload);
+        }
 
         file_put_contents($script, sprintf(
             <<<'PHP'
@@ -342,16 +381,22 @@ final class PhpUnitAdapterTest extends TestCase
                 declare(strict_types=1);
                 require %s;
                 require %s;
-                $adapter = \Strain\Runtime\PhpUnitAdapter::boot(%s);
+                try {
+                    $adapter = \Strain\Runtime\PhpUnitAdapter::boot(%s);
+                } catch (\Strain\Runtime\UnsupportedSuite $e) {
+                    file_put_contents(%s, json_encode($e->getMessage(), JSON_THROW_ON_ERROR));
+                    return;
+                }
                 %s
                 $result = (static function () use ($adapter, $run, &$ok) {
                 %s
                 })();
                 file_put_contents(%s, json_encode($result, JSON_THROW_ON_ERROR));
                 PHP,
-            var_export($project . '/vendor/autoload.php', true),
+            var_export($autoloadFile, true),
             var_export($root . '/src/Runtime/autoload.php', true),
             var_export($project . '/' . $config, true),
+            var_export($resultFile, true),
             self::RUN,
             $body,
             var_export($resultFile, true),
@@ -367,6 +412,9 @@ final class PhpUnitAdapterTest extends TestCase
 
         $result = is_file($resultFile) ? file_get_contents($resultFile) : null;
         @unlink($resultFile);
+        if ($autoload !== null) {
+            unlink($autoloadFile);
+        }
         unlink($script);
         rmdir($dir);
 
