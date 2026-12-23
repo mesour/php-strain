@@ -82,7 +82,7 @@ final class ForkRunnerTest extends TestCase
 
     public function testExitInMutatedCodeIsKilledAndOutputStaysClean(): void
     {
-        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress']);
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--timeout=1']);
 
         self::assertSame(0, $code, $err);
         self::assertSame('', $out);
@@ -196,7 +196,8 @@ final class ForkRunnerTest extends TestCase
         [$code, $out, $err] = $this->worker(['record'], config: $config);
         self::assertSame(0, $code, "record failed:\n$out\n$err");
 
-        $results = $this->mutate(['--no-warm'], config: $config);
+        // The worker's default cap of 10 s: the hook alone takes 2.2 s, so a limit of 1 s would end every child.
+        $results = $this->mutate(['--no-warm', '--timeout=10'], config: $config);
 
         self::assertSame('escaped', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
         self::assertGreaterThanOrEqual(2100.0, $this->recording()['classes']['Fixture\TestsSlowHook\SlowHookTest']['overheadMs']);
@@ -321,10 +322,11 @@ final class ForkRunnerTest extends TestCase
 
         $quick = $this->cache . '/markers-quick';
         mkdir($quick);
-        $skipping = $this->mutate(['--warm-max-test=0.2'], ['FIXTURE_WARM_MARKERS' => $quick], $config);
+        // Its slow test sleeps 0.25 s: the worker's default cap keeps that far from the limit on a loaded host.
+        $skipping = $this->mutate(['--warm-max-test=0.2', '--timeout=10'], ['FIXTURE_WARM_MARKERS' => $quick], $config);
         $all = $this->cache . '/markers-all';
         mkdir($all);
-        $warmingAll = $this->mutate([], ['FIXTURE_WARM_MARKERS' => $all], $config);
+        $warmingAll = $this->mutate(['--timeout=10'], ['FIXTURE_WARM_MARKERS' => $all], $config);
 
         // The worker is this process's child, so a test whose parent is this process ran in the warm-up.
         self::assertSame(['fast'], self::markedIn($quick, warmUp: true));
@@ -349,8 +351,9 @@ final class ForkRunnerTest extends TestCase
         self::assertStringContainsString('Fixture\TestsWarmSlowOnce\OnceSlowTest::testSlowRegistersOnce', $err);
         self::assertStringContainsString('after the warm-up', $err);
 
-        $skipping = $this->mutate(['--warm-max-test=0.2'], config: $config);
-        self::assertSame($this->mutate(['--no-warm'], config: $config), $skipping);
+        // The worker's default cap, far from the 0.25 s the slow test sleeps.
+        $skipping = $this->mutate(['--warm-max-test=0.2', '--timeout=10'], config: $config);
+        self::assertSame($this->mutate(['--no-warm', '--timeout=10'], config: $config), $skipping);
         self::assertSame('escaped', $skipping[$this->mutantOn('return $a + $b;', 'Plus')]);
     }
 
@@ -440,8 +443,9 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(['Fixture\TestsCrossClass\ADepTest::testSlow'], $recording['tests']['Fixture\TestsCrossClass\BUseTest::testQuick']['depends']);
         self::assertSame([], WarmUpPlan::select($recording, 0.2));
 
-        $leftOut = $this->mutate(['--warm-max-test=0.2'], config: $config);
-        $warmed = $this->mutate(['--warm-max-test=100'], config: $config);
+        // The worker's default cap, far from the 0.3 s the dependency sleeps.
+        $leftOut = $this->mutate(['--warm-max-test=0.2', '--timeout=10'], config: $config);
+        $warmed = $this->mutate(['--warm-max-test=100', '--timeout=10'], config: $config);
 
         self::assertSame($warmed, $leftOut);
         // Only the dependent covers max(), so it ran in that mutant's child.
@@ -454,7 +458,8 @@ final class ForkRunnerTest extends TestCase
         [$code, $out, $err] = $this->worker(['record'], config: $config);
         self::assertSame(0, $code, "record failed:\n$out\n$err");
 
-        $results = $this->mutate(['--warm-max-test=0.2'], config: $config);
+        // The worker's default cap, far from the 0.5 s the dependent test and its dependency sleep.
+        $results = $this->mutate(['--warm-max-test=0.2', '--timeout=10'], config: $config);
 
         self::assertSame('escaped', $results[$this->mutantOn('if ($a > $b) {', 'GreaterThan')]);
     }
@@ -467,8 +472,9 @@ final class ForkRunnerTest extends TestCase
         self::assertArrayNotHasKey('Fixture\TestsWarmSlow\SlowTest', WarmUpPlan::select($this->recording(), 0.2));
         self::assertArrayHasKey('Fixture\TestsWarmSlow\SlowTest', WarmUpPlan::select($this->recording(), 10.0));
 
-        $leftOut = $this->mutate(['--warm-max-test=0.2'], config: $config);
-        $warmed = $this->mutate(['--warm-max-test=10'], config: $config);
+        // The worker's default cap, far from the 0.25 s the slow test sleeps.
+        $leftOut = $this->mutate(['--warm-max-test=0.2', '--timeout=10'], config: $config);
+        $warmed = $this->mutate(['--warm-max-test=10', '--timeout=10'], config: $config);
 
         self::assertSame($warmed, $leftOut);
     }
@@ -650,6 +656,10 @@ final class ForkRunnerTest extends TestCase
     /** A re-run starts only when no other child is alive, and no child starts beside it. */
     public function testNoOtherChildIsAliveDuringARerun(): void
     {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to watch the children');
+        }
+
         [$plus, $greater] = [$this->mutantOn('return $a + $b;', 'Plus'), $this->mutantOn('if ($a > $b) {', 'GreaterThan')];
         [$code, $err, $dir] = $this->runRerun('once', [$plus, $greater], ['--jobs=3', '--no-progress', '--timeout=1']);
 
@@ -1019,7 +1029,7 @@ final class ForkRunnerTest extends TestCase
 
     public function testProgressPrintsOneCharacterPerExecutedMutant(): void
     {
-        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2']);
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--timeout=1']);
 
         self::assertSame(0, $code, $err);
         self::assertSame('', $out);
@@ -1028,13 +1038,16 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
+     * Runs the mutate mode with four jobs and a limit of 1 s (the worker's own default is 10 s), so that each looping
+     * mutant of the main fixture costs a 1 s alarm, twice; a --timeout in $options replaces it (the last one counts).
+     *
      * @param list<string> $options
      * @param array<string, string> $env
      * @return array<int, string>
      */
     private function mutate(array $options = [], array $env = [], string $config = self::CONFIG): array
     {
-        [$code, $out, $err] = $this->worker(['mutate', '--jobs=4', '--no-progress', ...$options], $env, $config);
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=4', '--no-progress', '--timeout=1', ...$options], $env, $config);
         self::assertSame(0, $code, "mutate failed:\n$out\n$err");
         self::assertSame('', $out);
 
