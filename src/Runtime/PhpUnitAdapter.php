@@ -149,10 +149,14 @@ final class PhpUnitAdapter
     /**
      * Loads the configuration and bootstrap and seals PHPUnit's event system; once per process.
      *
+     * @param int|null $randomSeed the seed of a random order, as randomSeed() of an earlier process returned it, so
+     *                             that this process orders the tests as that one (PHPUnit takes the clock's second);
+     *                             null = the configuration's. It is meant for the configuration it came from: on
+     *                             PHPUnit 13 it also turns on seeding the random number generators, as --random-seed does
      * @throws UnsupportedSuite when the project has no PHPUnit or one of a version not supported (another major,
      *                          or a minor below MINIMUM_MINORS)
      */
-    public static function boot(string $phpunitXmlPath): self
+    public static function boot(string $phpunitXmlPath, ?int $randomSeed = null): self
     {
         // Before any other PHPUnit class is touched: on another major they may not exist or behave differently.
         // Only id() exists on every version (majorVersionNumber() is new in 10); PHPUnit 5 and older
@@ -175,14 +179,20 @@ final class PhpUnitAdapter
 
         // PHPUnit 13 deprecates --do-not-cache-result (a test runner deprecation); the adapter records no test run
         // history (no result cache) on any major, as it never registers PHPUnit's handler for it.
+        // PHPUnit 13 reads the seed from the configuration wherever it seeds (the order, every test and data provider),
+        // so it comes as --random-seed, which changes nothing else of the merged configuration and warns of nothing;
+        // 12 warns about --random-order-seed without --order-by=random, so 10.5 to 12 get it in SuiteFactory10.
         $argv = ['phpunit', '--configuration', $phpunitXmlPath];
+        if ($major >= 13 && $randomSeed !== null) {
+            $argv[] = '--random-seed=' . $randomSeed;
+        }
         $configuration = (new Builder())->build($major >= 13 ? $argv : [...$argv, '--do-not-cache-result']);
         $adapter = new self(
             $configuration,
             self::failingIssues($configuration, $major),
             // PHPUnit 10.5 has no issue filter, see countsOnPhpunit10().
             class_exists(IssueFilter::class) ? new IssueFilter($configuration->source()) : null,
-            $major >= 13 ? new SuiteFactory13() : new SuiteFactory10(),
+            $major >= 13 ? new SuiteFactory13() : new SuiteFactory10($randomSeed),
             $major,
         );
 
@@ -534,6 +544,15 @@ final class PhpUnitAdapter
             // PHPUnit 11 versions without the setting fail on PHPUnit warnings.
             'phpunitWarning' => $failsOn('PhpunitWarning', true),
         ];
+    }
+
+    /**
+     * The seed of the random order of this process's builds (on PHPUnit 13 also of the random numbers PHPUnit seeds per
+     * test), null when the configured order is not random; pass it to boot() of another process to get the same order.
+     */
+    public function randomSeed(): ?int
+    {
+        return $this->suiteFactory->randomSeed($this->configuration);
     }
 
     /**

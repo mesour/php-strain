@@ -102,6 +102,68 @@ final class ForkRunnerTest extends TestCase
         self::assertSame($warm, $cold);
     }
 
+    /**
+     * executionOrder="random" with no seed given: PHPUnit takes the clock's second as the seed in every process, so
+     * two recordings started in different seconds order the tests differently. The mutation run, warm and cold, runs
+     * them in the order of the recording, as every run of the class (the warm-up, each check and mutant) shows; on
+     * PHPUnit 13, which seeds the random number generator per test from the same seed, each test also draws the same
+     * numbers. A recording of a configuration that is not random holds no seed.
+     */
+    public function testRandomOrderOfTheRecordingIsTheOrderOfTheMutationRun(): void
+    {
+        self::assertArrayNotHasKey('randomSeed', $this->recording());
+        $config = 'phpunit.order-random-log.xml';
+        $log = $this->cache . '/order.log';
+        $env = ['STRAIN_ORDER_LOG' => $log];
+        $record = function () use ($config, $log, $env): array {
+            @unlink($log);
+            [$code, $out, $err] = $this->worker(['record'], $env, $config);
+            self::assertSame(0, $code, "record failed:\n$out\n$err");
+            $runs = self::runsLogged($log);
+            self::assertCount(1, $runs);
+            self::assertCount(8, $runs[0]);
+
+            return $runs[0];
+        };
+
+        $earlier = $record();
+        self::waitForTheNextSecond();
+        $recorded = $record();
+        self::assertNotSame(array_keys($earlier), array_keys($recorded), 'two recordings in different seconds ran the tests in the same order');
+
+        foreach ([[], ['--no-warm']] as $options) {
+            self::waitForTheNextSecond();
+            @unlink($log);
+            // One job: the runs log one after another.
+            $results = $this->mutate(['--jobs=1', '--timeout=10', ...$options], $env, $config);
+            self::assertContains('escaped', $results);
+            $runs = self::runsLogged($log);
+            // Warm: the warm-up, the shared check and the mutant of Calc::add() the tests run; cold: the mutant.
+            self::assertGreaterThanOrEqual($options === [] ? 3 : 1, count($runs));
+            foreach ($runs as $i => $run) {
+                $label = sprintf('mutate %s, run %d of %d', $options === [] ? 'warm' : '--no-warm', $i + 1, count($runs));
+                self::assertSame(array_keys($recorded), array_keys($run), $label);
+                if (FixturePhpunit::major() >= 13) {
+                    self::assertSame($recorded, $run, "$label: the random numbers");
+                }
+            }
+        }
+    }
+
+    /** A recording written before the seed was kept (no randomSeed) runs as before, with an order of its own. */
+    public function testRecordingWithoutASeedStillRuns(): void
+    {
+        $config = 'phpunit.order-random-log.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        $recording = $this->recording();
+        self::assertIsInt($recording['randomSeed'] ?? null);
+        unset($recording['randomSeed']);
+        file_put_contents($this->cache . '/cache/recording.json', json_encode($recording, JSON_THROW_ON_ERROR));
+
+        self::assertContains('escaped', $this->mutate(['--timeout=10'], config: $config));
+    }
+
     public function testJobsLimitIsRespectedAndResultsAreComplete(): void
     {
         $results = $this->mutate(['--jobs=4']);
@@ -1597,6 +1659,36 @@ final class ForkRunnerTest extends TestCase
         sort($contents);
 
         return $contents;
+    }
+
+    /**
+     * The runs of OrderLogTest a log holds, one per process in the order they wrote (the processes ran one after
+     * another): test => the number it drew.
+     *
+     * @return list<array<string, int>>
+     */
+    private static function runsLogged(string $log): array
+    {
+        $runs = [];
+        $pid = null;
+        foreach (file($log, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+            [$linePid, $test, $number] = explode(' ', $line);
+            if ($linePid !== $pid) {
+                $runs[] = [];
+                $pid = $linePid;
+            }
+            $runs[count($runs) - 1][$test] = (int) $number;
+        }
+
+        return $runs;
+    }
+
+    private static function waitForTheNextSecond(): void
+    {
+        $second = time();
+        while (time() === $second) {
+            usleep(10_000);
+        }
     }
 
     /** @return array<int, string> */

@@ -27,6 +27,12 @@ final class SuiteFactory13 implements SuiteFactory
         DifferBuilder::configureComparatorFactory();
     }
 
+    /** The seed is the configuration's: a given one comes to the configuration as --random-seed, see PhpUnitAdapter::boot(). */
+    public function randomSeed(Configuration $configuration): ?int
+    {
+        return $configuration->seedRandomNumberGenerators() ? $configuration->randomSeed() : null;
+    }
+
     public function build(Configuration $configuration): TestSuite
     {
         $emitter = EventFacade::emitter();

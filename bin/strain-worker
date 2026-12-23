@@ -6,6 +6,8 @@ declare(strict_types=1);
 // Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>
 //        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S]
 // record writes <cacheDir>/recording.json; mutate writes <cacheDir>/results.json with a state for every mutant.
+// With a random order the recording holds its seed (randomSeed) and mutate orders the tests by it; a recording without
+// one (an older one, or an order that is not random) leaves the order to the configuration.
 // Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
 
 use Strain\Runtime\BaselineFailed;
@@ -90,6 +92,11 @@ if ($mode === 'mutate' && $recording === null) {
     fwrite(STDERR, "Cannot read <cacheDir>/recording.json; run the record mode first.\n");
     exit(2);
 }
+$randomSeed = $recording['randomSeed'] ?? null;
+if ($randomSeed !== null && (!is_int($randomSeed) || $randomSeed < 1)) {
+    fwrite(STDERR, "Malformed randomSeed in <cacheDir>/recording.json.\n");
+    exit(2);
+}
 chdir($projectDir);
 
 require $runtime . 'autoload.php';
@@ -140,8 +147,13 @@ if ($mode === 'record') {
         }
     });
     try {
-        $recording = (new RecordRun(PhpUnitAdapter::boot($phpunitXml)))->run();
+        $adapter = PhpUnitAdapter::boot($phpunitXml);
+        $recording = (new RecordRun($adapter))->run();
         $finished = true;
+        $randomSeed = $adapter->randomSeed();
+        if ($randomSeed !== null) {
+            $recording['randomSeed'] = $randomSeed;
+        }
     } catch (UnsupportedSuite $e) {
         $finished = true;
         fwrite(STDERR, $e->getMessage() . "\n");
@@ -182,7 +194,7 @@ try {
             $checks[$i]['timeout'] = (float) $nullTimeout;
         }
     }
-    $runner = new ForkRunner(PhpUnitAdapter::boot($phpunitXml), $jobs, $warm, $warmUpTests, $checks);
+    $runner = new ForkRunner(PhpUnitAdapter::boot($phpunitXml, $randomSeed), $jobs, $warm, $warmUpTests, $checks);
     $ran = $runner->run($plan['toRun'], static function (int $id, string $state) use ($progress, $marks): void {
         if ($progress) {
             fwrite(STDERR, $marks[$state]);

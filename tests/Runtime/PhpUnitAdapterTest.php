@@ -733,6 +733,26 @@ final class PhpUnitAdapterTest extends TestCase
     }
 
     /**
+     * A seed given to boot() (the recording's, in the mutation run) is the random order's seed: the tests start in
+     * PHPUnit's order for that seed (for 1234 the one phpunit.order-random.xml names), randomSeed() returns it, and
+     * PHPUnit raises no test runner issue about it (12 warns about --random-order-seed without --order-by=random, so
+     * 10.5 to 12 do not get it on the command line). A configuration that is not random has no seed.
+     */
+    public function testGivenRandomSeedIsTheSeedOfTheOrder(): void
+    {
+        $body = self::RUN_ALL . 'return [$adapter->randomSeed(), $order, $adapter->runnerIssues()];';
+        [$seed, $order, $issues] = $this->scenario('phpunit.order-random.xml', $body, randomSeed: 1234);
+
+        self::assertSame(1234, $seed);
+        self::assertSame(
+            self::phpunitOrder('phpunit.order-random.xml', [FixturePhpunit::major() >= 13 ? '--random-seed' : '--random-order-seed', '1234']),
+            $order,
+        );
+        self::assertSame([], $issues);
+        self::assertNull($this->scenario('phpunit.xml', 'return $adapter->randomSeed();'));
+    }
+
+    /**
      * PHPUnit 13's orders that need no seed: by size (small RandomBTest first), and by duration with defects first,
      * which need a test run history the adapter does not have: it orders as PHPUnit does without one (on a project's
      * first run), which is the declared order (PHPUnit 13.5: RandomATest::testFirst, testWithData#one, #two, #three,
@@ -1160,8 +1180,9 @@ final class PhpUnitAdapterTest extends TestCase
      * or exits abnormally.
      *
      * @param string|null $autoload code loaded instead of the fixture project's autoloader
+     * @param int|null $randomSeed passed to boot()
      */
-    private function scenario(string $config, string $body, ?string $autoload = null): mixed
+    private function scenario(string $config, string $body, ?string $autoload = null, ?int $randomSeed = null): mixed
     {
         $root = dirname(__DIR__, 2);
         $project = $root . '/tests/fixtures/project';
@@ -1182,7 +1203,7 @@ final class PhpUnitAdapterTest extends TestCase
                 require %s;
                 require %s;
                 try {
-                    $adapter = \Strain\Runtime\PhpUnitAdapter::boot(%s);
+                    $adapter = \Strain\Runtime\PhpUnitAdapter::boot(%s, %s);
                 } catch (\Strain\Runtime\UnsupportedSuite $e) {
                     file_put_contents(%s, json_encode($e->getMessage(), JSON_THROW_ON_ERROR));
                     return;
@@ -1196,6 +1217,7 @@ final class PhpUnitAdapterTest extends TestCase
             var_export($autoloadFile, true),
             var_export($root . '/src/Runtime/autoload.php', true),
             var_export($project . '/' . $config, true),
+            var_export($randomSeed, true),
             var_export($resultFile, true),
             self::RUN,
             $body,
