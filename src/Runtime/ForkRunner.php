@@ -295,8 +295,9 @@ final class ForkRunner
 
     /**
      * A failure of check 0 comes from the state the warm-up left behind, as its tests passed there, and is
-     * answered with --no-warm. A check of one test runs it for the first time in this process, so --no-warm
-     * would only score the mutants by the same failure; it most likely depends on a test it does not declare.
+     * answered with --no-warm, unless only skips failed it (see afterWarmUp()). A check of one test runs it for the
+     * first time in this process, so --no-warm would only score the mutants by the same failure; it most likely
+     * depends on a test it does not declare.
      * A test that is skipped there, while it ran in the recording run, would leave the mutants it covers escaped.
      *
      * @param string $failures what the check's child wrote after its verdict: the tests that did not pass,
@@ -348,10 +349,18 @@ final class ForkRunner
 
     private static function afterWarmUp(string $what, bool $skippedOnly = false): string
     {
+        // Not --no-warm: without the warm-up nothing checks these tests, and a skip would leave their mutants escaped unseen.
+        if ($skippedOnly) {
+            return sprintf(
+                'With no mutant active, tests that ran in the recording run are skipped when run again after the warm-up'
+                . ' (%s). The mutants only they cover would be reported as escaped.',
+                $what,
+            );
+        }
+
         return sprintf(
-            'With no mutant active, tests %s when run again after the warm-up (%s). State the warm-up leaves'
+            'With no mutant active, tests fail when run again after the warm-up (%s). State the warm-up leaves'
             . ' behind would decide every mutant those tests cover; run with --no-warm.',
-            $skippedOnly ? 'are skipped' : 'fail',
             $what,
         );
     }

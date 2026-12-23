@@ -771,6 +771,31 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(2, self::runsOf($dir, $greater));
     }
 
+    /**
+     * Without the warm-up a test skipped when it runs again would be skipped nowhere, and its mutants would silently
+     * come out escaped; so a check 0 failing only on skipped tests does not advise --no-warm.
+     */
+    public function testSharedCheckFailingOnlyOnSkippedTestsDoesNotAdviseNoWarm(): void
+    {
+        $config = 'phpunit.warm-skip.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
+
+        self::assertSame(2, $code, $err);
+        self::assertSame('', $out);
+        self::assertStringContainsString(
+            'With no mutant active, tests that ran in the recording run are skipped when run again after the warm-up'
+            . ' (Fixture\TestsWarmSkip\WarmSkipTest::testAddOnce (skipped)). The mutants only they cover would be reported as escaped.',
+            $err,
+        );
+        self::assertStringContainsString('are skipped when run again after the warm-up', $err);
+        self::assertStringContainsString('reported as escaped', $err);
+        self::assertStringNotContainsString('--no-warm', $err);
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
     /** Only the parent's kill at the hard deadline and the child's own alarm make a timeout. */
     public function testChildEndedBySigkillNotFromTheParentIsAnError(): void
     {
