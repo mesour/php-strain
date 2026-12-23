@@ -255,7 +255,10 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertStringContainsString('Cannot read baseline', $message);
     }
 
-    /** With a <deprecationTrigger> PHPUnit looks past its frame, which here makes the deprecation an ignored indirect one. */
+    /**
+     * With a <deprecationTrigger> PHPUnit looks past its frame, which here makes the deprecation a direct one, which
+     * the configuration ignores (ignoreDirectDeprecations).
+     */
     public function testDeprecationTriggersAreHonoured(): void
     {
         // Deprecation triggers are new in PHPUnit 11; PHPUnit 10.5 rejects the configuration (a runner warning, exit 1).
