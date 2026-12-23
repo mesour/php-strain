@@ -507,7 +507,13 @@ final class PhpUnitAdapter
         });
         $facade->registerSubscriber(new class ($issue) implements PhpunitWarningTriggeredSubscriber {
             public function __construct(private readonly Closure $issue) {}
-            public function notify(PhpunitWarningTriggered $event): void { ($this->issue)('phpunitWarning', $event->test()); }
+            public function notify(PhpunitWarningTriggered $event): void
+            {
+                // #[IgnorePhpunitWarnings] (PHPUnit 12) drops the warning from PHPUnit's result.
+                if (!(method_exists($event, 'ignoredByTest') && $event->ignoredByTest())) {
+                    ($this->issue)('phpunitWarning', $event->test());
+                }
+            }
         });
         $facade->registerSubscriber(new class ($issue) implements PhpunitDeprecationTriggeredSubscriber {
             public function __construct(private readonly Closure $issue) {}

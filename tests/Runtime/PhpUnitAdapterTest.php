@@ -279,6 +279,17 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(['testMockWithoutExpectations' => 'pass', 'testWithoutNotice' => 'pass'], self::endOutcomes($off, $class));
     }
 
+    /** A PHPUnit warning the test ignores with #[IgnorePhpunitWarnings] (PHPUnit 12) does not fail it, as in PHPUnit's run. */
+    public function testPhpunitWarningsIgnoredByTheTestDoNotFailIt(): void
+    {
+        FixturePhpunit::requireMajor($this, 12, 13);
+        $class = 'Fixture\TestsIgnorePhpunitWarnings\IgnorePhpunitWarningsTest';
+
+        $events = $this->scenario('phpunit.ignore-phpunit-warnings.xml', "\$adapter->build(); return \$run('$class');");
+
+        self::assertSame(['testIgnoresItsPhpunitWarning' => 'pass', 'testKeepsItsPhpunitWarning' => 'warned'], self::endOutcomes($events, $class));
+    }
+
     /** The version is checked before any other PHPUnit class is touched, so a project on another major gets a clear refusal. */
     public function testUnsupportedPhpunitMajorIsRefusedAtBoot(): void
     {

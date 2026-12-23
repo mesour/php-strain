@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PHPUnit 12.5 reports 1 PHPUnit warning, for testKeepsItsPhpunitWarning only (the other test ignores it with
+     #[IgnorePhpunitWarnings]), and exits 1. PHPUnit 11.5 raises no PHPUnit warning for these tests: OK (2 tests), exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false"
+         failOnPhpunitWarning="true">
+    <testsuites>
+        <testsuite name="ignore-phpunit-warnings">
+            <directory>tests-ignore-phpunit-warnings</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
