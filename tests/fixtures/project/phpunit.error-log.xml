@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tests of Calc::add() and Calc::max(), as in phpunit.std-streams.xml, that first assert that error_log is what PHP
+     was started with (php.ini, -d), as PHPUnit's own run sees it outside a test (PHPUnit 12 and 13 point it at a
+     capture file within each test, so it is read in setUpBeforeClass()). OK on every major, exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="error-log">
+            <directory>tests-error-log</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

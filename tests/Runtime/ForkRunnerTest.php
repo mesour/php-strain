@@ -436,8 +436,8 @@ final class ForkRunnerTest extends TestCase
 
     /**
      * A test runner issue raised only when the tests run again after the warm-up (state the warm-up leaves behind)
-     * fails the check with no mutant active as a failure, not as a skip: it is named as a runner issue and answered
-     * with --no-warm, under which the run passes.
+     * fails the check with no mutant active as a failure, not as a skip: it is named as a runner issue, and --no-warm,
+     * which the message offers for tests that can run only once per process, makes the run pass.
      */
     public function testRunnerIssueAfterTheWarmUpIsNoSkipAndAdvisesNoWarm(): void
     {
@@ -451,12 +451,17 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(2, $code, $err);
         self::assertSame('', $out);
         self::assertStringContainsString(
-            'With no mutant active, PHPUnit reports a test runner issue that fails its run when the tests run again after'
-            . ' the warm-up (PHPUnit test runner deprecation: Expectations configured on test doubles that are created as'
-            . ' test stubs',
+            'With no mutant active, PHPUnit reports a test runner issue that fails its run when the tests run again in a'
+            . ' child after the warm-up (PHPUnit test runner deprecation: Expectations configured on test doubles that are'
+            . ' created as test stubs',
             $err,
         );
-        self::assertStringContainsString('(runner issue)). State the warm-up leaves behind would decide every mutant those tests cover; run with --no-warm.', $err);
+        self::assertStringContainsString(
+            '(runner issue)), although the recording run passed. Something the warm-up leaves behind in the process causes'
+            . ' it, and it would decide every mutant those tests cover. If the tests can run only once per process, run with'
+            . ' --no-warm: each child then builds and runs its tests cold, and nothing checks them.',
+            $err,
+        );
         self::assertStringNotContainsString('skipped', $err);
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
 
@@ -744,8 +749,12 @@ final class ForkRunnerTest extends TestCase
         [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], config: $config);
         self::assertSame(2, $code);
         self::assertStringContainsString(
-            'With no mutant active, tests fail when run again after the warm-up (Fixture\TestsWarm\WarmTest::testAddRegistersOnce (fail)).'
-            . ' State the warm-up leaves behind would decide every mutant those tests cover; run with --no-warm.',
+            'With no mutant active, tests fail when run again in a child after the warm-up'
+            . ' (Fixture\TestsWarm\WarmTest::testAddRegistersOnce (fail)), although they passed in the recording run.'
+            . ' Something the warm-up leaves behind in the process makes them fail, for example state the tests keep'
+            . ' between runs (a static cache, a registered handler) or a resource that does not survive a fork (an open'
+            . ' connection), and it would decide every mutant those tests cover. If the tests can run only once per process,'
+            . ' run with --no-warm: each child then builds and runs its tests cold, and nothing checks them.',
             $err,
         );
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
@@ -1519,54 +1528,120 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
-     * What PHP writes to stderr on its own while the parent builds the suite and runs the warm-up (its log lines under
-     * log_errors with no error_log, as php.ini-production sets it, and error_log() under every configuration; see
-     * phpunit.php-log.xml) is not the worker's output, which holds the progress only, and the results are the same
-     * under either configuration. The children write nothing anyway: their standard streams are /dev/null.
+     * Tests that write to STDERR and STDOUT through PHP's constants (phpunit.std-streams.xml) get the states they get
+     * without the writes (FIXTURE_QUIET=1), warm and cold: a child keeps the standard streams the worker got. bin/strain
+     * starts the worker with them on /dev/null, so nothing reaches the tool's output, which holds the progress only.
      */
-    public function testWhatPhpPrintsOnItsOwnInTheParentIsNotTheWorkersOutput(): void
+    public function testTestsWritingToTheStandardStreamsGetTheirTrueStates(): void
     {
-        $config = 'phpunit.php-log.xml';
-        $results = [];
-        foreach (self::PHP_OUTPUT_INI as $name => $ini) {
-            [$code, $out, $err] = $this->worker(['record'], config: $config, ini: $ini);
-            self::assertSame(0, $code, "$name: record failed:\n$out\n$err");
+        $config = 'phpunit.std-streams.xml';
+        $truth = $this->statesOf($config, ['FIXTURE_QUIET' => '1']);
+        self::assertSame('killed', $truth[$this->mutantOn('return $a + $b;', 'Plus')]);
+        self::assertSame('escaped', $truth[$this->mutantOn('if ($a > $b) {', 'GreaterThan')]);
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
 
-            [$code, $out, $err] = $this->worker(['mutate', '--jobs=2'], config: $config, ini: $ini);
+        foreach ([[], ['--no-warm']] as $options) {
+            [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--timeout=5', ...$options], config: $config);
 
-            self::assertSame(0, $code, "$name: mutate failed:\n$out\n$err");
-            self::assertSame('', $out, $name);
-            $count = count(MutationPlan::build($this->mutants, $this->recording(), false, 10.0)['toRun']);
-            self::assertMatchesRegularExpression('/^[.MTE]{' . $count . '}\n\z/', $err, $name);
-            $results[$name] = $this->results();
+            $label = $options === [] ? 'warm' : '--no-warm';
+            self::assertSame(0, $code, "$label:
+$err");
+            self::assertSame('', $out);
+            self::assertMatchesRegularExpression('/^[.M]+\n\z/', $err, $label);
+            self::assertSame($truth, $this->results(), $label);
         }
-
-        self::assertSame($results['no php.ini'], $results['php.ini-production']);
-        self::assertContains('killed', $results['php.ini-production']);
     }
 
     /**
-     * A fatal error that ends the parent (here in the warm-up, which the recording run passed) is named on the worker's
-     * stderr, as the record mode names one, whatever PHP's own display and log of errors are set to.
+     * A test that reads error_log (phpunit.error-log.xml) sees what PHPUnit's own run sees, PHP's configured value, in
+     * the recording run and in the mutation run, warm and cold, whatever the configuration, so its mutants get their
+     * true states (those of the same tests in phpunit.std-streams.xml).
      */
-    public function testFatalErrorInTheParentIsNamedOnEveryConfiguration(): void
+    public function testTheErrorLogSettingIsTheProjectsOwnInEveryMode(): void
     {
-        $config = 'phpunit.php-log.xml';
+        $truth = $this->statesOf('phpunit.std-streams.xml', ['FIXTURE_QUIET' => '1']);
+        $config = 'phpunit.error-log.xml';
+        foreach ([...self::PHP_OUTPUT_INI, 'error_log set' => ['log_errors' => '1', 'error_log' => $this->cache . '/php.log']] as $name => $ini) {
+            [$code, $out, $err] = $this->worker(['record'], config: $config, ini: $ini);
+            self::assertSame(0, $code, "$name: record failed:\n$out\n$err");
+
+            foreach ([[], ['--no-warm']] as $options) {
+                $label = $name . ($options === [] ? ', warm' : ', --no-warm');
+                [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--timeout=5', ...$options], config: $config, ini: $ini);
+
+                self::assertSame(0, $code, "$label:\n$err");
+                self::assertSame('', $err, $label);
+                self::assertSame($truth, $this->results(), $label);
+            }
+        }
+    }
+
+    /**
+     * A fatal error or exit() that ends the parent (here in the warm-up, which the recording run passed) is named on the
+     * worker's report, as the record mode names one, whatever PHP's own display and log of errors are set to: PHP's own
+     * message goes where the worker's standard streams go, /dev/null under bin/strain.
+     */
+    public function testAnEarlyEndOfTheParentIsNamedOnEveryConfiguration(): void
+    {
+        $config = 'phpunit.php-output.xml';
+        $prefix = 'Mutation run failed: the PHP process ended before the run was complete (exit() or a fatal error in the'
+            . ' bootstrap, a test or the code it runs).';
         foreach (self::PHP_OUTPUT_INI as $name => $ini) {
             [$code, $out, $err] = $this->worker(['record'], config: $config, ini: $ini);
             self::assertSame(0, $code, "$name: record failed:\n$out\n$err");
 
-            [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], ['FIXTURE_PHP_LOG_FATAL' => '1'], $config, $ini);
-
+            [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress'], ['FIXTURE_PHP_OUTPUT_END' => 'fatal'], $config, $ini);
             self::assertSame(2, $code, "$name:\n$err");
             self::assertMatchesRegularExpression(
-                '~^Mutation run failed: the PHP process ended before the run was complete \(exit\(\) or a fatal error in the'
-                    . ' bootstrap, a test or the code it runs\)\. Fatal error: Allowed memory size of 33554432 bytes exhausted'
-                    . ' \(tried to allocate \d+ bytes\) in \S+/tests-php-log/PhpLogTest\.php on line \d+\.\n\z~',
+                '~^' . preg_quote($prefix, '~') . ' Fatal error: Allowed memory size of 33554432 bytes exhausted'
+                    . ' \(tried to allocate \d+ bytes\) in \S+/tests-php-output/PhpOutputTest\.php on line \d+\.\n\z~',
                 $err,
                 $name,
             );
+
+            [$code, , $err] = $this->worker(['mutate', '--jobs=2'], ['FIXTURE_PHP_OUTPUT_END' => 'exit'], $config, $ini);
+            self::assertSame(2, $code, "$name:\n$err");
+            self::assertSame($prefix . "\n", $err, $name);
         }
+    }
+
+    /**
+     * Run directly, without --report-fd, the worker reports on its stderr, and a child keeps the worker's standard
+     * streams: what the tests write there in the children is visible (a development aid; bin/strain gives the worker
+     * /dev/null). The states are the same.
+     */
+    public function testWithoutAReportDescriptorTheWorkerReportsOnStderr(): void
+    {
+        $config = 'phpunit.std-streams.xml';
+        $truth = $this->statesOf($config, ['FIXTURE_QUIET' => '1']);
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=1', '--timeout=5', '--no-warm'], config: $config, direct: true);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame($truth, $this->results());
+        self::assertStringContainsString('fixture: STDOUT in test add', $out);
+        self::assertStringContainsString('fixture: STDERR in test add', $err);
+        self::assertMatchesRegularExpression('/[.M]\n\z/', $err);
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=1', '--report-fd=x'], direct: true);
+        self::assertSame(2, $code);
+        self::assertStringContainsString('Usage', $err);
+    }
+
+    /**
+     * Records $config and runs the mutate mode over it (warm, two jobs), both with $env.
+     *
+     * @param array<string, string> $env
+     * @return array<int, string>
+     */
+    private function statesOf(string $config, array $env): array
+    {
+        [$code, $out, $err] = $this->worker(['record'], $env, $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--timeout=5'], $env, $config);
+        self::assertSame(0, $code, "mutate failed:\n$err");
+
+        return $this->results();
     }
 
     /** Compiles the fixture source $source (in src/) in place of what setUp() compiled. */
@@ -1767,25 +1842,41 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
+     * Starts the worker; the mutate mode as bin/strain starts it, with its standard streams on /dev/null and its report
+     * on a descriptor of its own (--report-fd=3), unless $direct. Stdout is then always empty and stderr is the report.
+     *
      * @param list<string> $args mode followed by options
      * @param array<string, string> $env added to the inherited environment
      * @param string $config the fixture project's phpunit configuration
      * @param array<string, string> $ini PHP settings the worker is started with (-d name=value)
+     * @param bool $direct start the mutate mode with this process's pipes for stdout and stderr and no --report-fd
      * @return array{int, string, string}
      */
-    private function worker(array $args, array $env = [], string $config = self::CONFIG, array $ini = []): array
+    private function worker(array $args, array $env = [], string $config = self::CONFIG, array $ini = [], bool $direct = false): array
     {
         $mode = array_shift($args);
         $phpArgs = ['-d', 'opcache.enable_cli=0'];
         foreach ($ini as $name => $value) {
             array_push($phpArgs, '-d', "$name=$value");
         }
+        $command = [self::root() . '/bin/strain-worker', $mode, self::root() . '/tests/fixtures/project', $config, $this->cache . '/cache', ...$args];
+        $env = $env === [] ? null : getenv() + $env;
+        if ($mode !== 'mutate' || $direct) {
+            return self::php($command, $phpArgs, $env);
+        }
 
-        return self::php(
-            [self::root() . '/bin/strain-worker', $mode, self::root() . '/tests/fixtures/project', $config, $this->cache . '/cache', ...$args],
-            $phpArgs,
-            $env === [] ? null : getenv() + $env,
+        $process = proc_open(
+            [PHP_BINARY, ...$phpArgs, ...$command, '--report-fd=3'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'], 3 => ['pipe', 'w']],
+            $pipes,
+            null,
+            $env,
         );
+        self::assertIsResource($process);
+        $report = (string) stream_get_contents($pipes[3]);
+        fclose($pipes[3]);
+
+        return [proc_close($process), '', $report];
     }
 
     private function mutantOn(string $needle, string $mutator, string $source = 'Calc.php'): int

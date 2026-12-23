@@ -4,8 +4,14 @@
 declare(strict_types=1);
 
 // Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>
-//        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S]
+//        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]
 // record writes <cacheDir>/recording.json; mutate writes <cacheDir>/results.json with a state for every mutant.
+// What the worker itself has to say (its messages and, in mutate, the progress) goes to stderr, or in mutate with
+// --report-fd=N to the open file descriptor N. bin/strain starts mutate with its standard streams on /dev/null and its
+// report on descriptor 3: whatever the project prints there (PHP's display and log of errors, error_log(), writes to
+// STDOUT and STDERR, subprocesses) goes nowhere, in the parent and in every child, which keep the streams they got,
+// and PHP's configuration is the project's own, as in record and in PHPUnit's own run. Run directly, as a development
+// aid, the worker and its children print what the project prints to the streams it was given.
 // With a random order the recording holds its seed (randomSeed) and mutate orders the tests by it; a recording without
 // one (an older one, or an order that is not random) leaves the order to the configuration.
 // Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
@@ -36,10 +42,22 @@ foreach (array_slice($argv, 2) as $arg) {
 }
 
 // Options of each mode: true = needs a value (--name=value), false = a bare flag.
-$allowed = ['record' => [], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false]][$mode] ?? null;
+$allowed = ['record' => [], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false, 'report-fd' => true]][$mode] ?? null;
 $optionsValid = $allowed !== null;
 foreach ($options as $name => $value) {
     $optionsValid = $optionsValid && isset($allowed[$name]) && $allowed[$name] === ($value !== null);
+}
+// Where the worker's own messages and progress go; opened first, so that even a usage error is reported there.
+$report = STDERR;
+if ($mode === 'mutate' && isset($options['report-fd'])) {
+    $fd = filter_var($options['report-fd'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    $stream = $fd === false ? false : @fopen('php://fd/' . $fd, 'w');
+    if ($stream === false) {
+        fwrite(STDERR, "Cannot write to the report descriptor {$options['report-fd']}.\n");
+    }
+    $optionsValid = $optionsValid && $stream !== false;
+    $report = $stream ?: STDERR;
+    unset($fd, $stream);
 }
 $jobs = filter_var($options['jobs'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $timeout = filter_var($options['timeout'] ?? '10', FILTER_VALIDATE_FLOAT);
@@ -50,18 +68,18 @@ $nullTimeout = isset($options['null-timeout']) ? filter_var($options['null-timeo
 if (!$optionsValid || count($positional) !== 3 || $jobs === false || $timeout === false || $timeout <= 0
     || $warmMaxTest === false || ($warmMaxTest !== null && $warmMaxTest <= 0)
     || $nullTimeout === false || ($nullTimeout !== null && $nullTimeout <= 0)) {
-    fwrite(STDERR, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>\n"
-        . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S]\n");
+    fwrite($report, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir>\n"
+        . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]\n");
     exit(2);
 }
 
 $missing = RecordRun::missingExtensions(get_loaded_extensions());
 if ($missing !== []) {
-    fwrite(STDERR, 'Missing PHP extension(s): ' . implode(', ', $missing) . "\n");
+    fwrite($report, 'Missing PHP extension(s): ' . implode(', ', $missing) . "\n");
     exit(3);
 }
 if (RecordRun::opcacheEnabledForCli()) {
-    fwrite(STDERR, "opcache is enabled for the CLI and could serve the original sources; run with -d opcache.enable_cli=0\n");
+    fwrite($report, "opcache is enabled for the CLI and could serve the original sources; run with -d opcache.enable_cli=0\n");
     exit(3);
 }
 
@@ -73,7 +91,7 @@ $cacheDir = realpath($cacheDir);
 // A relative configuration path is taken relative to the project, then to the current directory.
 $phpunitXml = ($projectDir !== false && !str_starts_with($phpunitXml, '/') ? realpath($projectDir . '/' . $phpunitXml) : false) ?: realpath($phpunitXml);
 if ($projectDir === false || $cacheDir === false || $phpunitXml === false) {
-    fwrite(STDERR, "Cannot resolve the project directory, the phpunit configuration or the cache directory.\n");
+    fwrite($report, "Cannot resolve the project directory, the phpunit configuration or the cache directory.\n");
     exit(2);
 }
 
@@ -84,17 +102,17 @@ $readJson = static function (string $file): ?array {
 };
 $manifest = $readJson($cacheDir . '/manifest.json');
 if ($manifest === null || !is_array($manifest['files'] ?? null) || !is_array($manifest['mutants'] ?? [])) {
-    fwrite(STDERR, "Cannot read <cacheDir>/manifest.json.\n");
+    fwrite($report, "Cannot read <cacheDir>/manifest.json.\n");
     exit(2);
 }
 $recording = $mode === 'mutate' ? $readJson($cacheDir . '/recording.json') : null;
 if ($mode === 'mutate' && $recording === null) {
-    fwrite(STDERR, "Cannot read <cacheDir>/recording.json; run the record mode first.\n");
+    fwrite($report, "Cannot read <cacheDir>/recording.json; run the record mode first.\n");
     exit(2);
 }
 $randomSeed = $recording['randomSeed'] ?? null;
 if ($randomSeed !== null && (!is_int($randomSeed) || $randomSeed < 1)) {
-    fwrite(STDERR, "Malformed randomSeed in <cacheDir>/recording.json.\n");
+    fwrite($report, "Malformed randomSeed in <cacheDir>/recording.json.\n");
     exit(2);
 }
 chdir($projectDir);
@@ -107,7 +125,7 @@ require $runtime . 'autoload.php';
 $map = [];
 foreach ($manifest['files'] as $source => $variants) {
     if (!is_array($variants) || !is_string($variants[$mode] ?? null)) {
-        fwrite(STDERR, "Malformed manifest entry for $source.\n");
+        fwrite($report, "Malformed manifest entry for $source.\n");
         exit(2);
     }
     $real = realpath($source);
@@ -117,51 +135,42 @@ foreach ($manifest['files'] as $source => $variants) {
 }
 SourceInterceptor::enable($map);
 
-if ($mode === 'mutate' && (string) ini_get('error_log') === '') {
-    // With no error_log PHP writes its log to stderr: the errors under log_errors=On (as php.ini-production sets it)
-    // and error_log() under every configuration. In this process that is the project's output while it builds the
-    // suite and runs the warm-up, not this run's, and bin/strain shows the worker's stderr as it comes, with the
-    // progress; what PHP displays instead (display_errors=On) goes to stdout, which bin/strain does not show. So the
-    // log goes nowhere, whatever the configuration, as the children's does (their standard streams are /dev/null).
-    // A configured error_log is left as it is, and so is the record mode's log (bin/strain shows it when it fails).
-    ini_set('error_log', '/dev/null');
-}
-
-require $projectDir . '/vendor/autoload.php';
-
-$writeJson = static function (string $target, array $data, int $flags = 0): void {
-    $tmp = $target . '.' . getmypid() . '.tmp';
-    $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | $flags);
-    if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $target)) {
-        @unlink($tmp);
-        fwrite(STDERR, "Cannot write $target.\n");
-        exit(2);
-    }
-};
-
-// exit() or a fatal error in the bootstrap, a test or the code it runs ends the process before it wrote its result.
-// On exit() PHPUnit 10 and 11 then exit 0 and PHPUnit 12 exits 2 (its ShutdownHandler), none with a word on stderr;
-// a fatal error is named from error_get_last(), as what PHP prints of it depends on display_errors and log_errors.
+// exit() or a fatal error in the project's autoloader, the bootstrap, a test or the code it runs ends the process
+// before it wrote its result. On exit() PHPUnit 10 and 11 then exit 0 and PHPUnit 12 exits 2 (its ShutdownHandler),
+// none with a word on stderr; a fatal error is named from error_get_last(), as what PHP prints of it depends on
+// display_errors and log_errors and, under bin/strain, goes to /dev/null in mutate.
 $finished = false;
 // Progress characters were printed since the last newline.
 $midLine = false;
 $pid = getmypid();
-$nameAnEarlyEnd = static function (string $failure) use (&$finished, &$midLine, $pid): void {
-    register_shutdown_function(static function () use (&$finished, &$midLine, $pid, $failure): void {
-        if (!$finished && getmypid() === $pid) {
-            $error = error_get_last();
-            $fatal = $error !== null && ($error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_PARSE)) !== 0;
-            fwrite(STDERR, ($midLine ? "\n" : '') . $failure
-                . ' (exit() or a fatal error in the bootstrap, a test or the code it runs).'
-                . ($fatal ? sprintf(' Fatal error: %s in %s on line %d.', $error['message'], $error['file'], $error['line']) : '')
-                . "\n");
-            exit(2);
-        }
-    });
+register_shutdown_function(static function () use (&$finished, &$midLine, $pid, $mode, $report): void {
+    if (!$finished && getmypid() === $pid) {
+        $error = error_get_last();
+        $fatal = $error !== null && ($error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_PARSE)) !== 0;
+        fwrite($report, ($midLine ? "\n" : '')
+            . ($mode === 'record'
+                ? 'Recording run failed: the PHP process ended before the recording was complete'
+                : 'Mutation run failed: the PHP process ended before the run was complete')
+            . ' (exit() or a fatal error in the bootstrap, a test or the code it runs).'
+            . ($fatal ? sprintf(' Fatal error: %s in %s on line %d.', $error['message'], $error['file'], $error['line']) : '')
+            . "\n");
+        exit(2);
+    }
+});
+
+require $projectDir . '/vendor/autoload.php';
+
+$writeJson = static function (string $target, array $data, int $flags = 0) use ($report): void {
+    $tmp = $target . '.' . getmypid() . '.tmp';
+    $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | $flags);
+    if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $target)) {
+        @unlink($tmp);
+        fwrite($report, "Cannot write $target.\n");
+        exit(2);
+    }
 };
 
 if ($mode === 'record') {
-    $nameAnEarlyEnd('Recording run failed: the PHP process ended before the recording was complete');
     try {
         $adapter = PhpUnitAdapter::boot($phpunitXml);
         $recording = (new RecordRun($adapter))->run();
@@ -172,23 +181,23 @@ if ($mode === 'record') {
         }
     } catch (UnsupportedSuite $e) {
         $finished = true;
-        fwrite(STDERR, $e->getMessage() . "\n");
+        fwrite($report, $e->getMessage() . "\n");
         exit(3);
     } catch (BaselineFailed $e) {
         $finished = true;
-        fwrite(STDERR, "Baseline tests failed:\n");
+        fwrite($report, "Baseline tests failed:\n");
         foreach ($e->failures as $failure) {
-            fwrite(STDERR, "  $failure\n");
+            fwrite($report, "  $failure\n");
         }
         exit(2);
     } catch (\Throwable $e) {
         $finished = true;
-        fwrite(STDERR, 'Recording run failed: ' . get_class($e) . ': ' . strtok($e->getMessage(), "\n") . "\n");
+        fwrite($report, 'Recording run failed: ' . get_class($e) . ': ' . strtok($e->getMessage(), "\n") . "\n");
         exit(2);
     }
     $bypassed = SourceInterceptor::bypassed();
     if ($bypassed !== []) {
-        fwrite(STDERR, 'Recording run failed: ' . SourceInterceptor::bypassMessage($bypassed) . "\n");
+        fwrite($report, 'Recording run failed: ' . SourceInterceptor::bypassMessage($bypassed) . "\n");
         exit(2);
     }
 
@@ -199,7 +208,6 @@ if ($mode === 'record') {
 
 $progress = !array_key_exists('no-progress', $options);
 $marks = ['killed' => '.', 'escaped' => 'M', 'timeout' => 'T', 'error' => 'E'];
-$nameAnEarlyEnd('Mutation run failed: the PHP process ended before the run was complete');
 try {
     $plan = MutationPlan::build($manifest['mutants'], $recording, array_key_exists('precise', $options), (float) $timeout);
     $warm = !array_key_exists('no-warm', $options);
@@ -212,24 +220,24 @@ try {
         }
     }
     $runner = new ForkRunner(PhpUnitAdapter::boot($phpunitXml, $randomSeed), $jobs, $warm, $warmUpTests, $checks);
-    $ran = $runner->run($plan['toRun'], static function (int $id, string $state) use ($progress, $marks, &$midLine): void {
+    $ran = $runner->run($plan['toRun'], static function (int $id, string $state) use ($progress, $marks, &$midLine, $report): void {
         if ($progress) {
-            fwrite(STDERR, $marks[$state]);
+            fwrite($report, $marks[$state]);
             $midLine = true;
         }
     });
     $finished = true;
 } catch (UnsupportedSuite $e) {
     $finished = true;
-    fwrite(STDERR, $e->getMessage() . "\n");
+    fwrite($report, $e->getMessage() . "\n");
     exit(3);
 } catch (\Throwable $e) {
     $finished = true;
-    fwrite(STDERR, ($progress ? "\n" : '') . 'Mutation run failed: ' . get_class($e) . ': ' . strtok($e->getMessage(), "\n") . "\n");
+    fwrite($report, ($progress ? "\n" : '') . 'Mutation run failed: ' . get_class($e) . ': ' . strtok($e->getMessage(), "\n") . "\n");
     exit(2);
 }
 if ($progress && $plan['toRun'] !== []) {
-    fwrite(STDERR, "\n");
+    fwrite($report, "\n");
 }
 
 SourceInterceptor::disable();

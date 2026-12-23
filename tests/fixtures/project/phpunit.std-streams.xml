@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tests of Calc::add() and Calc::max() that write to STDERR and STDOUT through PHP's constants (and flush STDOUT), as
+     PHPUnit's own run lets them, also in every child of the mutation run. With FIXTURE_QUIET=1 they write nothing, which
+     gives the true states: the add mutants killed, max's `>` to `>=` escaped. OK on every major, exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="std-streams">
+            <directory>tests-std-streams</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

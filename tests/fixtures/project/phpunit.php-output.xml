@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tests of Calc::add() and Calc::max(), as in phpunit.std-streams.xml, whose file and tests, with FIXTURE_PHP_OUTPUT=1,
+     make PHP and the process print on their own while the file is loaded and in a test: a notice under a project error
+     handler that declines it (so PHPUnit 10.5 to 12 install no handler of their own and PHP displays or logs it as
+     display_errors and log_errors say; PHPUnit 13 takes it), error_log() (stderr when no error_log is set), a write to
+     STDERR and a subprocess that writes to its stderr. OK on every major, exit 0. With FIXTURE_PHP_OUTPUT_END=fatal
+     (a fatal error) or =exit (exit(3)) testAdd ends the process in the mutate worker (its first argument is
+     "mutate"), that is in the warm-up of its parent. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap-error-handler.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="php-output">
+            <directory>tests-php-output</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

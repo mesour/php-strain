@@ -62,11 +62,15 @@ final class ForkRunner
     /** Most bytes of a child's failure message the parent keeps. */
     private const MAX_MESSAGE_BYTES = 4096;
 
+    /**
+     * The way out of a failed check after the warm-up, for tests that cannot run twice in a process; not advice for
+     * every failure, as --no-warm checks nothing and the failure would then decide the mutants unseen.
+     */
+    private const ONCE_PER_PROCESS = 'If the tests can run only once per process, run with --no-warm: each child then'
+        . ' builds and runs its tests cold, and nothing checks them.';
+
     /** Signals whose handlers the warm-up could have changed and the runner relies on. */
     private const RESET_SIGNALS = [SIGCHLD, SIGALRM, SIGINT, SIGTERM];
-
-    /** @var list<resource|false> kept open for the life of a child, see silenceStandardStreams() */
-    private static array $nullStreams = [];
 
     /**
      * pid => live child; `heard` is what it wrote (its verdict byte first), `closed` tells the socket
@@ -370,8 +374,9 @@ final class ForkRunner
     }
 
     /**
-     * A failure of check 0 comes from the state the warm-up left behind, as its tests passed there, and is
-     * answered with --no-warm, unless only skips failed it (see afterWarmUp()); a test runner issue that fails
+     * A failure of check 0 comes from what the warm-up left behind in the process, as its tests passed there; the
+     * message offers --no-warm only for tests that cannot run twice in a process, and not when only skips failed it
+     * (see afterWarmUp()); a test runner issue that fails
      * PHPUnit's run (marked "(runner issue)") counts as a failure, never as a skip. A check of one test runs it for the
      * first time in this process, so --no-warm would only score the mutants by the same failure; it most likely
      * depends on a test it does not declare.
@@ -439,8 +444,8 @@ final class ForkRunner
         if ($runnerIssue) {
             return sprintf(
                 'With no mutant active, PHPUnit reports a test runner issue that fails its run when the tests run again'
-                . ' after the warm-up (%s). State the warm-up leaves behind would decide every mutant those tests'
-                . ' cover; run with --no-warm.',
+                . ' in a child after the warm-up (%s), although the recording run passed. Something the warm-up leaves'
+                . ' behind in the process causes it, and it would decide every mutant those tests cover. ' . self::ONCE_PER_PROCESS,
                 $what,
             );
         }
@@ -454,8 +459,10 @@ final class ForkRunner
         }
 
         return sprintf(
-            'With no mutant active, tests fail when run again after the warm-up (%s). State the warm-up leaves'
-            . ' behind would decide every mutant those tests cover; run with --no-warm.',
+            'With no mutant active, tests fail when run again in a child after the warm-up (%s), although they passed in'
+            . ' the recording run. Something the warm-up leaves behind in the process makes them fail, for example state'
+            . ' the tests keep between runs (a static cache, a registered handler) or a resource that does not survive a'
+            . ' fork (an open connection), and it would decide every mutant those tests cover. ' . self::ONCE_PER_PROCESS,
             $what,
         );
     }
@@ -581,7 +588,8 @@ final class ForkRunner
                 pcntl_signal($signal, SIG_DFL);
             }
             pcntl_sigprocmask(SIG_UNBLOCK, [SIGALRM]);
-            self::silenceStandardStreams();
+            // The standard streams stay as the worker got them (bin/strain: /dev/null), so the tests and the code under
+            // test can use them here as in PHPUnit's own run; the child's own word goes over $verdict only.
 
             // A check (id 0 or below) runs with no mutant active.
             $check = $mutant['id'] <= 0;
@@ -628,19 +636,6 @@ final class ForkRunner
         } catch (\Throwable $e) {
             $finish(self::ERROR, get_class($e) . ': ' . $e->getMessage());
         }
-    }
-
-    /**
-     * Points file descriptors 0-2 at /dev/null, so nothing the code under test prints, flushes
-     * or logs while the child runs or shuts down can reach the worker's own output.
-     */
-    private static function silenceStandardStreams(): void
-    {
-        fclose(STDIN);
-        fclose(STDOUT);
-        fclose(STDERR);
-        // Each open takes the lowest free descriptor: 0, 1 and 2 in turn.
-        self::$nullStreams = [fopen('/dev/null', 'r'), fopen('/dev/null', 'w'), fopen('/dev/null', 'w')];
     }
 
     /** @return array<int, string> id => state of the children that have ended */

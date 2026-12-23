@@ -200,6 +200,99 @@ final class RunCommandTest extends TestCase
         self::assertSame('', $this->stdout);
     }
 
+    /**
+     * Through bin/strain, tests that write to STDERR and STDOUT through PHP's constants (phpunit.std-streams.xml) and
+     * tests that read error_log (phpunit.error-log.xml) get their true states, the states of the same tests without the
+     * writes, warm, with --no-warm and with --check-warm, which finds that warm and cold agree.
+     */
+    public function testTestsUsingTheStandardStreamsOrReadingErrorLogGetTheirTrueStatesInEveryMode(): void
+    {
+        $dir = $this->tmp . '/std-streams';
+        $this->linkProject($dir, 'phpunit.std-streams.xml');
+        [$code, , $err] = $this->strain(['--threads=2', '--no-progress', '--log-json=' . $this->tmp . '/truth.json'], $dir, ['FIXTURE_QUIET' => '1']);
+        self::assertSame(0, $code, $err);
+        $truth = (string) file_get_contents($this->tmp . '/truth.json');
+        $stats = json_decode($truth, true, flags: JSON_THROW_ON_ERROR)['stats'];
+        self::assertSame([3, 1], [$stats['killedCount'], $stats['escapedCount']]);
+
+        foreach (['phpunit.std-streams.xml', 'phpunit.error-log.xml'] as $i => $phpunit) {
+            $dir = $this->tmp . '/project-' . $i;
+            $this->linkProject($dir, $phpunit);
+            foreach ([[], ['--no-warm'], ['--check-warm']] as $options) {
+                $label = $phpunit . ' ' . implode(' ', $options);
+                @unlink($this->tmp . '/report.json');
+                [$code, $out, $err] = $this->strain(['--threads=2', '--no-progress', '--log-json=' . $this->tmp . '/report.json', ...$options], $dir);
+
+                self::assertSame(0, $code, "$label:\n$out\n$err");
+                self::assertSame('', $err, $label);
+                self::assertStringNotContainsString('fixture:', $out, $label);
+                self::assertSame($truth, (string) file_get_contents($this->tmp . '/report.json'), $label);
+                if ($options === ['--check-warm']) {
+                    self::assertStringContainsString('Warm and cold runs agree on every mutant.', $out, $label);
+                }
+            }
+        }
+    }
+
+    /**
+     * What the project prints on its own (phpunit.php-output.xml: PHP's display or log of a notice, error_log(), writes
+     * to STDERR and a subprocess's stderr, while the test file is loaded and in a test, so also while the mutate worker
+     * builds the suite and runs the warm-up) never reaches bin/strain's output, which is the same as with nothing
+     * printed, on every PHP configuration of errors, and so is the JSON report.
+     */
+    public function testWhatTheProjectPrintsOnItsOwnNeverReachesTheOutput(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+        $args = ['--threads=1', '--log-json=' . $this->tmp . '/report.json'];
+        [$code, $quietOut, $quietErr] = $this->strain($args, $dir);
+        self::assertSame(0, $code, $quietErr);
+        self::assertMatchesRegularExpression('/^[.M]+\n\z/', $quietErr);
+        $quietReport = (string) file_get_contents($this->tmp . '/report.json');
+
+        $configurations = [
+            'display_errors=stderr' => "display_errors=stderr\nlog_errors=0\nerror_log=\n",
+            'log_errors=1 and no error_log' => "display_errors=0\nlog_errors=1\nerror_log=\n",
+            'display_errors=1' => "display_errors=1\nlog_errors=0\nerror_log=\n",
+        ];
+        foreach ($configurations as $name => $ini) {
+            unlink($this->tmp . '/report.json');
+            [$code, $out, $err] = $this->strain($args, $dir, ['FIXTURE_PHP_OUTPUT' => '1'], $ini);
+
+            self::assertSame(0, $code, "$name:\n$out\n$err");
+            self::assertSame($quietErr, $err, $name);
+            self::assertSame($quietOut, $out, $name);
+            self::assertSame($quietReport, (string) file_get_contents($this->tmp . '/report.json'), $name);
+        }
+    }
+
+    /**
+     * A fatal error or exit() in the mutate worker's warm-up (phpunit.php-output.xml) ends the run with exit code 2 and
+     * the tool's message naming it, PHP's own message of the fatal error going nowhere, on every configuration.
+     */
+    public function testAnEarlyEndInTheWarmUpIsNamed(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+        $prefix = 'Mutation run failed: the PHP process ended before the run was complete (exit() or a fatal error in the'
+            . ' bootstrap, a test or the code it runs).';
+        foreach (['display_errors=1' => "display_errors=1\nlog_errors=0\n", 'log_errors=1' => "display_errors=0\nlog_errors=1\nerror_log=\n"] as $name => $ini) {
+            [$code, $out, $err] = $this->strain(['--no-progress'], $dir, ['FIXTURE_PHP_OUTPUT_END' => 'fatal'], $ini);
+            self::assertSame(2, $code, "$name:\n$out\n$err");
+            self::assertSame('', $out, $name);
+            self::assertMatchesRegularExpression(
+                '~^' . preg_quote($prefix, '~') . ' Fatal error: Allowed memory size of 33554432 bytes exhausted \(tried to'
+                    . ' allocate \d+ bytes\) in \S+/tests-php-output/PhpOutputTest\.php on line \d+\.\n\z~',
+                $err,
+                $name,
+            );
+
+            [$code, $out, $err] = $this->strain([], $dir, ['FIXTURE_PHP_OUTPUT_END' => 'exit'], $ini);
+            self::assertSame(2, $code, "$name:\n$out\n$err");
+            self::assertSame([$prefix . "\n", ''], [$err, $out], $name);
+        }
+    }
+
     public function testInvalidOptionAndMissingConfigurationExitWith3(): void
     {
         self::assertSame(3, $this->runCli(['--bogus']));
@@ -214,6 +307,51 @@ final class RunCommandTest extends TestCase
         $command = new RunCommand(null, $this->capture(...), $project ?? self::fixture());
 
         return $command->run(['--tmp-dir=' . $this->tmp . '/work', ...$args]);
+    }
+
+    /**
+     * Runs bin/strain in $cwd as a user would, with $env added to the environment and $ini as an extra php.ini file
+     * that every PHP process of the run reads (PHP_INI_SCAN_DIR, after the usual ones).
+     *
+     * @param list<string> $args
+     * @param array<string, string> $env
+     * @return array{int, string, string} exit code, stdout, stderr
+     */
+    private function strain(array $args, string $cwd, array $env = [], ?string $ini = null): array
+    {
+        if ($ini !== null) {
+            $iniDir = $this->tmp . '/ini-' . bin2hex(random_bytes(4));
+            mkdir($iniDir);
+            file_put_contents($iniDir . '/strain-test.ini', $ini);
+            // The leading separator keeps the compiled-in scan directory (the extensions' ini files).
+            $env['PHP_INI_SCAN_DIR'] = PATH_SEPARATOR . $iniDir;
+        }
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 2) . '/bin/strain', '--tmp-dir=' . $this->tmp . '/work', ...$args],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            $cwd,
+            $env + getenv(),
+        );
+        self::assertIsResource($process);
+        $out = $err = '';
+        stream_set_blocking($pipes[1], false);
+        stream_set_blocking($pipes[2], false);
+        while (!feof($pipes[1]) || !feof($pipes[2])) {
+            $read = array_filter([$pipes[1], $pipes[2]], static fn ($pipe): bool => !feof($pipe));
+            $write = $except = null;
+            if (stream_select($read, $write, $except, 1) === false) {
+                break;
+            }
+            foreach ($read as $pipe) {
+                $chunk = (string) fread($pipe, 65536);
+                $pipe === $pipes[1] ? $out .= $chunk : $err .= $chunk;
+            }
+        }
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), $out, $err];
     }
 
     private function capture(string $text, bool $error): void
@@ -290,7 +428,7 @@ final class RunCommandTest extends TestCase
     private function linkProject(string $dir, string $phpunit, ?string $infectionJson = null): void
     {
         mkdir($dir);
-        foreach (['src', 'tests', 'tests-outcomes', 'tests-warm', 'bootstrap.php', 'vendor'] as $name) {
+        foreach (array_diff(scandir(self::fixture()), ['.', '..', 'phpunit.xml', 'infection.json5']) as $name) {
             symlink(self::fixture() . '/' . $name, $dir . '/' . $name);
         }
         $infectionJson === null

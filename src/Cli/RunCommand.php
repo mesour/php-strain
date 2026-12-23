@@ -203,6 +203,9 @@ final class RunCommand
 
     /**
      * Runs the mutate mode and returns the states, or null when it failed ($code then holds the exit code).
+     * The worker gets /dev/null for its standard streams, so nothing the project prints (PHP's display and log of
+     * errors, error_log(), the tests' own writes, subprocesses) reaches this run's output, whatever PHP's
+     * configuration; what the worker itself says comes on descriptor 3 and is shown as its stderr was.
      *
      * @param list<string> $command
      * @return array<int, string>|null
@@ -210,7 +213,7 @@ final class RunCommand
     private function mutate(array $command, string $cacheDir, bool $showStderr, ?int &$code): ?array
     {
         @unlink($cacheDir . '/results.json');
-        [$code] = $this->exec($command, $showStderr);
+        [$code] = $this->exec([...$command, '--report-fd=3'], $showStderr, true);
         $results = $code === 0 ? $this->readJson($cacheDir . '/results.json') : null;
         if ($results === null) {
             return null;
@@ -251,47 +254,69 @@ final class RunCommand
     }
 
     /**
-     * Runs a PHP script as a subprocess with the same binary, forwarding what it writes to stderr.
+     * Runs a PHP script as a subprocess with the same binary, forwarding what it reports: its stderr, or with $reportFd
+     * descriptor 3, its standard streams then being /dev/null. The reading ends when the script has ended, also while a
+     * process it started (one the tests left running) still holds the other end of a pipe.
      *
      * @param list<string> $command script and its arguments
      * @return array{int, string} exit code and stdout
      */
-    private function exec(array $command, bool $showStderr): array
+    private function exec(array $command, bool $showStderr, bool $reportFd = false): array
     {
-        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', ...$command], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $descriptors = $reportFd
+            ? [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'], 3 => ['pipe', 'w']]
+            : [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', ...$command], $descriptors, $pipes);
         if (!is_resource($process)) {
             ($this->write)("Cannot start a subprocess.\n", true);
 
             return [2, ''];
         }
-        stream_set_blocking($pipes[1], false);
-        stream_set_blocking($pipes[2], false);
+        $reportPipe = $reportFd ? 3 : 2;
+        foreach ($pipes as $pipe) {
+            stream_set_blocking($pipe, false);
+        }
         $out = '';
         $err = '';
-        $open = [1 => $pipes[1], 2 => $pipes[2]];
-        while ($open !== []) {
-            $read = array_values($open);
-            $write = $except = null;
-            if (stream_select($read, $write, $except, 1) === false) {
-                break;
-            }
-            foreach ($read as $stream) {
-                $chunk = (string) fread($stream, 65536);
-                $which = $stream === $pipes[1] ? 1 : 2;
-                if ($chunk === '' && feof($stream)) {
-                    unset($open[$which]);
-                } elseif ($which === 1) {
-                    $out .= $chunk;
-                } else {
+        $open = $pipes;
+        $code = null;
+        $take = function ($stream, int $which) use (&$out, &$err, &$open, $reportPipe, $showStderr): void {
+            while (($chunk = (string) fread($stream, 65536)) !== '') {
+                if ($which === $reportPipe) {
                     $err .= $chunk;
                     // Progress characters are shown as they come, other messages always are.
                     $showStderr && ($this->write)($chunk, true);
+                } else {
+                    $out .= $chunk;
+                }
+            }
+            if (feof($stream)) {
+                unset($open[$which]);
+            }
+        };
+        while ($open !== [] && $code === null) {
+            $read = $open;
+            $write = $except = null;
+            if (stream_select($read, $write, $except, 0, 200_000) === false) {
+                break;
+            }
+            foreach ($read as $which => $stream) {
+                $take($stream, $which);
+            }
+            $status = proc_get_status($process);
+            if (!$status['running']) {
+                $code = $status['signaled'] ? 128 + $status['termsig'] : $status['exitcode'];
+                // What it wrote before it ended; a process it left behind may keep the pipe open.
+                foreach ($open as $which => $stream) {
+                    $take($stream, $which);
                 }
             }
         }
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $code = proc_close($process);
+        foreach ($pipes as $pipe) {
+            fclose($pipe);
+        }
+        $closed = proc_close($process);
+        $code ??= $closed;
         if (!$showStderr && $err !== '' && $code !== 0) {
             ($this->write)($err, true);
         }
