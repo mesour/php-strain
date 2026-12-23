@@ -10,6 +10,7 @@ declare(strict_types=1);
 // The full PHPUnit output of each major is kept in .phpunit.cache/test-matrix/phpunit-<major>.log.
 // A major passes only when PHPUnit exits 0 and ran at least one test (see Strain\Tests\Support\MatrixVerdict).
 // STRAIN_MATRIX_FILTER, if set, is passed as --filter (used to check that an empty selection fails).
+// The install group (tests/Cli/InstalledPackageTest) is left out: it installs its own PHPUnit majors, whatever the fixture's.
 
 $root = dirname(__DIR__);
 require $root . '/vendor/autoload.php';
@@ -116,7 +117,7 @@ try {
 
         $filter = getenv('STRAIN_MATRIX_FILTER');
         [$code, $output] = $run(
-            [PHP_BINARY, 'vendor/bin/phpunit', '--colors=never', ...($filter === false ? [] : ['--filter', $filter]), 'tests/Runtime', 'tests/Cli'],
+            [PHP_BINARY, 'vendor/bin/phpunit', '--colors=never', '--exclude-group', 'install', ...($filter === false ? [] : ['--filter', $filter]), 'tests/Runtime', 'tests/Cli'],
             ['STRAIN_FIXTURE_PHPUNIT' => (string) $major],
         );
         file_put_contents("$logDir/phpunit-$major.log", $output);

@@ -1,8 +1,14 @@
 {
-    "name": "mesour/strain",
+    "name": "mesour/php-strain",
     "description": "Fast mutation testing for PHP using embedded mutants and forked warm processes",
-    "type": "project",
+    "type": "library",
+    "keywords": ["mutation testing", "mutation", "testing", "phpunit", "infection", "dev"],
+    "homepage": "https://github.com/mesour/php-strain",
     "license": "BSD-3-Clause",
+    "support": {
+        "issues": "https://github.com/mesour/php-strain/issues",
+        "source": "https://github.com/mesour/php-strain"
+    },
     "require": {
         "php": ">=8.3",
         "colinodell/json5": "^3.1",
@@ -19,6 +25,7 @@
     "autoload-dev": {
         "psr-4": { "Strain\\Tests\\": "tests/" }
     },
+    "bin": ["bin/strain"],
     "config": {
         "platform": {
             "php": "8.3.0"

@@ -5,7 +5,18 @@ declare(strict_types=1);
 
 // Usage: strain-compile <cacheDir> <file with one source path per line> <file with the mutator settings as JSON>
 
-require __DIR__ . '/../vendor/autoload.php';
+// The autoloader that knows this tool's classes: the one Composer's bin proxy (vendor/bin/strain) names, otherwise
+// this checkout's (vendor/ next to bin/) or, installed as a dependency in <project>/vendor/mesour/php-strain, the project's.
+$autoload = array_values(array_filter(
+    [$_composer_autoload_path ?? null, __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'],
+    static fn (?string $file): bool => $file !== null && is_file($file),
+))[0] ?? null;
+if ($autoload === null) {
+    fwrite(STDERR, "Cannot find Composer's autoloader; install php-strain with Composer.\n");
+    exit(2);
+}
+require $autoload;
+unset($autoload);
 
 use Strain\Compiler\ProjectCompiler;
 
