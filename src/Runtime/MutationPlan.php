@@ -12,13 +12,14 @@ final class MutationPlan
 {
     /**
      * A mutant's timeout is five times what its tests and the overhead of their classes took in the
-     * recording, plus a fixed reserve of one second, at most $maxTimeout.
+     * recording, plus a fixed reserve of one second, at most $maxTimeout. `recorded` is that recorded time in
+     * seconds, before the factor and the cap: the runner re-runs only a timed-out mutant that fits in its timeout.
      *
      * @param list<array<string, mixed>> $mutants manifest['mutants']
      * @param array<string, mixed> $recording recording.json
      * @return array{
      *   decided: array<int, string>,
-     *   toRun: list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}>
+     *   toRun: list<array{id: int, timeout: float, recorded: float, classes: list<array{class: string, tests: list<string>}>}>
      * }
      */
     public static function build(array $mutants, array $recording, bool $precise, float $maxTimeout): array
@@ -63,6 +64,7 @@ final class MutationPlan
             $toRun[] = [
                 'id' => $id,
                 'timeout' => min($maxTimeout, 5 * $group['ms'] / 1000 + 1.0),
+                'recorded' => $group['ms'] / 1000,
                 'classes' => $group['classes'],
             ];
         }

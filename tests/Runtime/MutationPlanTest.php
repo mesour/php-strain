@@ -138,6 +138,22 @@ final class MutationPlanTest extends TestCase
         self::assertSame(10.0, $plan['toRun'][0]['timeout']);
     }
 
+    /** `recorded` is what the timeout is derived from: the tests and the overhead of their classes, in seconds, before the factor and the cap. */
+    public function testRecordedIsTheTimeOfTheTestsAndTheirClassesBeforeTheFactorAndTheCap(): void
+    {
+        $recording = [
+            'tests' => ['A::one' => self::test('A', 300.0, [1]), 'A::two' => self::test('A', 200.0, [1]), 'B::t' => self::test('B', 20000.0, [2])],
+            'classes' => ['A' => ['overheadMs' => 100.0]],
+            'outsidePoints' => [],
+        ];
+        $plan = MutationPlan::build([self::mutant(1), self::mutant(2)], $recording, false, 10.0);
+
+        self::assertEqualsWithDelta(0.6, $plan['toRun'][0]['recorded'], 1e-9);
+        self::assertEqualsWithDelta(4.0, $plan['toRun'][0]['timeout'], 1e-9);
+        self::assertEqualsWithDelta(20.0, $plan['toRun'][1]['recorded'], 1e-9);
+        self::assertSame(10.0, $plan['toRun'][1]['timeout']);
+    }
+
     public function testTimeoutFloor(): void
     {
         $recording = ['tests' => ['A::t' => self::test('A', 2.0, [1])], 'outsidePoints' => []];
