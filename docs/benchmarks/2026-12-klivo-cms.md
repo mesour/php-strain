@@ -220,8 +220,9 @@ záznamu a rychlejším startu, commit `e8fc879`, jeden běh): „Warm and cold 
 mutant.“, exit 0. **0 rozdílů.**
 
 Od chvíle, kdy zahřátí vynechává pomalé testy (úkol 5), `--check-warm` nepozná skrytou závislost
-na pořadí mezi vynechanými testy: teplý i studený běh ji vyhodnotí stejně špatně (viz „Pro další
-plán“ u výsledku z 22. 12. 2026).
+na pořadí mezi vynechanými testy: teplý i studený běh ji vyhodnotí stejně špatně. Od 23. 12. 2026
+(`d47585f`) to zachytí kontrola každého vynechaného testu zvlášť a běh skončí kódem 2 (viz
+„Kontrola vynechaných testů: výsledek“); `--check-warm` na tom nezávisí.
 
 ## Celá unit sada
 
@@ -415,7 +416,8 @@ výstupy jsou v `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/t
   testu bez deklarace (`#[Depends]`/`@depends`), nulový mutant to nepozná a mutanti pokrytí jen
   tímto testem vyjdou `killed`, i když je nic nezabilo (zjištění závěrečné kontroly, viz
   „Pro další plán“). Celé unit sady klivo-cms se to, pokud je změřeno, netýká: se stejnými limity
-  bylo všech 77 489 stavů totožných s výchozím stavem.
+  bylo všech 77 489 stavů totožných s výchozím stavem. *Stav 23. 12. 2026:* opraveno, každý vynechaný
+  test se ověří zvlášť (oddíl „Kontrola vynechaných testů: výsledek“).
 
 ### Celá unit sada, rozpad fází (9 procesů)
 
@@ -503,6 +505,8 @@ Ověřené přes `bench/same-run.php` proti výchozímu stavu (`baseline-main/au
   protože teplý i studený běh teď dají totéž. Celé unit sady klivo-cms se to, pokud je změřeno,
   netýká (se stejnými limity všechny stavy totožné). Kandidát na opravu, zatím nerozhodnutý:
   každý vynechaný test ověřit zvlášť ve vlastním procesu (s jeho deklarovanými závislostmi).
+  *Stav 23. 12. 2026:* **opraveno** přesně takto (`d47585f`, oddíl „Kontrola vynechaných testů:
+  výsledek“); bez ověření zůstává jen `--no-warm`.
 - Mutanti na hraně limitu: rychlejší záznam zkrátil limity pod stropem, 46202915 se tím v jednom
   ze dvou běhů přehoupl na `timeout`. Pro srovnávání běhů je `bench/patch-times.php`; pro uživatele
   to znamená, že skóre mutanta těsně u limitu závisí na rychlosti záznamového běhu (stejně jako
@@ -511,6 +515,134 @@ Ověřené přes `bench/same-run.php` proti výchozímu stavu (`baseline-main/au
 Co změřené není: Infection na celé sadě (ne-cíl), rozpad času do prvního výsledku na zahřátí,
 přestavbu a prvního mutanta (`phases.php` to nerozepisuje), příčina delšího úseku po prvním
 výsledku, víc než dva běhy celé sady.
+
+## Kontrola vynechaných testů: výsledek (23. 12. 2026)
+
+Kód `main` `d47585f` podle `docs/superpowers/specs/2026-12-23-kontrola-vynechanych-testu-design.md`:
+každý test, který zahřátí vynechá a nějaký mutant vybírá, se ověří sám v potomkovi bez aktivního mutanta,
+tak jak ho pouštějí mutanti (s deklarovanými závislostmi); ostatní vybrané testy ověří jedna společná
+kontrola (kontrola 0). Selhání kterékoli kontroly ukončí běh kódem 2 se jménem testu a bez výsledků.
+Stejný postup jako 22. 12. (obraz `strain-bench-pcov-noxdebug`, 9 procesů, každý běh v novém kontejneru,
+běhy po sobě). Navíc běžel vzorkovač procesů (`docker top` každých 5 s), v druhém měřeném běhu i vzorkovač
+paměti a tlaku VM (`/proc/meminfo`, `/proc/pressure/*`, load average, každých 5 s, v malém vlastním
+kontejneru); jejich režie změřená není. Výstupy:
+`/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task3-checks/`.
+
+**Kontroly začínají společně na začátku fáze mutací.** Všechny kontroly jsou ve frontě před mutanty a běží
+jich nanejvýš `jobs − 1` naráz, takže s 9 procesy jich na začátku fáze mutací naráz startuje až 8 a mutanti
+mají jeden proces. Prvních asi 20 s je tak stroj vytížený kontrolami (s testy po 14–28 s, nejdelší
+`SkeletonInvariantsTest::noPointOfTheSignalSpaceExhaustsARole` kolem 125–134 s) právě ve chvíli, kdy běží
+první mutanti v pořadí plánu.
+
+### Kolik kontrol běželo
+
+Spočítáno funkcí `WarmUpPlan::checks` nad záznamem a plánem každého běhu a potvrzeno vzorkovačem:
+
+- Měřené běhy (skutečné časy): zahřátí pouští 7031 z 7038 testů, vynechává 7 (`SkeletonInvariantsTest` 2,
+  `OnePageInvariantsTest` 5), tedy **8 kontrol**. Vzorkovač v běhu 1 ukázal 2 s po startu fáze mutací
+  7 potomků starých 3–4 s vedle jednoho mutanta (osmá, nejkratší kontrola už skončila), s dobami života
+  asi 125, 24, 19, 19, 19, 14 a pod 9 s.
+- Ověřovací běhy nad záznamem výchozího stavu (pomalejší časy): vynechává 9 testů (navíc dva těsně nad
+  1 s), tedy **10 kontrol**; vzorkovač ukázal 8 souběžně startujících potomků.
+- Všechny běhy skončily kódem 0, kontroly tedy prošly (běh neskončí, dokud je nějaká kontrola otevřená,
+  a selhání dá kód 2).
+
+### Ověření stejné práce: jen fáze mutací nad záznamem výchozího stavu
+
+Ověřovací běh se stejnými limity podle 22. 12. (nový záznam, pak `bench/patch-times.php`) tentokrát totožný
+nevyšel, protože **záznam sady klivo-cms závisí na denní době** (viz níže). Tato změna kód záznamu
+nemění, proto ověření běželo jen jako fáze mutací: kompilace kódem `d47585f`, porovnání manifestu s
+výchozím stavem (všech 77 489 záznamů mutantů ve všech polích totožných, 1642 souborů), pak
+`strain-worker mutate` s 9 procesy přímo nad `baseline-main/unit-1/recording.json`. Plán i limity jsou
+tím totožné s výchozím stavem a měnit se může jen to, co tato změna dělá.
+
+`bench/same-run.php baseline-main/unit-1 <běh>`: body testů 0, body mimo testy 0, plán bez `--precise`
+i s ním 0 rozdílů; liší se stav jediného mutanta, `852415 killed→timeout` (viz sledovaní mutanti).
+S `--ignore=852415` „Identical.“ (exit 0).
+
+**Denní doba v sadě klivo-cms.** Modul otevírací doby bere skutečný čas v `Europe/Prague`
+(`src/Plugins/Business/Modules/OpeningHoursModule.php:465`) a bez vyplněné doby kreslí ukázku 9:00–17:00
+(`:469`). Druhá část podmínky v `src/Plugins/Business/OpeningHours/OpenStatusCalculator.php:55` se
+vyhodnotí, jen když úsek už začal; jinak vrátí `:65`–`:66` zavřeno. Záznam spuštěný před 9:00 pražského
+času proto u testů `EditRenderCarriesModuleIdTest::everyModuleTypeAnchorsItsEditorRenderWithItsId` a
+`OpeningHoursModuleTest::noLocation_editor_showsSample` nedosáhne bodů 81395728 a 81395729 (mutanti na
+`:55`) a plán těchto dvou mutantů se liší. Je to vlastnost projektu, ne php-strain. Výchozí stav i běhy
+z 22. 12. se zaznamenávaly po 9:00, záznamy všech běhů z 23. 12. v 1:13–2:11 SEČ.
+
+### Celá unit sada, rozpad fází (9 procesů)
+
+Každé číslo je z jednoho běhu, žádné mediány:
+
+| fáze | 22. 12., běh 1 | 22. 12., běh 2 | 23. 12., běh 1 | 23. 12., běh 2 |
+|---|---|---|---|---|
+| kompilace | 45,14 s | 47,84 s | 45,00 s | 50,22 s |
+| záznam (7038 testů) | 250,23 s (248,94 s v testech) | 259,14 s (257,67 s) | 252,75 s (251,35 s) | 266,15 s (264,49 s) |
+| mutace (38 106 spuštěných mutantů) | 541,31 s | 542,22 s | 533,21 s | 548,19 s |
+| – do prvního výsledku | 11,58 s | 11,94 s | **11,37 s** | **13,80 s** |
+| – forky a testy po něm | 529,73 s | 530,28 s | 521,84 s | 534,38 s |
+| celkem | 836,68 s | 849,20 s | **830,97 s** | **864,55 s** |
+
+Load average na začátku a konci: běh 1 2,82 → 13,08 (1 min), běh 2 3,49 → 5,44; cizí kontejnery jako dřív.
+Cíl „první výsledek do 30 s“ je splněný v obou bězích. Celkový čas je v rozptylu běhů z 22. 12.; design
+čekal stejný nebo o něco kratší čas, rozdíl mezi dvěma jednotlivými běhy (34 s) je ale větší než jakýkoli
+rozdíl, který by se dal přičíst změně, takže úsporu ani zdražení tvrdit nelze. Čas samotných kontrol
+změřený není (`phases.php` ho nerozepisuje).
+
+### Stavy proti výchozímu stavu (skutečné časy)
+
+Body a plán: v obou bězích jen rozdíl denní doby (dva testy, mutanti 81395728/81395729). Stavy:
+
+| id | mutátor, místo | výchozí 1 | 23. 12. běh 1 | 23. 12. běh 2 | limit výchozí → běh 1 / běh 2 (alarm) | zařazení |
+|---|---|---|---|---|---|---|
+| 852415 | LogicalAndAllSubExprNegation, `src/Ai/Builder/PageEditApplier.php:1209` | killed | **timeout** | **timeout** | 1,00 s (2 s) → 1,01 / 1,01 s (2 s) | hrana limitu (paměť proti alarmu) |
+| 46202915 | ArrayItemRemoval, `src/Build/Variables/PaletteTradeClass.php:76` | killed | **timeout** | killed | 3,58 s (4 s) → 1,98 s (2 s) / 2,10 s (3 s) | hrana limitu, jako 22. 12. |
+| 85917746–85917754 (9) | MethodCallRemoval a FalseValue, `src/Plugins/Eshop/Modules/CheckoutElements/CheckoutAddressModule.php:234`–`:289` | escaped | **timeout** | escaped | 1,81 s (2 s) → 1,64 / 1,66 s (2 s) | otevřený problém: skupinové zdržení (níže) |
+
+Sledovaní mutanti: 6619163 a 6619171 `escaped` v obou bězích (limit 1,47 / 1,45 s, alarm 2 s), 76349472
+`killed` (1,00 s). **852415 přibývá mezi sledované:** mutant v `subtreeOf()` (`PageEditApplier.php:1205`–`:1216`)
+vkládá kořen pořád znovu, smyčka nekončí a pole roste, dokud `memory_limit` 1024M neskončí fatální chybou
+(`killed`). Samotný (`task1/repro/run.sh`, `--jobs=1`): se skutečným limitem 3 ze 3 `timeout` (celý worker
+2,24–2,30 s), s limitem zvednutým 3 ze 3 `killed` za 3,24–3,44 s; s 8 zátěžovými smyčkami vedle 2,55–2,63 s
+`timeout` a 5,28–5,64 s `killed`. Ve všech pěti dřívějších bězích (výchozí 1 a 2, 22. 12. ověřovací, 1 a 2)
+vyšel `killed`, ve všech čtyřech bězích s kontrolami `timeout`. Leží na pozici 410 z 38 106, běží tedy
+v prvních sekundách fáze mutací, kdy běží i kontroly. Že ho zpomaluje zátěž od kontrol, je domněnka,
+změřené to není. Seznam pro `--ignore` při srovnání se skutečnými časy je teď
+`76349472,46202915,6619163,6619171,852415`.
+
+### Skupinové zdržení sousedních mutantů (otevřený problém)
+
+Dva výskyty stejného jevu: sousední mutanti v plánu skončí `timeout` zároveň, i když každý samotný doběhne
+hluboko pod alarmem.
+
+- **22. 12., běh 1 pokusu (kód bez kontrol):** 6619163 a 6619171 (`src/Ai/Markdown/FrontMatterParser.php:33`
+  a `:45`), limit 1,48–1,49 s, alarm 2 s; samotný worker 0,59–0,69 s, 12 ze 12 `escaped` (oddíl „Pozorování 2“).
+- **23. 12., běh 1:** devět mutantů 85917746–85917754 na pozicích plánu 34313–34321, tedy souběžně na všech
+  9 procesech, asi v 90 % fáze mutací (kolem 2:00 SEČ). Pokrývají je dva testy
+  `EditRenderCarriesModuleIdTest` (71,3 a 54,9 ms v záznamu); limit 1,64 s, alarm 2 s (výchozí stav 1,81 s,
+  také alarm 2 s – alarm se nezměnil). Samotné (`task1/repro/run.sh`): všech 9 `escaped`, celý worker
+  0,85–0,98 s se skutečným limitem a 0,71–0,80 s s limitem zvednutým, včetně startu (0,18 s). Ve všech
+  sedmi ostatních bězích `escaped`. Vzorkovač procesů ukázal v 2:00:17 SEČ dítě staré 3 s, tedy živé
+  po svém alarmu 2 s; load average za 1 min na konci běhu 13,08 (běhy samy dávají kolem 6–8). Kontroly
+  skončily asi 6 min předtím.
+- **23. 12., běh 2** (se vzorkováním paměti a tlaku): skupina se neopakovala, žádný jiný rozdíl stavu.
+  Paměť VM: MemAvailable nejméně 2,2 GB (ze 9,7 GiB), swap celý běh téměř plný (SwapFree 0,02–2,8 MB,
+  stejně jako před během), tlak na paměť `some avg10` nejvýš 0,54 %, na CPU nejvýš 9,99 %, na I/O 7,36 %.
+  Domněnka, že souběžní mutanti s nekonečnou smyčkou do 1024M dostanou VM pod tlak paměti a všechno se na
+  pár sekund zastaví, tím ani nepotvrzená, ani vyvrácená: v běhu 2 k zdržení nedošlo a v běhu 1 se tlak
+  nevzorkoval.
+
+Příčina je neznámá. Kandidát na nápravu, **nerozhodnutý**: mutanty, kteří skončili `timeout`, na konci běhu
+pustit znovu, každého samotného.
+
+### Co se mění v „Pro další plán“ u výsledku z 22. 12.
+
+- Položka o vynechaných testech se skrytou závislostí na pořadí je **opravená** (kontrola každého
+  vynechaného testu zvlášť); zůstává jen `--no-warm`, kde se neověřuje nic.
+- Přibývá skupinové zdržení (výše) a vlastnost sady: záznam závisí na denní době, srovnávací běhy proto
+  buď zaznamenávat po 9:00 pražského času, nebo ověřovat jen fázi mutací nad uloženým záznamem.
+
+Co změřené není: čas kontrol zvlášť, příčina skupinového zdržení, vliv obou vzorkovačů na časy, víc než
+dva měřené běhy (žádné mediány), Automations (nepřeměřené).
 
 ## Unsupported podle mutátoru (celé `src`, vstup pro plán 2)
 
@@ -577,3 +709,4 @@ ladilo pět oprav popsaných výše, a veřejné projekty z kap. 8 specifikace z
 | `--check-warm` | 0 rozdílů |
 | celá unit sada, zrychlení ≥ 5× | **neprokázáno** (měřeno před opravami): Infection nedoběhl (paměť), doložená dolní mez 1,69×; php-strain 1390 s, z toho záznam 634 s |
 | celá unit sada po levnějším záznamu (design 2026-12-22) | záznam 250 / 259 s (cíl ≤ 300 s splněn), do prvního výsledku 11,6 / 11,9 s (cíl ≤ 30 s splněn), celkem 837 / 849 s proti 1545 / 1576 s (dva běhy, 9 procesů); stavy a plán totožné s výchozím stavem, jediný rozdíl 46202915 na hraně limitu |
+| celá unit sada s kontrolou vynechaných testů (design 2026-12-23) | 8 kontrol (7 vynechaných testů + kontrola 0), všechny prošly, exit 0; do prvního výsledku 11,4 / 13,8 s (cíl ≤ 30 s splněn), celkem 831 / 865 s proti 837 / 849 s (dva jednotlivé běhy, 9 procesů); jen fáze mutací nad záznamem výchozího stavu: body a plán totožné, jediný rozdíl stavu 852415 na hraně limitu; otevřené: skupinové zdržení sousedních mutantů |

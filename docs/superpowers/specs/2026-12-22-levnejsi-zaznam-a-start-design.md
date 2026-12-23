@@ -133,6 +133,11 @@ Rozvrh se v tomto kole nemění a omezení je popsané v README a v benchmarkov�
 Kandidát na opravu, zatím nerozhodnutý: každý vynechaný test ověřit zvlášť ve vlastním procesu
 (s jeho deklarovanými závislostmi) místo uvnitř jednoho kontrolního potomka.
 
+**Opraveno (23. 12. 2026)** podle `2026-12-23-kontrola-vynechanych-testu-design.md` (commit `d47585f`):
+každý vynechaný test, který vybírá nějaký mutant, se ověří sám v potomkovi bez aktivního mutanta, tak jak ho
+pouštějí mutanti; jeho selhání ukončí běh kódem 2 se jménem testu. Výsledek na klivo-cms je
+v `docs/benchmarks/2026-12-klivo-cms.md`, oddíl „Kontrola vynechaných testů: výsledek (23. 12. 2026)“.
+
 ### 5.3 Kontrolní průchod bez mutanta souběžně s mutanty
 
 - Potomek bez mutanta dál spouští všechny testy, které plán vybírá, a jeho selhání dál ukončí
