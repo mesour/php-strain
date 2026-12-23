@@ -31,15 +31,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The mutation phase reuses the recording run's random-order seed.
 - A warm-up that leaves out slow tests. Those tests are checked on their own with no mutant active before any
   results are trusted.
-- With two or more threads, a mutant that timed out because of load is re-run once, alone, at the end.
+- With two or more threads, a mutant that timed out although its recorded tests fit in its limit is re-run once,
+  alone, at the end.
 - Installation as the Composer package `mesour/php-strain` (not yet published).
 
 ### Known limitations
 
-- PHPT tests, PHPUnit extensions and process isolation are refused (exit code 3); `#[Repeat]` and `#[Retry]` are
-  refused on PHPUnit 13.
-- Some mutants cannot be written as switches and are reported as `unsupported`: method visibility, array items,
-  `Catch_`, `Finally_` and `ElseIfNegation` always, others in some positions.
+- PHPT tests, PHPUnit extensions and process isolation are currently refused (exit code 3); `#[Repeat]` and
+  `#[Retry]` are refused on PHPUnit 13.
+- Some mutants cannot be written as switches and are reported as `unsupported`. `ArrayItem`, `Catch_`, `Finally_`
+  and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
+  unsupported in the measured project, and others are unsupported in some positions.
 - Mutants in code that runs only while files load, in data providers or in class-level hooks are `out-of-reach`.
 - The configuration file must be in the project root, and the project's autoloader must be `vendor/autoload.php`.
 - Tested only on Linux (in Docker); never run natively on macOS. Windows is not supported.

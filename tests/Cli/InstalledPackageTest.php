@@ -58,7 +58,7 @@ final class InstalledPackageTest extends TestCase
 
         // Only what a dist archive holds was copied: no vendor/, tests/ or development files of the checkout.
         $package = $project . '/vendor/mesour/php-strain';
-        self::assertSame(['LICENSE', 'README.md', 'bin', 'composer.json', 'src'], array_values(array_diff(scandir($package), ['.', '..'])));
+        self::assertSame(['CHANGELOG.md', 'LICENSE', 'README.md', 'bin', 'composer.json', 'src'], array_values(array_diff(scandir($package), ['.', '..'])));
         self::assertSame(['strain', 'strain-compile', 'strain-worker'], array_values(array_diff(scandir($package . '/bin'), ['.', '..'])));
         $installed = require $project . '/vendor/composer/installed.php';
         $major = (int) ltrim($phpunit, '^');
@@ -70,7 +70,7 @@ final class InstalledPackageTest extends TestCase
         self::assertMatchesRegularExpression('/^  ([1-9]\d*) killed, /m', $out, $out);
         // The work directory is the configured one: nothing lands in the package or the project.
         self::assertDirectoryExists($this->tmp . '/work/cache');
-        self::assertSame(['LICENSE', 'README.md', 'bin', 'composer.json', 'src'], array_values(array_diff(scandir($package), ['.', '..'])), 'the run wrote into the package');
+        self::assertSame(['CHANGELOG.md', 'LICENSE', 'README.md', 'bin', 'composer.json', 'src'], array_values(array_diff(scandir($package), ['.', '..'])), 'the run wrote into the package');
         self::assertSame(
             ['composer.json', 'composer.lock', 'infection.json5', 'phpunit.xml', 'src', 'tests', 'vendor'],
             array_values(array_diff(scandir($project), ['.', '..'])),

@@ -1,13 +1,12 @@
 # What a dist archive (Packagist, `composer archive`) and a path repository copy leave out: only src/, bin/strain*,
-# LICENSE, README.md and composer.json are installed. Untracked directories are listed too, a path repository copies
-# the working tree.
+# CHANGELOG.md, LICENSE, README.md and composer.json are installed. Untracked directories are listed too, a path
+# repository copies the working tree.
 /.claude export-ignore
 /.gitattributes export-ignore
 /.github export-ignore
 /.gitignore export-ignore
 /.phpunit.cache export-ignore
 /.superpowers export-ignore
-/CHANGELOG.md export-ignore
 /bench export-ignore
 /bin/test-matrix export-ignore
 /composer.lock export-ignore

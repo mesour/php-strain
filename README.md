@@ -12,7 +12,9 @@ It runs a mutant differently from Infection:
   to record which tests reach which mutant and how long they take. Then it builds the suite in one process, warms it
   up and forks that process once per mutant, with only that mutant switched on, running only the tests that reach it.
 
-The mutants, the scores and the JSON report follow Infection's definitions, so the results can be compared.
+The mutants, the scores and the JSON report follow Infection's definitions. Agreement of the states with Infection
+was measured on one module of one project only (see Performance). Some mutants are not run at all (see
+Unsupported mutants), and Known limitations lists where the results can differ.
 
 ## Status
 
@@ -44,7 +46,8 @@ The intended command is:
     composer require --dev mesour/php-strain
 
 The package is not published on Packagist yet, so that command does not work today. Until it is, clone the
-repository (for example to `/path/to/php-strain`) and use the clone in one of two ways.
+repository (https://github.com/mesour/php-strain), for example to `/path/to/php-strain`, and use the clone in one
+of two ways.
 
 **Install the clone into the project** with a Composer `path` repository:
 
@@ -136,7 +139,8 @@ Baseline tests failed:
 1. **Compile.** Each source file is parsed and Infection's mutators are applied. Each file is written twice into
    the work directory (`tmpDir`): a variant that records which mutation points and statements run, and a variant
    that carries every mutant behind a switch. Nothing is written next to the sources. The compiled files are kept
-   between runs, and a source file is compiled again only when it, the mutator settings or the tool version change.
+   between runs, and a source file is compiled again only when it, the mutator settings or the compiler's format version
+   change.
 2. **Record.** The suite runs once over the recording variants, in one process. php-strain notes, per test, which
    mutants it reaches and how long it takes. The run must pass the way PHPUnit's run would. That includes the
    configuration's `failOn*` settings, its PHPUnit baseline and its deprecation triggers. Risky tests and warnings
@@ -144,8 +148,9 @@ Baseline tests failed:
    settings when they are missing.
 3. **Mutate.** One process builds the suite and runs it once as a warm-up, which loads the code. It then forks one
    child per mutant, up to `--threads` at a time. A child switches its mutant on and runs only the tests that reach
-   it, with their declared dependencies, in the recorded order (classes with the shortest recorded time first).
-   The first test that fails ends the child.
+   it, with their declared dependencies, in the recorded order within each class. The classes run cheapest
+   first (shortest recorded time), except when a selected test depends on a test in another class: then the
+   recorded order of the classes is kept. The first test that fails ends the child.
    - The warm-up leaves out slow tests. Those tests are checked separately (see Known limitations).
    - A mutant's time limit is five times the recorded time of its tests and their classes' own overhead, plus
      1 s, but at most `timeout` (10 s by default). The limit is enforced with an alarm in whole seconds.
@@ -186,7 +191,7 @@ The configuration file must be in the project's root directory, next to `vendor/
 | option | meaning |
 |---|---|
 | `--configuration=FILE` | the configuration file; default: the first of the four names above in the current directory |
-| `--threads=N`, `--threads=max` | parallel children; `max` is the number of CPUs. Overrides `threads` |
+| `--threads=N`, `--threads=max` | parallel children. Overrides `threads`. `max` counts the CPUs listed in `/proc/cpuinfo` (or by `nproc`, on macOS `sysctl -n hw.ncpu`), not a container's CPU limit |
 | `--min-msi=N`, `--min-covered-msi=N` | minimum scores, 0 to 100. They override `minMsi` and `minCoveredMsi` |
 | `--filter=PATHS` | mutate only the source files whose absolute path contains one of the comma-separated strings |
 | `--show-mutations` | print the diff of every escaped mutant before the summary |
@@ -245,7 +250,8 @@ from php-strain's.
 **Precise counting.** The recording notes, for each statement, whether it ran. Sometimes a statement ran but the
 mutated part inside it never did. An example is the second operand of an `&&` that the tests never evaluate. By
 default, such a mutant is `escaped` without running. With precise counting it is `uncovered`. On the benchmark
-project, Infection reported such mutants as escaped with PCOV coverage and as uncovered with Xdebug coverage.
+project this concerned two mutants: Infection reported them as escaped with PCOV coverage and as uncovered with
+Xdebug coverage.
 The default summary shows both sets of scores, precise in parentheses. `--precise` uses only the precise states,
 also in the JSON report.
 
@@ -263,20 +269,29 @@ lists `escaped`, `timeouted`, `killed`, `errored` and `uncovered`. Each entry ha
 All of Infection's mutators are used. A mutant is `unsupported` when it cannot be placed behind a switch. The
 reasons are:
 
-- `shape`: the mutation changes something that is not an expression, or not a statement in a block, or the
-  expression must stay a variable (it is assigned, passed by reference, or used in `isset()`, `unset()`, `empty()`
-  or `??`).
+- `shape`, for an expression: the expression must stay a variable (it is assigned to, incremented or
+  decremented, passed or bound by reference, used in `isset()`, `unset()`, `empty()`, `global` or on the left of
+  `??`, or it is a `foreach` subject iterated by reference or a `foreach` target); it continues a `?->` chain; it
+  sits directly inside an interpolated string or backticks; or the mutation does not give an expression.
+- `shape`, for a statement: the statement is not in a statement list (for example an `elseif`, `catch` or
+  `finally` part), it is a declaration (class, function, `use`, `namespace`, `declare`, `__halt_compiler`), it
+  contains a label, or the mutation gives a declaration. Anything that is neither an expression nor a statement
+  (for example an array item) is `shape` too.
 - `const-context`: the mutation is inside a constant expression: a constant, a property or parameter default, an
   attribute, an enum case, a `static` variable, `declare`, or `break N`/`continue N`.
 - `unmatched` and `rewrite-failed`: the compiler could not place the mutant, or the rewritten file did not pass
   `php -l`.
 
-In this version, some mutators produce only `unsupported` mutants. This was seen on a probe file and on the
-benchmark project below:
+Some mutators are unsupported by construction, because the node they change is never an expression or a
+statement in a statement list:
+
+- `ArrayItem` (an array item);
+- `Catch_` (a `catch` clause), `Finally_` (a `finally` clause), `ElseIfNegation` (an `elseif` clause).
+
+Others were only seen as unsupported, on a probe file and on the benchmark project below:
 
 - method visibility: `PublicVisibility`, `ProtectedVisibility`;
-- array items: `ArrayItem`, `SpreadOneItem`, `SpreadRemoval`;
-- `Catch_`, `Finally_`, `ElseIfNegation`.
+- spreads in arrays: `SpreadOneItem`, `SpreadRemoval`.
 
 Others are unsupported only in some positions:
 
@@ -293,9 +308,10 @@ On the benchmark project, 12 % of all mutants (9,291 of 77,489) were unsupported
 Only one measurement exists: one private project (a PHP 8.4 application tested with PHPUnit 11.5.53), measured in
 December 2026 against Infection 0.35.16 with the same `@default` mutators. The machine was a laptop (Apple M4,
 10 cores) running Docker Desktop, with a VM of 10 CPUs and 9.7 GiB. Other containers were running on the same
-Docker during the measurement. Infection ran in the set-up that was fastest for it there: PCOV for its initial
-coverage run only, and no Xdebug. Nothing is claimed about other projects. Neither tool's peak memory or CPU time
-was measured. The full report, in Czech, is
+Docker during the measurement. Infection ran in the most favourable of the set-ups tried (the differences between
+them were within noise): PCOV for its initial coverage run only, and no Xdebug. php-strain's times include
+compiling with a cold cache; Infection's include its initial coverage run. Nothing is claimed about other projects.
+No whole-run memory or CPU totals were measured for either tool. The full report, in Czech, is
 [docs/benchmarks/2026-12-klivo-cms.md](docs/benchmarks/2026-12-klivo-cms.md).
 
 **One module: 65 source files, 299 tests.** Each tool ran three times, alternating, each run in a fresh container.
@@ -306,9 +322,9 @@ The table gives the medians:
 | 1 | 131.18 s | 6.33 s | 20.7× |
 | 9 | 56.16 s | 3.53 s | 15.9× |
 
-- The two tools did not do the same work. Infection started 1,578 mutant processes. php-strain forked 1,369
-  children, because 248 of the mutants Infection ran are `unsupported` in php-strain. Per mutant run, the ratios
-  are 18.0× and 13.8×.
+- The two tools did not do the same work. Infection started 1,578 mutant processes; php-strain forked 1,369
+  children, 209 fewer. Of the mutants Infection generated, 248 are `unsupported` in php-strain, covered or not.
+  Per mutant run, the ratios are 18.0× and 13.8×.
 - Both tools produced 2,161 common mutants that php-strain counts. Their states agreed on all of them
   (100.00 %).
 - This module was measured before two later changes, the separate checks of left-out tests and the re-run of
@@ -320,20 +336,25 @@ whole suite, because Infection never finished:
 - In the first attempt, Infection ran out of memory at its 512 MiB limit after 2,604.61 s.
 - In the second, with no memory limit, the process was killed after 2,356.94 s, most likely by the VM's
   out-of-memory killer.
-- The report gives a lower bound of 1.69× against php-strain's time at that point (1,390.44 s, the median of three
-  runs).
-- php-strain has become faster since then. Two runs of the current behaviour, with the re-run of timed-out
-  mutants, took 966.15 s and 1,021.16 s. Infection's unfinished 2,356.94 s is 2.3–2.4 times that.
-- Before the re-run of timed-out mutants was added, two runs took 830.97 s and 864.55 s, and the ratio was about
-  2.7–2.8×. These are single runs, not medians.
+- The report gives a lower bound of 1.69×, against php-strain's 1,390.44 s (the median of three runs). Both
+  figures are from the code before the cheaper recording run was added.
+- Two runs of php-strain with the current behaviour (including the re-run of timed-out mutants) took 966.15 s
+  and 1,021.16 s. Dividing Infection's single unfinished run (2,356.94 s, stopped by running out of memory) by
+  these gives 2.3–2.4×. This ratio was computed for this README and is not in the report. It is a lower bound,
+  because Infection did not finish, and the runs were taken on different days under different load.
 
 **Cost of re-running timed-out mutants**, on the full suite with 9 processes:
 
 - In the two measured runs, the mutation phase grew by about 124–172 s. About 100 s of that are the re-runs (104 s and
   99 s), mostly 41 real endless loops that waited for a 2 s alarm twice. The rest of the growth is unexplained.
-- Those two runs showed no benefit, because the state of the first attempt was not stored.
-- A later traced run, of the mutation phase only, showed one. Of 89 re-run mutants, 46 had timed out only because
-  of the load and finished alone in 0.14–0.56 s: 45 `escaped` and 1 `killed`. The 89 re-runs took 109.3 s in all.
+- Those two runs could show neither a benefit nor its absence, because the state of the first attempt was not
+  stored. The only evidence from them is a sampled lower bound of 0, at least 3–4, and 0 mutants whose state the
+  re-run changed (run by run).
+- A later traced run, of the mutation phase only, showed a benefit. Of 89 re-run mutants, 46 ended in another
+  state: 45 `escaped`, which finished alone in 0.14–0.56 s, and 1 `killed`, which took 1.53 s and ended at the
+  memory limit. Their first attempts timed out while other children were alive. The cause is not established:
+  the first attempts of the 45 used only 0.13–0.43 s of CPU in 2–4 s, so the processes were waiting on something
+  that was not measured. The 89 re-runs took 109.3 s in all.
 
 ## What is refused or handled specially, per PHPUnit version
 
@@ -352,13 +373,22 @@ The test suite uses PHPUnit features php-strain does not support: processIsolati
 | `#[RunClassInSeparateProcess]` | refused | refused | refused | runs in process, as PHPUnit 13 does |
 | `#[Repeat]`, `#[Retry]` | ignored, as PHPUnit 10–12 ignore them | ignored | ignored | refused (each data set is named) |
 
-Refusing PHPT tests, extensions and process isolation is a current limitation. The plan is to lift it before
-version 0.1.0.
+Refusing PHPT tests, extensions and process isolation is a current limitation. Lifting it is planned and not
+implemented yet.
 
-Everything else in the configuration works as in PHPUnit. That includes the `failOn*` and `doNotFailOn*`
-settings, the PHPUnit baseline, deprecation triggers, issue filters, execution order and `diffContext`. When
-PHPUnit's own run would fail because of the configuration or the suite, the recording run fails too, with exit code
-2. Some cases where this matters:
+These parts of the configuration are honoured as PHPUnit honours them:
+
+- the test suites and their filters (groups, includes, excludes);
+- the bootstrap scripts and the `<php>` settings;
+- the `failOn*` and `doNotFailOn*` settings, the PHPUnit baseline, deprecation triggers and the issue filters of
+  `<source>`;
+- the execution order and `diffContext`.
+
+Logging, code coverage and output settings (`<logging>`, `<coverage>`, colours, testdox, printers) have no effect.
+The adapter discards PHPUnit's output.
+
+When PHPUnit's own run would fail because of the configuration or the suite, the recording run fails too, with
+exit code 2. Some cases where this matters:
 
 - PHPUnit 10.5 has no deprecation triggers. A configuration that declares them fails PHPUnit's schema validation,
   so the recording run fails as well.
@@ -425,10 +455,10 @@ PHPUnit's own run would fail because of the configuration or the suite, the reco
   give a wrong state.
 - **`--no-warm` checks nothing.** A test that depends on another test without declaring it can then give wrong
   states, for example `killed` for a mutant nothing killed.
-- **Timeouts caused by load.** A mutant can time out because of what runs beside it, the load of the other
-  children on the machine. With two threads or more, a mutant that timed out although its recorded tests fit in its
-  limit runs once more at the very end of the mutation phase, alone (no other child alive), with the same limit,
-  and only that second result is reported. There are exceptions:
+- **Timeouts while other children run.** A mutant can time out while other children are alive although it
+  finishes alone well within its limit. The cause is not established. With two threads or more, a mutant that
+  timed out although its recorded tests fit in its limit runs once more at the very end of the mutation phase,
+  alone (no other child alive), with the same limit, and only that second result is reported. There are exceptions:
   - nothing is re-run with `--threads=1`;
   - a mutant whose tests alone were recorded as longer than its limit (tests over the cap) is not re-run and stays
     `timeout`;
