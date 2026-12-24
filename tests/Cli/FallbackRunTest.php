@@ -39,6 +39,36 @@ final class FallbackRunTest extends TestCase
         'return $n + 100;|Plus' => 'out-of-reach',
     ];
 
+    /**
+     * (j) The states Infection 0.35.16 gives the same mutants on the same suite, computed once (2026-12-24) on PHPUnit
+     * 11.5.58, PHP 8.4 with PCOV, in a throwaway image (FROM strain-dev; pecl install pcov; pcov.enabled=1), on a copy
+     * of the fixture project with phpunit.fallback-mutate.xml as phpunit.xml, src-fallback/ holding MixedSubject.php
+     * only, and infection.json5 {"source": {"directories": ["src-fallback"]}, "phpUnit": {"configDir": "."},
+     * "timeout": 10, "mutators": {"@default": true}, "logs": {"json": …}}:
+     *     vendor/bin/infection --threads=2 --no-progress --no-interaction --with-uncovered
+     * States as php-strain names them (Infection's "timeouted" is timeout, "uncovered" uncovered). Its PublicVisibility
+     * mutants (killed there) are unsupported here and left out. On phpunit.fallback-mutate-warnings-off.xml Infection
+     * does not run at all ("No source code was executed by the test framework": PHPUnit does not use the <source> of a
+     * configuration that fails schema validation for its coverage), so there is nothing to compare.
+     */
+    private const INFECTION_STATES = [
+        'return $a + $b;|Plus' => 'killed',
+        'return $n < 0;|LessThan' => 'killed',
+        'return $n < 0;|LessThanNegotiation' => 'killed',
+        'return $n * 2;|DecrementInteger' => 'escaped',
+        'return $n * 2;|IncrementInteger' => 'escaped',
+        'while ($n > 0) {|GreaterThan' => 'killed',
+        'while ($n > 0) {|GreaterThanNegotiation' => 'killed',
+        'while ($n > 0) {|While_' => 'killed',
+        '$n--;|Decrement' => 'timeout',
+        'return $n - 1;|DecrementInteger' => 'killed',
+        'return $n - 1;|IncrementInteger' => 'killed',
+        'return $n - 1;|Minus' => 'killed',
+        'return $n + 100;|DecrementInteger' => 'uncovered',
+        'return $n + 100;|IncrementInteger' => 'uncovered',
+        'return $n + 100;|Plus' => 'uncovered',
+    ];
+
     private string $tmp = '';
 
     /** @var list<array<string, mixed>> */
@@ -252,6 +282,67 @@ final class FallbackRunTest extends TestCase
         }
     }
 
+    /**
+     * (j) Every mutant has the state Infection gives it (see INFECTION_STATES), but those that only a data provider
+     * reaches: Infection collects coverage only while a test runs, so it reports them as not covered; php-strain records
+     * that the provider reached them and reports them out-of-reach, in the shared and the fallback run alike.
+     * testEveryTestInTheFallbackRunGivesTheStatesOfTheSharedRun checks STATES on every major.
+     */
+    public function testTheStatesAreThoseInfectionGivesButOutOfReach(): void
+    {
+        self::assertSame(array_keys(self::INFECTION_STATES), array_keys(self::STATES));
+        foreach (self::STATES as $mutant => $state) {
+            self::assertSame(self::INFECTION_STATES[$mutant], $state === 'out-of-reach' ? 'uncovered' : $state, $mutant);
+        }
+    }
+
+    /**
+     * (j) phpunit.fallback-record.xml (process isolation of a class and of methods, data sets, a fallback test that
+     * depends on a shared one and a test that depends on a fallback one) over src-fallback/Subject.php: every mutant has
+     * the state Infection 0.35.16 gives it, with the shared process and with every test in the fallback run. Infection's
+     * states were computed as for INFECTION_STATES, with phpunit.fallback-record.xml and Subject.php; its PublicVisibility
+     * mutants (killed on lines 10, 15 and 24, not covered on 30, 36 and 42) are unsupported here.
+     */
+    public function testTheStatesOfAnotherSuiteWithFallbackTestsAreThoseInfectionGives(): void
+    {
+        $infection = [
+            'return $a + $b;|Plus' => 'killed',
+            'if ($a > $b) {|GreaterThan' => 'escaped',
+            'if ($a > $b) {|GreaterThanNegotiation' => 'killed',
+            'return $a;|ReturnRemoval' => 'killed',
+            'return $n * 2;|DecrementInteger' => 'killed',
+            'return $n * 2;|IncrementInteger' => 'killed',
+            'return $n * 3;|DecrementInteger' => 'uncovered',
+            'return $n * 3;|IncrementInteger' => 'uncovered',
+            'return $n - 1;|DecrementInteger' => 'uncovered',
+            'return $n - 1;|IncrementInteger' => 'uncovered',
+            'return $n - 1;|Minus' => 'uncovered',
+            'return $n + 10;|DecrementInteger' => 'uncovered',
+            'return $n + 10;|IncrementInteger' => 'uncovered',
+            'return $n + 10;|Plus' => 'uncovered',
+        ];
+        $source = self::project() . '/src-fallback/Subject.php';
+        file_put_contents($this->tmp . '/sources.txt', $source . "\n");
+        self::removeDir($this->tmp . '/cache');
+        [$code, $out, $err] = self::php([
+            self::root() . '/bin/strain-compile', $this->tmp . '/cache', $this->tmp . '/sources.txt', $this->tmp . '/settings.json',
+        ]);
+        self::assertSame(0, $code, "compile failed:\n$out\n$err");
+        $this->mutants = json_decode((string) file_get_contents($this->tmp . '/cache/manifest.json'), true)['mutants'];
+        $expected = [];
+        foreach ($infection as $key => $state) {
+            [$needle, $mutator] = explode('|', $key);
+            $expected[$this->mutantOn($needle, $mutator, $source)] = $state;
+        }
+        ksort($expected);
+
+        foreach ([[], ['--fallback-all']] as $options) {
+            $this->record($options, 'phpunit.fallback-record.xml');
+            $results = array_filter($this->mutate(['--jobs=3'], config: 'phpunit.fallback-record.xml'), static fn (string $state): bool => $state !== 'unsupported');
+            self::assertSame($expected, $results, implode(' ', $options));
+        }
+    }
+
     /** A tool error of a fallback run ends the mutation run with exit 2 and says why; nothing is written. */
     public function testAToolErrorOfAFallbackRunEndsTheRun(): void
     {
@@ -355,10 +446,10 @@ final class FallbackRunTest extends TestCase
         return @file($this->tmp . '/hooks/' . $name, FILE_IGNORE_NEW_LINES) ?: [];
     }
 
-    private function mutantOn(string $needle, string $mutator): int
+    private function mutantOn(string $needle, string $mutator, ?string $source = null): int
     {
         $line = null;
-        foreach (file(self::project() . '/src-fallback/MixedSubject.php') ?: [] as $i => $text) {
+        foreach (file($source ?? self::project() . '/src-fallback/MixedSubject.php') ?: [] as $i => $text) {
             if (str_contains($text, $needle)) {
                 $line = $i + 1;
             }

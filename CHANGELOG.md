@@ -51,15 +51,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `#[Retry]` on PHPUnit 13, and tests that depend on them no longer refuse the suite when it is recorded. The
   recording run runs each of them through the project's own PHPUnit in a process of its own, `--threads` at a time,
   and `recording.json` names its reason (`fallback`).
+- The mutation phase runs fallback tests: a mutant its other tests let escape is decided by its fallback tests, one
+  PHPUnit process per test class, one class after another, each taking one of the `--threads` slots, with the same
+  time limit rule and re-run of timed-out runs as other tests. A run that reaches its limit is killed with every
+  process it started. Mutants that only a bootstrap script or a data provider reaches stay `out-of-reach`.
+- Fallback runs use the recording run's random-order seed.
 - PHPT tests no longer refuse the suite: they take no part in mutation testing, because PHPUnit starts their
   processes with `-d auto_prepend_file=`. `recording.json` lists them under `excluded`, and a mutant only they reach
   is `uncovered`.
 
 ### Known limitations
 
-- The mutation phase does not run fallback tests yet: a recording with tests that need process isolation, or
-  `#[Repeat]`/`#[Retry]` on PHPUnit 13, stops it with exit code 3 and the number of such tests by reason. PHPUnit
-  extensions that require code coverage collection are refused (exit code 3).
+- Fallback tests (process isolation, `#[Repeat]`/`#[Retry]` on PHPUnit 13) cost a new PHPUnit process per test class
+  for every mutant they decide. PHPUnit extensions that require code coverage collection are refused (exit code 3).
 - Some mutants cannot be written as switches and are reported as `unsupported`. `ArrayItem`, `Catch_`, `Finally_`
   and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
   unsupported in the measured project, and others are unsupported in some positions.

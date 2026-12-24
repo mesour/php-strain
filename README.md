@@ -172,6 +172,9 @@ Baseline tests failed:
      1 s, but at most `timeout` (10 s by default). The limit is enforced with an alarm in whole seconds.
    - With two or more threads, a mutant that timed out although its tests fit in the limit runs once more at the
      end, alone. Only that second result is reported.
+   - Fallback tests (tests the shared process cannot run, see below) come after the others: only a mutant that its
+     other tests let escape runs them, one PHPUnit process per test class, one class after another, until a test
+     fails.
 
 ## Configuration
 
@@ -236,7 +239,7 @@ Infection's other options do not exist here. There is no `--git-diff-filter` or 
 | 0 | the run finished and no minimum was missed |
 | 1 | the MSI or the covered code MSI is below the required minimum, or `--check-warm` found differences. The summary and the JSON report are still written |
 | 2 | the tests failed with no mutant active (`Baseline tests failed:` and the tests), a check of left-out tests failed, or a step of the tool failed. No scores are reported |
-| 3 | a missing extension, an invalid configuration file or command line, no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused feature of the suite (see below), fallback tests in the recording, which the mutation phase does not run yet (see below), or a work directory or report file that cannot be written |
+| 3 | a missing extension, an invalid configuration file or command line, no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused feature of the suite (see below), or a work directory or report file that cannot be written |
 
 ## Reading the output
 
@@ -374,14 +377,29 @@ whole suite, because Infection never finished:
 ## What is refused or handled specially, per PHPUnit version
 
 php-strain runs the tests inside its own process. Tests it cannot run there the way PHPUnit runs them are
-*fallback tests*: the recording run runs them through the project's own `vendor/bin/phpunit`, each in a new process
-over the compiled sources, and notes what they reach. Running their mutants that way is the next step and not
-implemented yet: for now the mutation phase stops with exit code 3 when the recording has fallback tests, before
-any mutant runs, and counts them by reason, for example:
+*fallback tests*: they run through the project's own `vendor/bin/phpunit`, in a new process over the compiled
+sources, both in the recording run, which notes what they reach, and in the mutation phase.
 
-```
-The recording has 1 test that runs in a separate PHPUnit process (process isolation: 1): fallback tests are recorded but not yet run in the mutation phase, so their mutants cannot be decided yet.
-```
+A mutant is decided by its other tests first, in a child of the warm process as usual: `killed`, `timeout` and
+`error` there are final. Only when those tests let it escape do its fallback tests run: one PHPUnit process per test
+class (the class's fallback tests that reach the mutant, with the tests they depend on), one class after another,
+cheapest first, until one fails (`killed`); when all pass, the mutant has `escaped`. A mutant that only fallback
+tests reach runs them right away. The state is the one the same tests give in the shared process, with one
+exception: a mutant that makes PHPUnit's own process end by a signal (a crash) ends the run with exit code 2, where a
+child of the warm process would count it as `killed`.
+
+What a fallback run costs: a new PHP and PHPUnit process, with the bootstrap and the building of the whole suite
+(data providers included), for every class and every mutant that gets that far: typically a few hundred
+milliseconds each, where a child of the warm process takes milliseconds. Each such process takes one of the
+`--threads` slots. Its time limit follows the same rule as a child's, from the recorded time of the class's fallback
+tests, which includes the start of their processes: five times that plus 1 s, at most `timeout`. At the limit the
+whole process group is killed, PHPUnit's own children for isolated tests and whatever a test started included, and
+the mutant has timed out; with two or more threads, a class that timed out although it fits in its limit runs once
+more at the end, alone. A fallback run that cannot say what its tests did (for example a test of the recording that
+PHPUnit no longer finds) ends the run with exit code 2 and a message naming the files with PHPUnit's output.
+
+Mutants in code that only a bootstrap script or a data provider reaches stay `out-of-reach`, also when the tests
+around them are fallback tests: every PHPUnit process runs that code again while it starts, outside of any test.
 
 PHPT tests take no part in mutation testing: PHPUnit starts the process of a PHPT test with
 `-d auto_prepend_file=`, so it cannot be made to run the compiled sources, and it would pass with any mutant. They
@@ -473,10 +491,9 @@ exit code 2. Some cases where this matters:
   functions and polyfills (for example `thecodingmachine/safe` and the Symfony polyfills) are visible to the
   project's tests, as with any development tool installed in the same `vendor/`. Running the tool from a separate
   clone avoids both.
-- **Fallback tests are not run in the mutation phase yet.** Tests with process isolation, and on PHPUnit 13 with
-  `#[Repeat]`/`#[Retry]`, are recorded in a separate PHPUnit process each, but the mutation phase stops with exit
-  code 3 when the recording has any. Suites with PHPUnit extensions that require code coverage collection are
-  refused. See the table above.
+- **Fallback tests are slow.** Tests with process isolation, and on PHPUnit 13 with `#[Repeat]`/`#[Retry]`, run
+  in a new PHPUnit process for every mutant that reaches them and survives its other tests, see above. Suites with
+  PHPUnit extensions that require code coverage collection are refused. See the table above.
 - **PHPT tests are excluded.** They are not run, and a mutant only they reach is `uncovered`.
 - **Code outside of tests.** Mutants in code that runs only while files load, in data providers or in class-level
   hooks are `out-of-reach`: they are not run and not counted.
