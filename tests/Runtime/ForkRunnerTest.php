@@ -132,7 +132,7 @@ final class ForkRunnerTest extends TestCase
         $record = self::extensionLog($log);
         $pid = $record[0][1];
         self::assertSame(
-            ['bootstrap mark=gate', 'TestRunner\Started', 'TestRunner\ExecutionStarted', 'TestSuite\Started',
+            ['bootstrap mark=gate', 'TestRunner\Started', 'TestSuite\Sorted', 'TestRunner\ExecutionStarted', 'TestSuite\Started',
                 'Test\PreparationStarted', 'Test\PreparationStarted', 'Test\PreparationStarted',
                 'TestRunner\ExecutionFinished', 'TestRunner\Finished'],
             array_column($record, 0),
@@ -152,10 +152,10 @@ final class ForkRunnerTest extends TestCase
             $inChildren = array_values(array_filter($lines, static fn (array $line): bool => $line[1] !== $parent));
             $runEvents = static fn (array $lines): array => array_values(array_filter(
                 array_column($lines, 0),
-                static fn (string $event): bool => str_starts_with($event, 'TestRunner\\') || str_starts_with($event, 'bootstrap'),
+                static fn (string $event): bool => str_starts_with($event, 'TestRunner\\') || $event === 'TestSuite\Sorted' || str_starts_with($event, 'bootstrap'),
             ));
             self::assertSame(
-                ['bootstrap mark=gate', 'TestRunner\Started', 'TestRunner\ExecutionStarted', 'TestRunner\ExecutionFinished', 'TestRunner\Finished'],
+                ['bootstrap mark=gate', 'TestRunner\Started', 'TestSuite\Sorted', 'TestRunner\ExecutionStarted', 'TestRunner\ExecutionFinished', 'TestRunner\Finished'],
                 $runEvents($inParent),
                 $mode,
             );

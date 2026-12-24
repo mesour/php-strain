@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- phpunit.extension-gate.xml with a second PHPUnit extension, Fixture\Extension\RequiresCoverage, which requires code
-     coverage collection: the shared process does not collect coverage. -->
+<!-- phpunit.extension-gate.xml with two more PHPUnit extensions, Fixture\Extension\RequiresCoverage and
+     Fixture\Extension\AlsoRequiresCoverage, which require code coverage collection: the shared process does not collect
+     coverage. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="tests-extension/bootstrap.php"
@@ -13,6 +14,7 @@
     <extensions>
         <bootstrap class="Fixture\Extension\StartedGate"/>
         <bootstrap class="Fixture\Extension\RequiresCoverage"/>
+        <bootstrap class="Fixture\Extension\AlsoRequiresCoverage"/>
     </extensions>
     <source>
         <include>

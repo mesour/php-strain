@@ -345,8 +345,8 @@ final class RecordRunTest extends TestCase
     }
 
     /**
-     * An extension that requires code coverage collection, which the shared process does not do, refuses the suite
-     * (exit 3), naming the extension and why.
+     * Extensions that require code coverage collection, which the shared process does not do, refuse the suite
+     * (exit 3), naming each extension and why.
      */
     public function testAnExtensionThatRequiresCodeCoverageCollectionExitsWithCode3(): void
     {
@@ -356,8 +356,9 @@ final class RecordRunTest extends TestCase
         self::assertSame('', $out);
         self::assertSame(
             'The test suite uses PHPUnit features php-strain does not support: the PHPUnit extension'
-                . ' Fixture\Extension\RequiresCoverage, which requires code coverage collection. Leave them out of the'
-                . " PHPUnit configuration used for mutation testing.\n",
+                . ' Fixture\Extension\RequiresCoverage, which requires code coverage collection; the PHPUnit extension'
+                . ' Fixture\Extension\AlsoRequiresCoverage, which requires code coverage collection. Leave them out of'
+                . " the PHPUnit configuration used for mutation testing.\n",
             $err,
         );
         self::assertFileDoesNotExist($this->cache . '/cache/recording.json');

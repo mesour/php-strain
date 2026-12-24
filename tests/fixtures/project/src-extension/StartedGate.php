@@ -14,6 +14,8 @@ use PHPUnit\Event\TestRunner\Finished;
 use PHPUnit\Event\TestRunner\FinishedSubscriber;
 use PHPUnit\Event\TestRunner\Started;
 use PHPUnit\Event\TestRunner\StartedSubscriber;
+use PHPUnit\Event\TestSuite\Sorted as TestSuiteSorted;
+use PHPUnit\Event\TestSuite\SortedSubscriber as TestSuiteSortedSubscriber;
 use PHPUnit\Event\TestSuite\Started as TestSuiteStarted;
 use PHPUnit\Event\TestSuite\StartedSubscriber as TestSuiteStartedSubscriber;
 use PHPUnit\Runner\Extension\Extension;
@@ -48,6 +50,10 @@ final class StartedGate implements Extension
             new class ($logEvent) implements StartedSubscriber {
                 public function __construct(private readonly \Closure $log) {}
                 public function notify(Started $event): void { StartedGate::$started = true; ($this->log)($event); }
+            },
+            new class ($logEvent) implements TestSuiteSortedSubscriber {
+                public function __construct(private readonly \Closure $log) {}
+                public function notify(TestSuiteSorted $event): void { ($this->log)($event); }
             },
             new class ($logEvent) implements ExecutionStartedSubscriber {
                 public function __construct(private readonly \Closure $log) {}

@@ -1199,9 +1199,10 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame(["$g::testTheRunHasStarted" => 'pass', "$g::testAdd" => 'pass', "$g::testMax" => 'pass'], $outcomes);
         self::assertSame([], $issues);
 
-        $start = ['bootstrap mark=gate', 'TestRunner\Started', 'TestRunner\ExecutionStarted'];
+        // PHPUnit sorts the suite (resolveDependencies is on by default) between the two start events.
+        $start = ['bootstrap mark=gate', 'TestRunner\Started', 'TestSuite\Sorted', 'TestRunner\ExecutionStarted'];
         $end = ['TestRunner\ExecutionFinished', 'TestRunner\Finished'];
-        self::assertSame($start, array_slice($phpunits, 0, 3), implode("\n", $phpunits));
+        self::assertSame($start, array_slice($phpunits, 0, 4), implode("\n", $phpunits));
         self::assertSame($end, array_slice($phpunits, -2), implode("\n", $phpunits));
         self::assertSame(
             [...$start, 'TestSuite\Started', 'Test\PreparationStarted', 'Test\PreparationStarted', 'Test\PreparationStarted', ...$end],
@@ -1280,9 +1281,13 @@ final class PhpUnitAdapterTest extends TestCase
             return [$reasons, 'built'];
             PHP);
 
-        $reason = 'the PHPUnit extension Fixture\Extension\RequiresCoverage, which requires code coverage collection';
-        self::assertSame([$reason], $reasons);
-        self::assertSame(self::unsupported($reason), $failure);
+        // Each extension that requires it is named, not only the first.
+        $expected = [
+            'the PHPUnit extension Fixture\Extension\RequiresCoverage, which requires code coverage collection',
+            'the PHPUnit extension Fixture\Extension\AlsoRequiresCoverage, which requires code coverage collection',
+        ];
+        self::assertSame($expected, $reasons);
+        self::assertSame(self::unsupported(...$expected), $failure);
         self::assertSame([], $this->scenario('phpunit.extension-gate.xml', 'return $adapter->wholeSuiteFallbackReasons();'));
     }
 

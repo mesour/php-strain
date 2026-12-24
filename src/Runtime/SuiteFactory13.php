@@ -38,13 +38,13 @@ final class SuiteFactory13 implements SuiteFactory
             (new PharLoader($emitter))->loadPharExtensionsInDirectory($configuration->pharExtensionDirectory());
         }
 
-        $facade = new ExtensionFacade();
-        $bootstrapper = new ExtensionBootstrapper($configuration, $facade, $emitter);
+        // A facade per extension, so that each one requiring code coverage collection is named; the facade only
+        // keeps these requests, the subscribers go to the event facade.
         $requiringCoverage = [];
         foreach ($configuration->extensionBootstrappers() as $extension) {
-            $required = $facade->requiresCodeCoverageCollection();
-            $bootstrapper->bootstrap($extension['className'], $extension['parameters']);
-            if (!$required && $facade->requiresCodeCoverageCollection()) {
+            $facade = new ExtensionFacade();
+            (new ExtensionBootstrapper($configuration, $facade, $emitter))->bootstrap($extension['className'], $extension['parameters']);
+            if ($facade->requiresCodeCoverageCollection()) {
                 $requiringCoverage[] = $extension['className'];
             }
         }

@@ -48,18 +48,20 @@ final class SuiteFactory10 implements SuiteFactory
             (new PharLoader())->loadPharExtensionsInDirectory($configuration->pharExtensionDirectory());
         }
 
-        $facade = new ExtensionFacade();
-        $bootstrapper = new ExtensionBootstrapper($configuration, $facade);
+        // A facade per extension, so that each one requiring code coverage collection is named; the facade only
+        // keeps these requests, the subscribers go to the event facade.
         $requiringCoverage = [];
+        $exportObjects = false;
         foreach ($configuration->extensionBootstrappers() as $extension) {
-            $required = $facade->requiresCodeCoverageCollection();
-            $bootstrapper->bootstrap($extension['className'], $extension['parameters']);
-            if (!$required && $facade->requiresCodeCoverageCollection()) {
+            $facade = new ExtensionFacade();
+            (new ExtensionBootstrapper($configuration, $facade))->bootstrap($extension['className'], $extension['parameters']);
+            if ($facade->requiresCodeCoverageCollection()) {
                 $requiringCoverage[] = $extension['className'];
             }
+            // PHPUnit 10.5 only: an extension can ask for the objects in the events' test data to be exported.
+            $exportObjects = $exportObjects || (method_exists($facade, 'requiresExportOfObjects') && $facade->requiresExportOfObjects());
         }
-        // PHPUnit 10.5 only: an extension can ask for the objects in the events' test data to be exported.
-        if (method_exists($facade, 'requiresExportOfObjects') && $facade->requiresExportOfObjects()) {
+        if ($exportObjects) {
             EventFacade::emitter()->exportObjects();
         }
 
