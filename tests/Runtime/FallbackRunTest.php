@@ -1,0 +1,522 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Tests\Runtime;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Strain\Runtime\FallbackJob;
+use Strain\Runtime\FallbackResult;
+use Strain\Tests\Support\FixturePhpunit;
+
+/**
+ * One fallback run: the project's own vendor/bin/phpunit over the compiled fixture sources, started with proc_open
+ * from the command FallbackCommand builds in a stand-in for the worker (tests/fixtures/fallback-worker.php), and
+ * read by FallbackResult. The suites of tests-isolation/ run their tests in processes PHPUnit starts itself.
+ */
+final class FallbackRunTest extends TestCase
+{
+    private const METHOD = 'Fixture\TestsIsolation\MethodIsolationTest';
+    private const KLASS = 'Fixture\TestsIsolation\ClassIsolationTest';
+    private const SUITE = 'Fixture\TestsIsolation\SuiteIsolationTest';
+
+    private string $tmp = '';
+
+    /** @var list<array<string, mixed>> */
+    private array $mutants = [];
+
+    private int $runs = 0;
+
+    protected function setUp(): void
+    {
+        $this->tmp = sys_get_temp_dir() . '/strain-fallback-' . bin2hex(random_bytes(4));
+        mkdir($this->tmp);
+    }
+
+    protected function tearDown(): void
+    {
+        self::removeDir($this->tmp);
+    }
+
+    /** @return iterable<string, array{string, array<string, list<string>|null>, list<string>}> config, selection, ids run */
+    public static function selections(): iterable
+    {
+        yield 'RunInSeparateProcess' => [
+            'phpunit.isolation-method.xml',
+            [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']],
+            [self::METHOD . '::testAddInItsOwnProcess'],
+        ];
+        yield 'RunTestsInSeparateProcesses, whole class' => [
+            'phpunit.isolation-class.xml',
+            [self::KLASS => null],
+            [self::KLASS . '::testAdd', self::KLASS . '::testMax with data set #0', self::KLASS . '::testMax with data set "second is larger"'],
+        ];
+        yield 'processIsolation' => [
+            'phpunit.isolation-suite.xml',
+            [self::SUITE => [self::SUITE . '::testAdd']],
+            [self::SUITE . '::testAdd'],
+        ];
+    }
+
+    /** @param array<string, list<string>|null> $tests */
+    #[DataProvider('selections')]
+    public function testWithNoMutantTheSelectedTestsRunAndPass(string $config, array $tests, array $ran): void
+    {
+        $run = $this->fallback($this->job('mutate', 0, $config, $tests));
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        self::assertSame($ran, array_keys($run['result']['tests']));
+        foreach ($run['result']['tests'] as $seconds) {
+            self::assertIsFloat($seconds);
+            self::assertGreaterThanOrEqual(0.0, $seconds);
+        }
+        // PHPUnit's own process and the child it started for the isolated test ran the prepend file.
+        self::assertGreaterThanOrEqual(2, count(glob($run['outDir'] . '/started.*')), $run['diagnostics']);
+    }
+
+    /** @return iterable<string, array{string, string, string, string}> config, class, its isolated test of add(), of max() ('' = none) */
+    public static function isolatedTests(): iterable
+    {
+        yield 'RunInSeparateProcess' => ['phpunit.isolation-method.xml', self::METHOD, 'testAddInItsOwnProcess', ''];
+        yield 'RunTestsInSeparateProcesses' => ['phpunit.isolation-class.xml', self::KLASS, 'testAdd', 'testMax'];
+        yield 'processIsolation' => ['phpunit.isolation-suite.xml', self::SUITE, 'testAdd', 'testMax'];
+    }
+
+    /** The mutant is active inside the child PHPUnit starts: the isolated test kills it there, or passes with it. */
+    #[DataProvider('isolatedTests')]
+    public function testAMutantTheIsolatedTestKillsFailsAndOneItDoesNotKillPasses(string $config, string $class, string $add, string $max): void
+    {
+        $killing = $this->fallback($this->job('mutate', $this->mutantOn('return $a + $b;', 'Plus'), $config, [$class => ["$class::$add"]]));
+        self::assertSame('failed', $killing['result']['outcome'], $killing['diagnostics']);
+        self::assertSame(["$class::$add"], array_keys($killing['result']['tests']));
+
+        // MethodIsolationTest's test of max() is not isolated; GreaterThan escapes its isolated test of add() as well.
+        $test = $max === '' ? $add : $max;
+        $escaping = $this->fallback($this->job('mutate', $this->mutantOn('if ($a > $b) {', 'GreaterThan'), $config, [$class => ["$class::$test"]]));
+        self::assertSame('passed', $escaping['result']['outcome'], $escaping['diagnostics']);
+    }
+
+    public function testRecordModeCollectsTheHitsOfTheIsolatedTest(): void
+    {
+        $run = $this->fallback($this->job('record', 0, 'phpunit.isolation-method.xml', [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']]));
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        $hits = $run['result']['hits'];
+        self::assertSame(array_values(array_unique($hits)), $hits);
+        // add() runs only in the child; boot() in the bootstrap of both processes.
+        self::assertContains($this->mutantOn('return $a + $b;', 'Plus'), $hits);
+        self::assertContains($this->mutantOn('if ($n < 0) {', 'LessThan'), $hits);
+        // max() and unused() are not reached, Calc is not touched at all.
+        foreach ($this->mutants as $mutant) {
+            if (str_ends_with($mutant['file'], '/Calc.php') || in_array($mutant['line'], [self::lineOf('if ($a > $b) {'), self::lineOf('return $a - 1;')], true)) {
+                self::assertNotContains($mutant['id'], $hits);
+            }
+        }
+        self::assertGreaterThanOrEqual(2, count(glob($run['outDir'] . '/hits.*.json')), $run['diagnostics']);
+    }
+
+    public function testRecordModeCollectsNoHitsOfMutantsWhoseCodeIsNotReached(): void
+    {
+        $run = $this->fallback($this->job('record', 0, 'phpunit.isolation-class.xml', [self::KLASS => [self::KLASS . '::testMax']]));
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        self::assertContains($this->mutantOn('if ($a > $b) {', 'GreaterThan'), $run['result']['hits']);
+        self::assertNotContains($this->mutantOn('return $a + $b;', 'Plus'), $run['result']['hits']);
+        self::assertNotContains($this->mutantOn('return $a + $b;', 'Plus', 'src/Calc.php'), $run['result']['hits']);
+    }
+
+    /** Review focus 1: PHPUnit runs nothing for a filter naming a test that does not exist (exit 0 on 10 and 11, 1 on 12 and 13). */
+    public function testASelectedTestThatDidNotRunIsAToolError(): void
+    {
+        $missing = self::METHOD . '::testDoesNotExist';
+        $run = $this->fallback($this->job('mutate', 0, 'phpunit.isolation-method.xml', [self::METHOD => [$missing]]));
+
+        self::assertSame('tool-error', $run['result']['outcome'], $run['diagnostics']);
+        self::assertStringContainsString('selected tests did not run', $run['result']['message']);
+        self::assertStringContainsString($missing, $run['result']['message']);
+
+        $run = $this->fallback($this->job('mutate', 0, 'phpunit.isolation-method.xml', [
+            self::METHOD => [self::METHOD . '::testAddInItsOwnProcess', $missing],
+        ]));
+        self::assertSame('tool-error', $run['result']['outcome'], $run['diagnostics']);
+        self::assertStringContainsString($missing, $run['result']['message']);
+    }
+
+    /** Review focus 2: the mutant made PHPUnit fail before it ran a test, which is the mutant's doing. */
+    public function testAMutantThatMakesTheBootstrapThrowFails(): void
+    {
+        $run = $this->fallback($this->job('mutate', $this->mutantOn('if ($n < 0) {', 'LessThanNegotiation'), 'phpunit.isolation-method.xml', [
+            self::METHOD => [self::METHOD . '::testAddInItsOwnProcess'],
+        ]));
+
+        self::assertSame('failed', $run['result']['outcome'], $run['diagnostics']);
+    }
+
+    /** Review focus 2: without the compiled sources the run decides nothing; PHPUnit does not even start. */
+    public function testAnUnreadableMapFileIsAToolError(): void
+    {
+        $job = $this->job('mutate', 0, 'phpunit.isolation-method.xml', [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']]);
+        $job['mapFile'] = $this->tmp . '/missing-manifest.json';
+        $run = $this->fallback($job);
+
+        self::assertSame('tool-error', $run['result']['outcome'], $run['diagnostics']);
+        self::assertStringContainsString($this->tmp . '/missing-manifest.json', $run['result']['message']);
+        self::assertSame([], glob($run['outDir'] . '/started.*'));
+        self::assertFileDoesNotExist($run['outDir'] . '/junit.xml');
+    }
+
+    /** Review focus 2: a run the prepend file did not reach ran the original sources, whatever PHPUnit's exit code says. */
+    public function testARunWithoutTheMarkerOfThePrependFileIsAToolError(): void
+    {
+        $unset = static function (array $env): array {
+            unset($env['STRAIN_FALLBACK_JOB']);
+
+            return $env;
+        };
+        $job = $this->job('mutate', $this->mutantOn('return $a + $b;', 'Plus'), 'phpunit.isolation-method.xml', [
+            self::METHOD => [self::METHOD . '::testAddInItsOwnProcess'],
+        ]);
+        // The original add() passes: PHPUnit exits 0.
+        $run = $this->fallback($job, editEnv: $unset);
+        self::assertSame(0, $run['exit'], $run['diagnostics']);
+        self::assertSame('tool-error', $run['result']['outcome'], $run['diagnostics']);
+        self::assertStringContainsString('prepend file', $run['result']['message']);
+
+        // A configuration that does not exist: PHPUnit exits non-zero.
+        $job['phpunitXml'] = $this->tmp . '/missing.xml';
+        $run = $this->fallback($job, editEnv: $unset);
+        self::assertNotSame(0, $run['exit'], $run['diagnostics']);
+        self::assertSame('tool-error', $run['result']['outcome'], $run['diagnostics']);
+        self::assertStringContainsString('prepend file', $run['result']['message']);
+    }
+
+    /**
+     * Review focus 5: the worker's PHP_INI_SCAN_DIR (here the compiled-in directory and one more) keeps applying in the
+     * fallback processes, and an auto_prepend_file it sets still runs there, after the tool's.
+     */
+    public function testTheIniDirectoriesAndThePrependFileOfTheWorkerApplyInEveryFallbackProcess(): void
+    {
+        $existing = $this->tmp . '/project-ini';
+        mkdir($existing);
+        file_put_contents($existing . '/project.ini', "memory_limit=77M\nauto_prepend_file=" . self::project() . "/tests-isolation/prepend.php\n");
+        mkdir($markers = $this->tmp . '/project-prepend');
+        $log = $this->tmp . '/ini.log';
+
+        $run = $this->fallback(
+            $this->job('mutate', 0, 'phpunit.isolation-method.xml', [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']]),
+            workerEnv: ['PHP_INI_SCAN_DIR' => ':' . $existing],
+            editEnv: static fn (array $env): array => $env + ['STRAIN_FIXTURE_PREPEND_DIR' => $markers, 'STRAIN_FIXTURE_INI_LOG' => $log],
+        );
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        self::assertSame(self::project() . '/tests-isolation/prepend.php', $run['prependFile']);
+        self::assertStringStartsWith(':' . $existing . ':', $run['command']['env']['PHP_INI_SCAN_DIR']);
+        // The isolated test runs in the child.
+        self::assertSame(['77M'], self::loggedMemoryLimits($log));
+        $started = self::pidsOf(glob($run['outDir'] . '/started.*'));
+        self::assertGreaterThanOrEqual(2, count($started));
+        self::assertSame($started, self::pidsOf(glob($markers . '/project-prepend.*')));
+    }
+
+    /**
+     * PHP has no list of the -d settings a process was started with ($_SERVER['argv'] does not hold them), so a fallback
+     * process gets the ones RunCommand starts every worker with, and not others: a worker started with
+     * -d memory_limit=99M gives its fallback processes the memory_limit of the ini files.
+     */
+    public function testFallbackProcessesGetTheSettingsTheWorkersAreStartedWithAndNotOtherDSettings(): void
+    {
+        $log = $this->tmp . '/ini.log';
+        $run = $this->fallback(
+            $this->job('mutate', 0, 'phpunit.isolation-method.xml', [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']]),
+            workerIni: ['memory_limit' => '99M'],
+            editEnv: static fn (array $env): array => $env + ['STRAIN_FIXTURE_INI_LOG' => $log],
+        );
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        self::assertSame([PHP_BINARY, '-d', 'opcache.enable_cli=0', self::project() . '/vendor/bin/phpunit'], array_slice($run['command']['argv'], 0, 4));
+        [, $iniLimit] = self::php(['-r', 'echo ini_get("memory_limit");']);
+        self::assertNotSame('99M', $iniLimit);
+        self::assertSame([$iniLimit], self::loggedMemoryLimits($log));
+    }
+
+    /** Any PHP process that inherits the ini directory without a job loads the prepend file and is left alone. */
+    public function testThePrependFileDoesNothingWithoutAJob(): void
+    {
+        $run = $this->fallback($this->job('mutate', 0, 'phpunit.isolation-method.xml', [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']]));
+        $env = $run['command']['env'];
+        unset($env['STRAIN_FALLBACK_JOB']);
+
+        // A script file: PHP applies no auto_prepend_file to code given with -r.
+        $script = $this->tmp . '/script.php';
+        file_put_contents($script, '<?php echo json_encode([ini_get("auto_prepend_file"), class_exists("Strain\\\\Runtime\\\\M", false), get_included_files()]);');
+        [$code, $out, $err] = self::php([$script], [], $env);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('', $err);
+        [$prepend, $loaded, $included] = json_decode($out, true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(self::root() . '/src/Runtime/fallback-prepend.php', $prepend);
+        self::assertFalse($loaded);
+        self::assertSame([$script, $prepend], $included);
+    }
+
+    public function testTheJobSurvivesItsFile(): void
+    {
+        $job = new FallbackJob('record', 7, '/m.json', '/out', '/p', '/p/phpunit.xml', ['A\B' => ['A\B::t'], 'C' => null], '/pre.php');
+        $job->toFile($this->tmp . '/job.json');
+
+        self::assertEquals($job, FallbackJob::fromFile($this->tmp . '/job.json'));
+        self::assertSame((string) ini_get('auto_prepend_file'), (new FallbackJob('mutate', 0, '/m.json', '/out', '/p', '/p/x.xml', []))->prependFile);
+    }
+
+    public function testAJobFileThatCannotBeReadIsNamed(): void
+    {
+        file_put_contents($this->tmp . '/job.json', '{"mode": "mutate"}');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage($this->tmp . '/job.json');
+        FallbackJob::fromFile($this->tmp . '/job.json');
+    }
+
+    /**
+     * What the run left besides the marker of the prepend file (file name => content), the wait status, the outcome,
+     * a part of the message and whether the marker is there, for what no real run above produces.
+     *
+     * @return iterable<string, array{0: array<string, string>, 1: int, 2: string, 3: string, 4?: bool}>
+     */
+    public static function leftovers(): iterable
+    {
+        $log = static fn (string ...$cases): string => '<?xml version="1.0"?><testsuites><testsuite name="s">' . implode('', $cases) . '</testsuite></testsuites>';
+        $passing = '<testcase name="testA" class="T" time="0.5"/>';
+        $failing = '<testcase name="testA" class="T" time="0.5"><failure type="x">no</failure></testcase>';
+        $other = '<testcase name="testB" class="T" time="0.1"/>';
+
+        yield 'ended by a signal' => [['junit.xml' => $log($passing)], 9, 'tool-error', 'signal 9'];
+        yield 'error file of a process' => [['junit.xml' => $log($passing), 'error.77' => 'Cannot write x.'], 0, 'tool-error', 'Cannot write x.'];
+        yield 'no marker' => [['junit.xml' => $log($passing)], 0, 'tool-error', 'prepend file did not run', false];
+        yield 'exit 0 with an unselected test' => [['junit.xml' => $log($passing, $other)], 0, 'tool-error', 'T::testB'];
+        yield 'exit 1 with an unselected test' => [['junit.xml' => $log($failing, $other)], 1 << 8, 'tool-error', 'selected tests did not run'];
+        yield 'exit 0 with a failure' => [['junit.xml' => $log($failing)], 0, 'tool-error', 'failed tests: T::testA'];
+        yield 'exit 0 without a log' => [[], 0, 'tool-error', 'no JUnit log'];
+        yield 'unreadable log' => [['junit.xml' => '<testsuites><testcase'], 1 << 8, 'tool-error', 'cannot read the JUnit log'];
+        yield 'exit 1 with every test passing (e.g. failOnWarning)' => [['junit.xml' => $log($passing)], 1 << 8, 'failed', 'every selected test passing'];
+        yield 'exit 1 with no test run' => [['junit.xml' => $log()], 1 << 8, 'tool-error', 'selected tests did not run'];
+        yield 'exit 255 without a log (a fatal error)' => [[], 255 << 8, 'failed', 'exited 255'];
+        yield 'malformed hit file' => [['junit.xml' => $log($passing), 'hits.5.json' => '{"a": 1}'], 0, 'tool-error', 'hits.5.json'];
+    }
+
+    /** @param array<string, string> $files */
+    #[DataProvider('leftovers')]
+    public function testTheResultIsReadFromWhatTheRunLeft(array $files, int $waitStatus, string $outcome, string $message, bool $marker = true): void
+    {
+        $outDir = $this->tmp . '/left';
+        mkdir($outDir);
+        foreach (($marker ? ['started.1' => ''] : []) + $files as $name => $content) {
+            file_put_contents("$outDir/$name", $content);
+        }
+        $job = new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA']], '');
+
+        $result = FallbackResult::read($job, $waitStatus);
+
+        self::assertSame($outcome, $result['outcome'], $result['message']);
+        self::assertStringContainsString($message, $result['message']);
+    }
+
+    public function testTheHitsAreTheUnionOfTheHitFilesAndTheTimesComeFromTheLog(): void
+    {
+        $outDir = $this->tmp . '/left';
+        mkdir($outDir);
+        touch("$outDir/started.1");
+        file_put_contents("$outDir/hits.1.json", '[5, 3]');
+        file_put_contents("$outDir/hits.2.json", '[3, 9]');
+        file_put_contents("$outDir/hits.3.json.tmp", '[11]');
+        file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T::testA"><testcase name="testA with data set #0" class="T" time="0.25"/>'
+            . '<testcase name="testA with data set &quot;b&quot;" class="T" time="1.5"/></testsuite><testcase name="testC" class="T"/></testsuites>');
+        $job = new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA', 'T::testC']], '');
+
+        $result = FallbackResult::read($job, 0);
+
+        self::assertSame('passed', $result['outcome'], $result['message']);
+        self::assertSame([3, 5, 9], $result['hits']);
+        self::assertSame(['T::testA with data set #0' => 0.25, 'T::testA with data set "b"' => 1.5, 'T::testC' => 0.0], $result['tests']);
+        // In mutate mode hit files are not read.
+        self::assertSame([], FallbackResult::read(new FallbackJob('mutate', 1, '/m.json', $outDir, '/p', '/p/x.xml', ['T' => null], ''), 0)['hits']);
+    }
+
+    /** Compiles the fixture's src-isolation/Isolation.php and src/Calc.php into <tmp>/cache, once per test. */
+    private function compile(): void
+    {
+        if ($this->mutants !== []) {
+            return;
+        }
+        $project = self::project();
+        file_put_contents($this->tmp . '/sources.txt', "$project/src-isolation/Isolation.php\n$project/src/Calc.php\n");
+        file_put_contents($this->tmp . '/settings.json', '{"@default": true}');
+        [$code, $out, $err] = self::php([
+            self::root() . '/bin/strain-compile', $this->tmp . '/cache', $this->tmp . '/sources.txt', $this->tmp . '/settings.json',
+        ]);
+        self::assertSame(0, $code, "compile failed:\n$out\n$err");
+        $this->mutants = json_decode((string) file_get_contents($this->tmp . '/cache/manifest.json'), true)['mutants'];
+    }
+
+    /**
+     * The constructor arguments of a job over the compiled fixture, with an empty directory of its own for the run.
+     *
+     * @param array<string, list<string>|null> $tests
+     * @return array<string, mixed>
+     */
+    private function job(string $mode, int $mutant, string $config, array $tests): array
+    {
+        $this->compile();
+        $outDir = $this->tmp . '/out-' . ++$this->runs;
+        mkdir($outDir);
+
+        return [
+            'mode' => $mode,
+            'mutant' => $mutant,
+            'mapFile' => $this->tmp . '/cache/manifest.json',
+            'outDir' => $outDir,
+            'projectDir' => self::project(),
+            'phpunitXml' => self::project() . '/' . $config,
+            'tests' => $tests,
+        ];
+    }
+
+    /**
+     * Builds the command in the stand-in worker, started as RunCommand starts workers (-d opcache.enable_cli=0) plus
+     * $workerIni and with $workerEnv added to this process's environment, then starts it from the project directory
+     * with its streams on files and reads the result from the wait status.
+     *
+     * @param array<string, mixed> $job
+     * @param array<string, string> $workerIni
+     * @param array<string, string> $workerEnv
+     * @param (callable(array<string, string>): array<string, string>)|null $editEnv changes the command's environment
+     * @return array{result: array<string, mixed>, exit: int, outDir: string, prependFile: string, command: array{argv: list<string>, env: array<string, string>}, diagnostics: string}
+     */
+    private function fallback(array $job, array $workerIni = [], array $workerEnv = [], ?callable $editEnv = null): array
+    {
+        $jobFile = $job['outDir'] . '.job.json';
+        $phpArgs = ['-d', 'opcache.enable_cli=0'];
+        foreach ($workerIni as $name => $value) {
+            array_push($phpArgs, '-d', "$name=$value");
+        }
+        [$code, $out, $err] = self::php(
+            [self::root() . '/tests/fixtures/fallback-worker.php', json_encode($job, JSON_THROW_ON_ERROR), $jobFile, $this->tmp . '/work', (string) FixturePhpunit::major()],
+            $phpArgs,
+            $workerEnv === [] ? null : $workerEnv + getenv(),
+        );
+        self::assertSame(0, $code, "fallback-worker failed:\n$out\n$err");
+        ['prependFile' => $prependFile, 'command' => $command] = json_decode($out, true, flags: JSON_THROW_ON_ERROR);
+        $env = $editEnv === null ? $command['env'] : $editEnv($command['env']);
+
+        $stdout = $job['outDir'] . '.stdout';
+        $stderr = $job['outDir'] . '.stderr';
+        $process = proc_open($command['argv'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $stdout, 'w'], 2 => ['file', $stderr, 'w']], $pipes, self::project(), $env);
+        self::assertIsResource($process);
+        do {
+            usleep(10_000);
+            $status = proc_get_status($process);
+        } while ($status['running']);
+        proc_close($process);
+        // A wait status as pcntl_waitpid() gives it (the exit code in the second byte, on Linux and macOS alike).
+        $waitStatus = $status['signaled'] ? $status['termsig'] : $status['exitcode'] << 8;
+
+        $result = FallbackResult::read(FallbackJob::fromFile($jobFile), $waitStatus);
+
+        return [
+            'result' => $result,
+            'exit' => $status['exitcode'],
+            'outDir' => $job['outDir'],
+            'prependFile' => $prependFile,
+            'command' => $command,
+            'diagnostics' => sprintf(
+                "result: %s\nexit: %d\nstdout:\n%s\nstderr:\n%s",
+                json_encode($result),
+                $status['exitcode'],
+                file_get_contents($stdout),
+                file_get_contents($stderr),
+            ),
+        ];
+    }
+
+    private function mutantOn(string $needle, string $mutator, string $source = 'src-isolation/Isolation.php'): int
+    {
+        $this->compile();
+        $line = self::lineOf($needle, $source);
+        foreach ($this->mutants as $mutant) {
+            if ($mutant['file'] === self::project() . '/' . $source && $mutant['line'] === $line && $mutant['mutator'] === $mutator) {
+                return $mutant['id'];
+            }
+        }
+        self::fail("no $mutator mutant on the line of $source containing $needle");
+    }
+
+    private static function lineOf(string $needle, string $source = 'src-isolation/Isolation.php'): int
+    {
+        foreach (file(self::project() . '/' . $source) as $i => $text) {
+            if (str_contains($text, $needle)) {
+                return $i + 1;
+            }
+        }
+        self::fail("no line of $source contains $needle");
+    }
+
+    /** @return list<string> the memory limits STRAIN_FIXTURE_INI_LOG recorded, one per isolated test */
+    private static function loggedMemoryLimits(string $log): array
+    {
+        self::assertFileExists($log);
+
+        return array_map(static fn (string $line): string => explode(' ', $line)[1], file($log, FILE_IGNORE_NEW_LINES));
+    }
+
+    /**
+     * @param list<string>|false $files marker files named <name>.<pid>
+     * @return list<int>
+     */
+    private static function pidsOf(array|false $files): array
+    {
+        $pids = array_map(static fn (string $file): int => (int) substr($file, strrpos($file, '.') + 1), $files ?: []);
+        sort($pids);
+
+        return $pids;
+    }
+
+    private static function project(): string
+    {
+        return self::root() . '/tests/fixtures/project';
+    }
+
+    private static function root(): string
+    {
+        return dirname(__DIR__, 2);
+    }
+
+    /**
+     * @param list<string> $args script and its arguments
+     * @param list<string> $phpArgs
+     * @param array<string, string>|null $env null = inherit
+     * @return array{int, string, string} exit code, stdout, stderr
+     */
+    private static function php(array $args, array $phpArgs = [], ?array $env = null): array
+    {
+        $process = proc_open([PHP_BINARY, ...$phpArgs, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        self::assertIsResource($process);
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), (string) $out, (string) $err];
+    }
+
+    private static function removeDir(string $dir): void
+    {
+        foreach (new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        ) as $entry) {
+            $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+        }
+        rmdir($dir);
+    }
+}

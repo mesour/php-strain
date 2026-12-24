@@ -1,0 +1,105 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Runtime;
+
+/**
+ * The command of a fallback run: the project's own vendor/bin/phpunit for exactly the job's tests, with the tool's
+ * prepend file (fallback-prepend.php) loaded by every PHP process of the run, PHPUnit's own and the children PHPUnit
+ * starts for isolated tests: PHP_INI_SCAN_DIR, which they all inherit, gets one more directory, whose ini file sets
+ * auto_prepend_file. PHPT tests are not reached: PHPUnit starts their processes with -d auto_prepend_file=.
+ *
+ * PHP settings: a fallback process reads the same ini files as the worker (php.ini, PHPRC, PHP_INI_SCAN_DIR) and gets
+ * the -d settings RunCommand starts every worker with (WORKER_SETTINGS). Other -d settings are not passed on: PHP
+ * gives no list of the -d values a process was started with ($_SERVER['argv'] does not hold them, and ini_get_all()
+ * does not tell them from ini-file values), and bin/strain passes none of its own to the worker either. So the -d
+ * settings of `php -d … bin/strain` reach neither the workers nor the fallback processes; ini files and
+ * PHP_INI_SCAN_DIR reach both.
+ */
+final class FallbackCommand
+{
+    /** The PHP settings RunCommand starts every worker with, on the command line. */
+    public const WORKER_SETTINGS = ['opcache.enable_cli' => '0'];
+
+    /** The environment variable naming the job file; without it the prepend file does nothing. */
+    public const JOB_ENV = 'STRAIN_FALLBACK_JOB';
+
+    /**
+     * @param string $jobFile where the job was written (FallbackJob::toFile())
+     * @param string $iniDir from prepareIniDir()
+     * @param int $major the PHPUnit major of the project; the options used are the same on every supported one
+     * @return array{argv: list<string>, env: array<string, string>} to be started from the project directory
+     */
+    public static function for(FallbackJob $job, string $jobFile, string $iniDir, int $major): array
+    {
+        $argv = [PHP_BINARY];
+        foreach (self::WORKER_SETTINGS as $name => $value) {
+            array_push($argv, '-d', "$name=$value");
+        }
+        array_push(
+            $argv,
+            $job->projectDir . '/vendor/bin/phpunit',
+            '--configuration',
+            $job->phpunitXml,
+            '--filter',
+            self::filter($job->tests),
+            '--log-junit',
+            $job->outDir . '/junit.xml',
+            // Nothing is written into the project: no result cache, no coverage report it may configure.
+            '--do-not-cache-result',
+            '--no-coverage',
+        );
+
+        $env = getenv();
+        $env[self::JOB_ENV] = $jobFile;
+        // A leading empty element keeps PHP's compiled-in scan directory.
+        $env['PHP_INI_SCAN_DIR'] = ($env['PHP_INI_SCAN_DIR'] ?? '') . ':' . $iniDir;
+
+        return ['argv' => $argv, 'env' => $env];
+    }
+
+    /**
+     * Writes <workDir>/fallback-ini/strain.ini, which makes PHP load the tool's prepend file. The auto_prepend_file of
+     * the running PHP, which this one replaces, is recorded by each job (FallbackJob::$prependFile) and required by the
+     * prepend file after its own work.
+     *
+     * @return string the directory to add to PHP_INI_SCAN_DIR
+     */
+    public static function prepareIniDir(string $workDir): string
+    {
+        $dir = $workDir . '/fallback-ini';
+        if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
+            throw new \RuntimeException("Cannot create the directory $dir.");
+        }
+        $ini = 'auto_prepend_file="' . __DIR__ . '/fallback-prepend.php"' . "\n";
+        if (@file_put_contents($dir . '/strain.ini', $ini) !== strlen($ini)) {
+            throw new \RuntimeException("Cannot write $dir/strain.ini.");
+        }
+
+        return $dir;
+    }
+
+    /**
+     * A regular expression PHPUnit uses as it is (it starts with a delimiter and compiles), matching the name PHPUnit
+     * filters by (Class::method, with " with data set …" for a data set) of exactly the selected tests.
+     *
+     * @param array<string, list<string>|null> $tests
+     */
+    private static function filter(array $tests): string
+    {
+        $alternatives = [];
+        foreach ($tests as $class => $ids) {
+            if ($ids === null) {
+                $alternatives[] = preg_quote($class . '::', '/') . '.*';
+                continue;
+            }
+            foreach ($ids as $id) {
+                $alternatives[] = preg_quote($id, '/') . '(?: with data set .*)?';
+            }
+        }
+
+        // An empty selection matches nothing.
+        return $alternatives === [] ? '/(?!)/' : '/^(?:' . implode('|', $alternatives) . ')$/sD';
+    }
+}

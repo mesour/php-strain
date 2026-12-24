@@ -9,6 +9,7 @@ use Strain\Config\InfectionConfig;
 use Strain\Report\ConsoleReport;
 use Strain\Report\InfectionJsonReport;
 use Strain\Report\Scores;
+use Strain\Runtime\FallbackCommand;
 use Strain\Runtime\MutationPlan;
 
 /**
@@ -275,7 +276,12 @@ final class RunCommand
         $descriptors = $reportFd
             ? [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'], 3 => ['pipe', 'w']]
             : [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=0', ...$command], $descriptors, $pipes);
+        // The settings the fallback runs of a worker pass on as well.
+        $settings = [];
+        foreach (FallbackCommand::WORKER_SETTINGS as $name => $value) {
+            array_push($settings, '-d', "$name=$value");
+        }
+        $process = proc_open([PHP_BINARY, ...$settings, ...$command], $descriptors, $pipes);
         if (!is_resource($process)) {
             ($this->write)("Cannot start a subprocess.\n", true);
 

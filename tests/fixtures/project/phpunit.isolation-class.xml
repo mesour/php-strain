@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Process isolation by #[RunTestsInSeparateProcesses] on the class, for the fallback run (tests/Runtime/FallbackRunTest.php). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-isolation/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="isolation-class">
+            <file>tests-isolation/ClassIsolationTest.php</file>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-isolation</directory>
+        </include>
+    </source>
+</phpunit>

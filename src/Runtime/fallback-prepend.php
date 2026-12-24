@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+// The auto_prepend_file of a fallback run (see FallbackCommand), loaded by every PHP process of the run before
+// anything of the project: PHPUnit's own and each child PHPUnit starts for an isolated test. With the job the
+// environment variable STRAIN_FALLBACK_JOB names, it makes PHP load the job's variant of the compiled sources and sets
+// the active mutant, then creates <outDir>/started.<pid>; at the end of the process, in record mode, it writes the
+// mutants the process reached to <outDir>/hits.<pid>.json. What keeps it from doing that (an unreadable job or map, a
+// source loaded past it) is written to <outDir>/error.<pid> when the job names outDir, and to stderr; a process it
+// cannot set up ends with exit code 2 before the project runs. Then it requires the auto_prepend_file the job
+// recorded, which the tool's replaced. Without the variable (or with it empty) it does nothing at all: any PHP process
+// inheriting the ini directory loads it. Like the worker, it loads only the runtime, by path, never an autoloader of
+// the tool.
+
+if ((string) getenv('STRAIN_FALLBACK_JOB') !== '') {
+    // Required in the global scope, as PHP runs an auto_prepend_file; with none recorded, this file, which
+    // require_once skips as it is already included. No variable is left behind in the project's global scope.
+    require_once (static function (): string {
+        $fail = static function (string $message, ?string $outDir): never {
+            if ($outDir !== null) {
+                @file_put_contents($outDir . '/error.' . getmypid(), $message);
+            }
+            fwrite(STDERR, "php-strain fallback run: $message\n");
+            exit(2);
+        };
+
+        require_once __DIR__ . '/autoload.php';
+
+        try {
+            $job = \Strain\Runtime\FallbackJob::fromFile((string) getenv('STRAIN_FALLBACK_JOB'));
+        } catch (\RuntimeException $e) {
+            $fail($e->getMessage(), null);
+        }
+
+        $json = @file_get_contents($job->mapFile);
+        $manifest = is_string($json) ? json_decode($json, true) : null;
+        if (!is_array($manifest['files'] ?? null)) {
+            $fail("Cannot read the map of the compiled sources {$job->mapFile}.", $job->outDir);
+        }
+        // As the worker builds it: PHP resolves include paths before calling the stream wrapper.
+        $map = [];
+        foreach ($manifest['files'] as $source => $variants) {
+            if (!is_array($variants) || !is_string($variants[$job->mode] ?? null)) {
+                $fail("Malformed entry for $source in {$job->mapFile}.", $job->outDir);
+            }
+            $real = realpath((string) $source);
+            if ($real !== false) {
+                $map[$real] = $variants[$job->mode];
+            }
+        }
+        \Strain\Runtime\SourceInterceptor::enable($map);
+        \Strain\Runtime\M::$id = $job->mutant;
+
+        register_shutdown_function(static function () use ($job): void {
+            $bypassed = \Strain\Runtime\SourceInterceptor::bypassed();
+            if ($bypassed !== []) {
+                @file_put_contents($job->outDir . '/error.' . getmypid(), \Strain\Runtime\SourceInterceptor::bypassMessage($bypassed));
+            }
+            if ($job->mode === 'record') {
+                $file = $job->outDir . '/hits.' . getmypid() . '.json';
+                $json = json_encode(\Strain\Runtime\M::take()['hits']);
+                // Renamed into place, so a hit file is complete or missing.
+                if (@file_put_contents($file . '.tmp', $json) !== strlen((string) $json) || !@rename($file . '.tmp', $file)) {
+                    @file_put_contents($job->outDir . '/error.' . getmypid(), "Cannot write $file.");
+                }
+            }
+        });
+
+        if (!@touch($job->outDir . '/started.' . getmypid())) {
+            $fail("Cannot write the marker {$job->outDir}/started." . getmypid() . '.', null);
+        }
+
+        return $job->prependFile !== '' ? $job->prependFile : __FILE__;
+    })();
+}
