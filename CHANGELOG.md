@@ -41,11 +41,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `opcache.enable_cli=0`). An `exit()` or a fatal
   error with no mutant active is named, the fatal error with its message, file and line.
 - A configuration file with no `vendor/autoload.php` next to it is refused with exit code 3 and a message.
+- PHPUnit extensions (`<extensions>`, PHARs in the extension directory) run in php-strain's process. They are
+  bootstrapped as PHPUnit bootstraps them and see the run's start events once, before the first test, and its end
+  events once, at the end of the recording run and of the mutation phase's main process. Their requests to replace
+  PHPUnit's output are ignored, as php-strain prints none of it.
 
 ### Known limitations
 
-- PHPT tests, PHPUnit extensions and process isolation are currently refused (exit code 3); `#[Repeat]` and
-  `#[Retry]` are refused on PHPUnit 13.
+- PHPT tests, process isolation and PHPUnit extensions that require code coverage collection are currently refused
+  (exit code 3); `#[Repeat]` and `#[Retry]` are refused on PHPUnit 13.
 - Some mutants cannot be written as switches and are reported as `unsupported`. `ArrayItem`, `Catch_`, `Finally_`
   and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
   unsupported in the measured project, and others are unsupported in some positions.

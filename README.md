@@ -383,13 +383,39 @@ The test suite uses PHPUnit features php-strain does not support: processIsolati
 | | 10.5 | 11.5 | 12 | 13.5+ |
 |---|---|---|---|---|
 | PHPT tests | refused | refused | refused | refused |
-| PHPUnit extensions (`<extensions>`, a PHAR extension directory) | refused | refused | refused | refused |
+| PHPUnit extensions (`<extensions>`, a PHAR extension directory) | run in process | run in process | run in process | run in process |
+| an extension that requires code coverage collection | refused | refused | refused | refused |
 | `processIsolation="true"`, `#[RunInSeparateProcess]`, `#[RunTestsInSeparateProcesses]` (and the annotations up to 11) | refused | refused | refused | refused |
 | `#[RunClassInSeparateProcess]` | refused | refused | refused | runs in process, as PHPUnit 13 does |
 | `#[Repeat]`, `#[Retry]` | ignored, as PHPUnit 10–12 ignore them | ignored | ignored | refused (each data set is named) |
 
-Refusing PHPT tests, extensions and process isolation is a current limitation. Lifting it is planned and not
-implemented yet.
+Refusing PHPT tests, process isolation and extensions that require code coverage collection is a current
+limitation. Lifting it is planned and not implemented yet.
+
+PHPUnit extensions are bootstrapped as PHPUnit bootstraps them, with their parameters, after the bootstrap scripts
+(on PHPUnit 10.5, as there, also after the test suite is loaded, so a test file cannot use what an extension
+declares); PHARs in the configuration's extension directory are loaded first, as PHPUnit loads them. An extension that cannot
+be loaded or bootstrapped is a PHPUnit test runner warning, as in PHPUnit's own run. The extensions see the events
+of the run:
+
+- the start events PHPUnit's test runner emits before the first test (`TestRunner\Started`, `TestSuite\Sorted`,
+  `TestRunner\ExecutionStarted`), once, in the process that builds the suite: the recording run, and in the
+  mutation phase the main process, before its warm-up;
+- the events of every test, in the process that runs it: each mutant's process inherits the extensions, with their
+  state, from the main process;
+- the end events (`TestRunner\ExecutionFinished`, `TestRunner\Finished`), once, when the recording run or the
+  mutation phase's main process is done; never in a mutant's process.
+
+php-strain runs the classes of the suite one by one, so the `TestSuite\Started` and `TestSuite\Finished` events of
+the suites above the test classes (the configuration's and each `<testsuite>`) are not emitted, nor are
+`Application\Started` and `Application\Finished`. What an extension asks of PHPUnit's output (`replaceOutput()`,
+`replaceProgressOutput()`, `replaceResultOutput()`) changes nothing, because php-strain prints none of PHPUnit's
+output, and whatever an extension prints is discarded. php-strain collects no code coverage, so a suite with an
+extension that requires its collection is refused:
+
+```
+The test suite uses PHPUnit features php-strain does not support: the PHPUnit extension App\CoverageExtension, which requires code coverage collection. Leave them out of the PHPUnit configuration used for mutation testing.
+```
 
 These parts of the configuration are honoured as PHPUnit honours them:
 
@@ -432,8 +458,8 @@ exit code 2. Some cases where this matters:
   functions and polyfills (for example `thecodingmachine/safe` and the Symfony polyfills) are visible to the
   project's tests, as with any development tool installed in the same `vendor/`. Running the tool from a separate
   clone avoids both.
-- **Refused suites.** PHPT tests, PHPUnit extensions and process isolation are currently refused, as is
-  `#[Repeat]`/`#[Retry]` on PHPUnit 13. See the table above.
+- **Refused suites.** PHPT tests, process isolation and PHPUnit extensions that require code coverage collection
+  are currently refused, as is `#[Repeat]`/`#[Retry]` on PHPUnit 13. See the table above.
 - **Code outside of tests.** Mutants in code that runs only while files load, in data providers or in class-level
   hooks are `out-of-reach`: they are not run and not counted.
 - **Some mutants are `unsupported`**, see above. Infection counts them, so its scores can be lower or higher than
