@@ -30,6 +30,7 @@ declare(strict_types=1);
 // Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
 
 use Strain\Runtime\BaselineFailed;
+use Strain\Runtime\FallbackCommand;
 use Strain\Runtime\FallbackRecord;
 use Strain\Runtime\FallbackRunner;
 use Strain\Runtime\FallbackTests;
@@ -130,6 +131,13 @@ if ($missing !== []) {
 }
 if (RecordRun::opcacheEnabledForCli()) {
     $say("opcache is enabled for the CLI and could serve the original sources; run with -d opcache.enable_cli=0\n");
+    exit(3);
+}
+// Needs none of PHPUnit either: a path of the tool that no ini file can hold leaves no fallback run possible.
+require_once $runtime . 'FallbackCommand.php';
+$unusable = FallbackCommand::unusablePrependFile();
+if ($unusable !== null) {
+    $say("$unusable\n");
     exit(3);
 }
 

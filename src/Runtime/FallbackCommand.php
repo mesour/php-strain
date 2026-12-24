@@ -162,9 +162,17 @@ final class FallbackCommand
      * The auto_prepend_file of the running PHP, which this one replaces, is recorded by each job
      * (FallbackJob::$prependFile) and required by the prepend file after its own work.
      *
+     * Every PHP process of a fallback run reads the file when it starts, also while the mutation parent calls this again
+     * (a recording of the tests Reassignment moves) with fallback runs of other mutants alive: a file that already holds
+     * the content is left as it is, and one that does not is replaced whole (written beside it, then renamed over it), so
+     * that no process ever reads it half-written and runs without the prepend file, over the original sources.
+     *
+     * @param string $prependFile the prepend file to load; another one only for tests
      * @return string the directory to add to PHP_INI_SCAN_DIR
+     * @throws \RuntimeException when the directory or the file cannot be written, or the path of the prepend file cannot
+     *                           be written into an ini file
      */
-    public static function prepareIniDir(string $workDir): string
+    public static function prepareIniDir(string $workDir, string $prependFile = __DIR__ . '/fallback-prepend.php'): string
     {
         $dir = $workDir . '/fallback-ini';
         if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
@@ -172,14 +180,55 @@ final class FallbackCommand
         }
         // The worker's settings as well: PHPUnit passes no -d setting of its own process to the children it starts, and
         // this directory, the last one PHP scans, is read by them all.
-        $ini = 'auto_prepend_file="' . __DIR__ . '/fallback-prepend.php"' . "\n";
+        $ini = 'auto_prepend_file=' . self::iniString($prependFile) . "\n";
         foreach (self::WORKER_SETTINGS as $name => $value) {
             $ini .= "$name=$value\n";
         }
-        if (@file_put_contents($dir . '/strain.ini', $ini) !== strlen($ini)) {
-            throw new \RuntimeException("Cannot write $dir/strain.ini.");
+        $file = $dir . '/strain.ini';
+        if (@file_get_contents($file) === $ini) {
+            return $dir;
+        }
+        $tmp = $file . '.' . getmypid() . '.tmp';
+        if (@file_put_contents($tmp, $ini) !== strlen($ini) || !@rename($tmp, $file)) {
+            @unlink($tmp);
+            throw new \RuntimeException("Cannot write $file.");
         }
 
         return $dir;
+    }
+
+    /**
+     * Why the fallback runs of this copy of the tool cannot start (prepareIniDir() would refuse its path), or null; the
+     * worker checks it before any work and exits with 3, as for another unusable environment.
+     */
+    public static function unusablePrependFile(string $prependFile = __DIR__ . '/fallback-prepend.php'): ?string
+    {
+        try {
+            self::iniString($prependFile);
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        return null;
+    }
+
+    /**
+     * $value as a double-quoted string of an ini file that PHP reads back as it is: in one, \ escapes the next character
+     * and ${…} is replaced by a setting or an environment variable, so \, " and $ are escaped. No ini line can hold a line
+     * break or a NUL byte.
+     *
+     * @throws \RuntimeException for a value with a line break or a NUL byte
+     */
+    private static function iniString(string $value): string
+    {
+        if (strpbrk($value, "\n\r\0") !== false) {
+            throw new \RuntimeException(sprintf(
+                'php-strain cannot run fallback runs from %s: its path holds a line break or a NUL byte, which PHP cannot read'
+                . ' from an ini file. Install php-strain in a directory whose path has neither.',
+                json_encode(dirname($value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
+            ));
+        }
+
+        return '"' . strtr($value, ['\\' => '\\\\', '"' => '\\"', '$' => '\\$']) . '"';
     }
 }

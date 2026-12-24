@@ -248,7 +248,7 @@ Infection's other options do not exist here. There is no `--git-diff-filter` or 
 | 0 | the run finished and no minimum was missed |
 | 1 | the MSI or the covered code MSI is below the required minimum, or `--check-warm` found differences. The summary and the JSON report are still written |
 | 2 | the tests failed with no mutant active (`Baseline tests failed:` and the tests), a check of left-out tests failed, a step of the tool failed, or the recording run or the mutation phase ended early (an `exit()`, a fatal error, a signal). No scores are reported |
-| 3 | a missing extension, an invalid configuration file or command line (an invalid `--fallback` pattern included), no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused part of the suite (see below), or a work directory or report file that cannot be written |
+| 3 | a missing extension, an invalid configuration file or command line (an invalid `--fallback` pattern included), no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused part of the suite (see below), php-strain installed under a path with a line break or a NUL byte (no ini file can name its prepend file), or a work directory or report file that cannot be written |
 
 ## Reading the output
 

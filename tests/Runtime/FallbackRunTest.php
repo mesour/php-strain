@@ -693,6 +693,70 @@ final class FallbackRunTest extends TestCase
         }
     }
 
+    /**
+     * The ini file is read by every PHP process a fallback run starts, also while the mutation parent prepares it again
+     * for a recording of moved tests: one that already holds the content is left as it is, and a different one is
+     * replaced whole (written beside it, then renamed), never truncated in place.
+     */
+    public function testTheIniFileIsLeftAloneWhenUnchangedAndOtherwiseReplacedWhole(): void
+    {
+        $dir = FallbackCommand::prepareIniDir($this->tmp);
+        $ini = "$dir/strain.ini";
+        $content = (string) file_get_contents($ini);
+        touch($ini, 1_000_000);
+        clearstatcache();
+        $inode = fileinode($ini);
+
+        self::assertSame($dir, FallbackCommand::prepareIniDir($this->tmp));
+        clearstatcache();
+        self::assertSame([$inode, 1_000_000, $content], [fileinode($ini), filemtime($ini), file_get_contents($ini)]);
+
+        file_put_contents($ini, "auto_prepend_file=\"/elsewhere.php\"\n");
+        clearstatcache();
+        $inode = fileinode($ini);
+        FallbackCommand::prepareIniDir($this->tmp);
+        clearstatcache();
+        self::assertSame($content, file_get_contents($ini));
+        self::assertNotSame($inode, fileinode($ini), 'the file was rewritten in place');
+        self::assertSame(['strain.ini'], array_values(array_diff((array) scandir($dir), ['.', '..'])));
+    }
+
+    /**
+     * The path of the prepend file goes into the ini file as a quoted string that PHP reads back as it is, whatever
+     * characters it holds that mean something there (", $, ${…}, \, ;); one that no ini line can hold (a line break, a
+     * NUL byte) is refused with a message saying so, which the worker gives with exit 3 before any work.
+     */
+    public function testThePrependFilePathIsWrittenSoThatPhpReadsItBackOrRefused(): void
+    {
+        foreach (['/opt/a "quoted" dir/x.php', '/opt/${HOME}/$x/x.php', '/opt/back\\slash\\/x.php', '/opt/a;b=c/x.php', "/opt/it's/x.php"] as $path) {
+            $dir = FallbackCommand::prepareIniDir($this->tmp, $path);
+            self::assertSame($path, parse_ini_file("$dir/strain.ini", false, INI_SCANNER_NORMAL)['auto_prepend_file'] ?? null, $path);
+        }
+        foreach (["/opt/line\nbreak/x.php", "/opt/nul\0/x.php", "/opt/cr\r/x.php"] as $path) {
+            try {
+                FallbackCommand::prepareIniDir($this->tmp, $path);
+                self::fail('accepted ' . json_encode($path));
+            } catch (\RuntimeException $e) {
+                self::assertStringStartsWith('php-strain cannot run fallback runs from ', $e->getMessage());
+                self::assertStringContainsString('its path holds a line break or a NUL byte', $e->getMessage());
+                // The worker checks the same before any work, and exits with 3 on it.
+                self::assertSame($e->getMessage(), FallbackCommand::unusablePrependFile($path));
+            }
+        }
+        self::assertNull(FallbackCommand::unusablePrependFile());
+
+        // A copy of the worker and the runtime under such a path: the worker refuses before any work, with exit 3.
+        $copy = $this->tmp . "/line\nbreak";
+        mkdir("$copy/bin", 0777, true);
+        mkdir("$copy/src/Runtime", 0777, true);
+        copy(self::root() . '/bin/strain-worker', "$copy/bin/strain-worker");
+        foreach (glob(self::root() . '/src/Runtime/*.php') ?: [] as $file) {
+            copy($file, "$copy/src/Runtime/" . basename($file));
+        }
+        [$code, $out, $err] = self::php(["$copy/bin/strain-worker", 'record', self::project(), 'phpunit.xml', $this->tmp], ['-d', 'opcache.enable_cli=0']);
+        self::assertSame([3, '', FallbackCommand::unusablePrependFile("$copy/src/Runtime/fallback-prepend.php") . "\n"], [$code, $out, $err]);
+    }
+
     public function testTheHitsAreTheUnionOfTheHitFilesAndTheTimesComeFromTheLog(): void
     {
         $outDir = $this->tmp . '/left';
