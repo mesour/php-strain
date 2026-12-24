@@ -423,7 +423,7 @@ final class FallbackRunTest extends TestCase
         $other = '<testcase name="testB" class="T" time="0.1"/>';
 
         yield 'ended by a signal' => [['junit.xml' => $log($passing)], 9, 'tool-error', 'signal 9'];
-        yield 'error file of a process' => [['junit.xml' => $log($passing), 'error.77' => 'Cannot write x.'], 0, 'tool-error', 'Cannot write x.'];
+        yield 'error file of a process' => [['junit.xml' => $log($passing), 'error.77.0000004d' => 'Cannot write x.'], 0, 'tool-error', 'Cannot write x.'];
         yield 'no marker' => [['junit.xml' => $log($passing)], 0, 'tool-error', 'prepend file did not run', false];
         yield 'exit 0 with an unselected test' => [['junit.xml' => $log($passing, $other)], 0, 'tool-error', 'T::testB'];
         yield 'exit 1 with an unselected test' => [['junit.xml' => $log($failing, $other)], 1 << 8, 'tool-error', 'selected tests did not run'];
@@ -440,7 +440,7 @@ final class FallbackRunTest extends TestCase
         // The class's tests did not pass with no mutant: the caller names them as failing the baseline.
         yield 'exit 2 with only the suite of the selected class and no mutant' => [['junit.xml' => $log($classOnly)], 2 << 8, 'failed', 'ran no test of T', true, 0];
         yield 'exit 0 with only the suite of the selected class' => [['junit.xml' => $log($classOnly)], 0, 'tool-error', 'selected tests did not run'];
-        yield 'malformed hit file' => [['junit.xml' => $log($passing), 'hits.5.json' => '{"a": 1}'], 0, 'tool-error', 'hits.5.json', true, 0];
+        yield 'malformed hit file' => [['junit.xml' => $log($passing), 'hits.5.00000005.json' => '{"a": 1}'], 0, 'tool-error', 'hits.5.00000005.json', true, 0];
     }
 
     /** @param array<string, string> $files */
@@ -449,7 +449,7 @@ final class FallbackRunTest extends TestCase
     {
         $outDir = $this->tmp . '/left';
         mkdir($outDir);
-        foreach (($marker ? ['started.1' => ''] : []) + $files as $name => $content) {
+        foreach (($marker ? ['started.1.00000001' => ''] : []) + $files as $name => $content) {
             file_put_contents("$outDir/$name", $content);
         }
         $job = new FallbackJob($mutant === 0 ? 'record' : 'mutate', $mutant, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA']], '');
@@ -466,7 +466,7 @@ final class FallbackRunTest extends TestCase
         foreach ([0, 1 << 8, 2 << 8] as $waitStatus) {
             $outDir = $this->tmp . '/left-' . $waitStatus;
             mkdir($outDir);
-            touch("$outDir/started.1");
+            touch("$outDir/started.1.00000001");
             file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T" tests="1">'
                 . '<testcase name="testA" class="T" time="0.1"/></testsuite></testsuites>');
             $job = new FallbackJob('mutate', 1, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA', 'T::testC']], '');
@@ -479,14 +479,64 @@ final class FallbackRunTest extends TestCase
         }
     }
 
+    /**
+     * As the shared process, a fallback run fails on a risky test and on a warning unless the configuration file sets
+     * failOnRisky and failOnWarning itself (Infection adds them when they are missing): PHPUnit gets --fail-on-risky
+     * and --fail-on-warning then. The JUnit log shows such a test passing; PHPUnit's exit code 1 makes the run failed.
+     */
+    public function testARiskyTestOrAWarningFailsTheRunUnlessTheConfigurationAllowsIt(): void
+    {
+        $class = 'Fixture\TestsFallbackRisky\RiskyTest';
+        foreach (['testAssertsNothing', 'testWarns'] as $test) {
+            $run = $this->fallback($this->job('mutate', 0, 'phpunit.fallback-risky.xml', [$class => ["$class::$test"]]));
+            self::assertSame('failed', $run['result']['outcome'], $run['diagnostics']);
+            self::assertSame(1, $run['exit'], $run['diagnostics']);
+            self::assertSame(["$class::$test"], array_keys($run['result']['tests']));
+            self::assertStringContainsString('PHPUnit exited 1 with every selected test passing in its JUnit log', $run['result']['message']);
+            self::assertContains('--fail-on-risky', $run['command']['argv']);
+            self::assertContains('--fail-on-warning', $run['command']['argv']);
+
+            $run = $this->fallback($this->job('mutate', 0, 'phpunit.fallback-risky-allowed.xml', [$class => ["$class::$test"]]));
+            self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+            self::assertNotContains('--fail-on-risky', $run['command']['argv']);
+            self::assertNotContains('--fail-on-warning', $run['command']['argv']);
+        }
+    }
+
+    /**
+     * The files a process of the run leaves are named by its PID and a random part, so a PID the system gives again to
+     * a later child of the same run cannot replace an earlier child's file.
+     */
+    public function testTheFilesOfAProcessAreNamedByItsPidAndARandomPart(): void
+    {
+        $run = $this->fallback($this->job('record', 0, 'phpunit.isolation-method.xml', [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']]));
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        $names = array_map(basename(...), glob($run['outDir'] . '/{started,hits,error}.*', GLOB_BRACE) ?: []);
+        self::assertGreaterThanOrEqual(4, count($names), $run['diagnostics']);
+        foreach ($names as $name) {
+            self::assertMatchesRegularExpression('/^(?:started\.\d+\.[0-9a-f]{8}|hits\.\d+\.[0-9a-f]{8}\.json)$/D', $name);
+        }
+
+        // Two hit files of one PID are both read.
+        $outDir = $this->tmp . '/left';
+        mkdir($outDir);
+        touch("$outDir/started.7.0000000a");
+        file_put_contents("$outDir/hits.7.0000000a.json", '[5]');
+        file_put_contents("$outDir/hits.7.0000000b.json", '[9]');
+        file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T"><testcase name="testA" class="T" time="0.25"/></testsuite></testsuites>');
+        $result = FallbackResult::read(new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA']], ''), 0);
+        self::assertSame([5, 9], $result['hits'], $result['message']);
+    }
+
     public function testTheHitsAreTheUnionOfTheHitFilesAndTheTimesComeFromTheLog(): void
     {
         $outDir = $this->tmp . '/left';
         mkdir($outDir);
-        touch("$outDir/started.1");
-        file_put_contents("$outDir/hits.1.json", '[5, 3]');
-        file_put_contents("$outDir/hits.2.json", '[3, 9]');
-        file_put_contents("$outDir/hits.3.json.tmp", '[11]');
+        touch("$outDir/started.1.00000001");
+        file_put_contents("$outDir/hits.1.00000001.json", '[5, 3]');
+        file_put_contents("$outDir/hits.2.00000002.json", '[3, 9]');
+        file_put_contents("$outDir/hits.3.00000003.json.tmp", '[11]');
         file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T::testA"><testcase name="testA with data set #0" class="T" time="0.25"/>'
             . '<testcase name="testA with data set &quot;b&quot;" class="T" time="1.5"/></testsuite><testcase name="testC" class="T"/></testsuites>');
         $job = new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA', 'T::testC']], '');
@@ -505,9 +555,9 @@ final class FallbackRunTest extends TestCase
     {
         $outDir = $this->tmp . '/left';
         mkdir($outDir);
-        touch("$outDir/started.1");
-        file_put_contents("$outDir/hits.1.json", '[5, -2, 3]');
-        file_put_contents("$outDir/hits.2.json", '[-7, 3, -2]');
+        touch("$outDir/started.1.00000001");
+        file_put_contents("$outDir/hits.1.00000001.json", '[5, -2, 3]');
+        file_put_contents("$outDir/hits.2.00000002.json", '[-7, 3, -2]');
         file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T"><testcase name="testA" class="T" time="0.25"/>'
             . '<testcase name="testB" class="T" time="0.1"><skipped/></testcase></testsuite></testsuites>');
         $job = new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA', 'T::testB']], '');
@@ -529,7 +579,7 @@ final class FallbackRunTest extends TestCase
     {
         $outDir = $this->tmp . '/left';
         mkdir($outDir);
-        touch("$outDir/started.1");
+        touch("$outDir/started.1.00000001");
         file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T">'
             . '<testcase name="testA with data set &quot;x&quot; (repetition 1 of 2)" class="T" time="0.25"/>'
             . '<testcase name="testA with data set &quot;x&quot; (repetition 2 of 2)" class="T" time="0.5"/>'
@@ -693,7 +743,8 @@ final class FallbackRunTest extends TestCase
      */
     private static function pidsOf(array|false $files): array
     {
-        $pids = array_map(static fn (string $file): int => (int) substr($file, strrpos($file, '.') + 1), $files ?: []);
+        // <prefix>.<pid>[.<random part>]
+        $pids = array_map(static fn (string $file): int => (int) explode('.', basename($file))[1], $files ?: []);
         sort($pids);
 
         return $pids;

@@ -10,6 +10,9 @@ namespace Strain\Runtime;
  * starts for isolated tests: PHP_INI_SCAN_DIR, which they all inherit, gets one more directory, whose ini file sets
  * auto_prepend_file. PHPT tests are not reached: PHPUnit starts their processes with -d auto_prepend_file=.
  *
+ * Which issues of a passing test fail the run is decided as in the shared process: failOnRisky and failOnWarning are
+ * added as Infection adds them (see PhpUnitAdapter::failOnSetByInfection()), the rest follows the configuration.
+ *
  * PHP settings: a fallback process reads the same ini files as the worker (php.ini, PHPRC, PHP_INI_SCAN_DIR) and gets
  * the settings RunCommand starts every worker with (WORKER_SETTINGS), on the command line and, for the children
  * PHPUnit starts, which get no -d setting of its process, in the ini directory. Other -d settings are not passed on: PHP
@@ -51,6 +54,12 @@ final class FallbackCommand
             '--do-not-cache-result',
             '--no-coverage',
         );
+        // A risky test or a warning fails the run as it fails the shared process, which follows Infection: it adds
+        // failOnRisky="true" and failOnWarning="true" when the configuration file leaves them out. The other issues
+        // follow the configuration in both. --fail-on-risky and --fail-on-warning are options of PHPUnit 10.5 to 13.5.
+        foreach (PhpUnitAdapter::failOnSetByInfection($job->phpunitXml) as $name) {
+            $argv[] = '--fail-on-' . strtolower($name);
+        }
 
         $env = getenv();
         $env[self::JOB_ENV] = $jobFile;

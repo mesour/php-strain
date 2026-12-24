@@ -548,6 +548,24 @@ final class PhpUnitAdapter
     }
 
     /**
+     * The failOn* attributes Infection adds to the configuration file, set to true, when they are not there: of Risky
+     * and Warning, those the file does not have (both with no file, or one that cannot be read). The shared process
+     * (failingIssues()) and the fallback runs (FallbackCommand) both go by this.
+     *
+     * @return list<'Risky'|'Warning'>
+     */
+    public static function failOnSetByInfection(?string $configurationFile): array
+    {
+        $root = null;
+        if ($configurationFile !== null) {
+            $document = new \DOMDocument();
+            $root = @$document->load($configurationFile) ? $document->documentElement : null;
+        }
+
+        return array_values(array_filter(['Risky', 'Warning'], static fn (string $name): bool => $root === null || !$root->hasAttribute('failOn' . $name)));
+    }
+
+    /**
      * Which issues of a passing test make the run fail, as PHPUnit's exit code decides it when
      * Infection runs it: Infection adds failOnRisky="true" and failOnWarning="true" to phpunit.xml
      * when they are not there, everything else follows the configuration.
@@ -565,12 +583,8 @@ final class PhpUnitAdapter
             return ($all || $on) && !(method_exists($configuration, $off) && $configuration->$off());
         };
 
-        $root = null;
-        if ($configuration->hasConfigurationFile()) {
-            $document = new \DOMDocument();
-            $root = @$document->load($configuration->configurationFile()) ? $document->documentElement : null;
-        }
-        $setByInfection = static fn (string $name): bool => $root === null || !$root->hasAttribute('failOn' . $name);
+        $added = self::failOnSetByInfection($configuration->hasConfigurationFile() ? $configuration->configurationFile() : null);
+        $setByInfection = static fn (string $name): bool => in_array($name, $added, true);
 
         // PHPUnit 13 decides per trigger of a deprecation (its FailurePolicy): failOnDeprecation sets all of them,
         // failOn{Self,Direct,Indirect}Deprecation and their doNotFailOn* change one; one whose trigger is unknown

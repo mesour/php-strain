@@ -178,6 +178,28 @@ final class FallbackRecordTest extends TestCase
     }
 
     /**
+     * A risky fallback test (no assertion) and one that triggers a warning fail the baseline when the configuration
+     * leaves failOnRisky and failOnWarning out, as Infection adds them and the shared process follows it; with the
+     * configuration setting them to false, both are recorded as passing, as in the shared process.
+     */
+    public function testRiskyTestsAndWarningsFailAFallbackRunAsTheyFailTheSharedOne(): void
+    {
+        [$code, $out, $err] = $this->worker('phpunit.fallback-risky.xml');
+
+        self::assertSame(2, $code, "$out\n$err");
+        self::assertStringStartsWith("Baseline tests failed:\n", $err);
+        self::assertStringContainsString('Fixture\TestsFallbackRisky\RiskyTest::testAssertsNothing (in a separate PHPUnit process', $err);
+        self::assertStringContainsString('Fixture\TestsFallbackRisky\RiskyTest::testWarns (in a separate PHPUnit process', $err);
+        self::assertStringNotContainsString('testPasses', $err);
+        self::assertFileDoesNotExist($this->tmp . '/cache/recording.json');
+
+        $recording = $this->record('phpunit.fallback-risky-allowed.xml');
+        self::assertSame('process isolation', $recording['tests']['Fixture\TestsFallbackRisky\RiskyTest::testAssertsNothing']['fallback']);
+        self::assertSame('process isolation', $recording['tests']['Fixture\TestsFallbackRisky\RiskyTest::testWarns']['fallback']);
+        self::assertArrayNotHasKey('fallback', $recording['tests']['Fixture\TestsFallbackRisky\RiskyTest::testPasses']);
+    }
+
+    /**
      * Until the mutation phase runs fallback tests, a recording with any refuses to be mutated (exit 3) rather than
      * deciding their mutants without them.
      */

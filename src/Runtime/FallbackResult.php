@@ -8,8 +8,8 @@ namespace Strain\Runtime;
  * Reads what a fallback run left in its job's outDir, once its PHPUnit process has ended.
  *
  * - `tool-error`: the run cannot say what the tests did with the job's sources and mutant: PHPUnit ended by a signal,
- *   a process could not be set up or loaded a source past the tool (error.<pid>), no process ran the prepend file
- *   (no started.<pid>: the original sources ran), the JUnit log is unreadable, or it does not show the selected tests
+ *   a process could not be set up or loaded a source past the tool (error.<tag>), no process ran the prepend file
+ *   (no started.<tag>: the original sources ran), the JUnit log is unreadable, or it does not show the selected tests
  *   run (one missing, or one not selected), unless a selected test failed or a class's before-class method did; also
  *   a run exiting 0 with no JUnit log or with a failure in it, and one exiting non-zero with no JUnit log and no
  *   mutant active.
@@ -170,7 +170,7 @@ final class FallbackResult
             return $toolError($mismatch);
         }
 
-        return $result('failed', sprintf('PHPUnit exited %d with every selected test passing in its JUnit log.', $exit), $tests);
+        return $result('failed', sprintf('PHPUnit exited %d with every selected test passing in its JUnit log (an issue the run fails on, such as a risky test or a warning).', $exit), $tests);
     }
 
     /**

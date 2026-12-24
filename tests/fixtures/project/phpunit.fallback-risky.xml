@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tests with process isolation that pass with a risky test or a warning, the attributes left out: Infection adds failOnRisky and failOnWarning. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fallback-risky">
+            <directory>tests-fallback/risky</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>
