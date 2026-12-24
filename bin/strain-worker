@@ -72,8 +72,10 @@ foreach ($options as $name => $value) {
 }
 // Where the worker's own messages and progress go; checked first, so that even a usage error is reported there. The
 // descriptor is opened for each write and closed after it (php://fd/N opens a copy, at the lowest free number). One
-// copy opened here stays, for a write when no descriptor is free (the project used them all up); it sits on a low
-// number, below 10, which the fallback runs close before PHPUnit starts as they close N.
+// copy opened here stays, for a write when no descriptor is free (the project used them all up), but only where it
+// lands below 9: the fallback runs close 3 to 9 before PHPUnit starts (and set 0 to 2 themselves), and a copy on 10 or
+// above would reach their processes. A copy takes the lowest free number, so it is kept only when one of 0 to 8 is free
+// now (php://fd/N fails for a descriptor that is not open); without it, a write when no descriptor is free is lost.
 $say = static function (string $text): void {
     fwrite(STDERR, $text);
 };
@@ -83,16 +85,27 @@ if ($mode === 'mutate' && isset($options['report-fd'])) {
     if ($stream === false) {
         fwrite(STDERR, "Cannot write to the report descriptor {$options['report-fd']}.\n");
     } else {
-        $say = static function (string $text) use ($fd, $stream): void {
+        // $stream only showed that the descriptor can be written; closed, the spare copy below takes the number it had.
+        fclose($stream);
+        $lowFree = false;
+        for ($n = 0; $n < 9 && !$lowFree; $n++) {
+            $probe = @fopen('php://fd/' . $n, 'r');
+            $probe === false ? $lowFree = true : fclose($probe);
+        }
+        $spare = $lowFree ? @fopen('php://fd/' . $fd, 'w') : false;
+        $say = static function (string $text) use ($fd, $spare): void {
             $copy = @fopen('php://fd/' . $fd, 'w');
             if ($copy === false) {
-                fwrite($stream, $text);
+                if ($spare !== false) {
+                    fwrite($spare, $text);
+                }
 
                 return;
             }
             fwrite($copy, $text);
             fclose($copy);
         };
+        unset($n, $probe, $lowFree, $spare);
     }
     $optionsValid = $optionsValid && $stream !== false;
     unset($fd, $stream);

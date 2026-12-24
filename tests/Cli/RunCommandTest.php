@@ -537,11 +537,45 @@ final class RunCommandTest extends TestCase
 
     /**
      * A fallback run's PHPUnit processes (PHPUnit's own and its child for an isolated test) do not have the report
-     * descriptor of the mutation run: the worker has it on descriptor 9 and on one copy below 10, and nothing that a
-     * fallback test's process descends from passes it on. That holds for the fallback runs of the mutants (forked, phpunit.fallback-mutate.xml)
-     * and for the recording of a test the mutation phase moves to the fallback run (proc_open, phpunit.warm.xml).
+     * descriptor of the mutation run: the worker has it on descriptor 9 and, when one of the descriptors below 9 is free
+     * at its start, on one copy below 9; nothing that a fallback test's process descends from passes either on. That
+     * holds for the fallback runs of the mutants (forked, phpunit.fallback-mutate.xml) and for the recording of a test
+     * the mutation phase moves to the fallback run (proc_open, phpunit.warm.xml), whatever descriptors the run inherits.
      */
     public function testTheReportDescriptorNeverReachesAFallbackRun(): void
+    {
+        $this->assertTheReportReachesNoFallbackRun(null);
+    }
+
+    /**
+     * With descriptors 3 to 8 already open when bin/strain starts (inherited, as on CI), the worker keeps no copy of the
+     * report, as the copy would land on 10 or above, which the fallback runs do not close: the report reaches no
+     * fallback run, and the run ends as usual.
+     */
+    public function testTheReportReachesNoFallbackRunWhenTheLowDescriptorsAreTaken(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to see which descriptors are open');
+        }
+        $held = [];
+        try {
+            while (array_diff(range(3, 8), self::openDescriptors()) !== []) {
+                $handle = fopen('/dev/null', 'r');
+                self::assertIsResource($handle);
+                $held[] = $handle;
+                self::assertLessThan(64, count($held), 'cannot fill descriptors 3 to 8');
+            }
+            $this->assertTheReportReachesNoFallbackRun(false);
+        } finally {
+            array_map(fclose(...), $held);
+        }
+    }
+
+    /**
+     * @param bool|null $copy whether the worker must keep its copy of the report below 9; null = either, as the
+     *                        descriptors this process inherited decide
+     */
+    private function assertTheReportReachesNoFallbackRun(?bool $copy): void
     {
         if (!is_dir('/proc/self')) {
             self::markTestSkipped('needs /proc to look at the descriptors of the processes');
@@ -569,14 +603,27 @@ final class RunCommandTest extends TestCase
             }
             self::assertNotSame([], $outside, $config);
             foreach ($outside as $fds) {
-                self::assertStringStartsWith('pipe:', (string) $fds['report'], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
-                // Descriptor 9, and the copy the worker keeps for a write when none is free, below 10.
-                self::assertCount(2, $fds['inWorker'], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
-                self::assertSame('9', $fds['inWorker'][1], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
-                self::assertLessThan(9, (int) $fds['inWorker'][0], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
-                self::assertSame([], $fds['leaked'], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
+                $what = "$config: " . json_encode($fds, JSON_THROW_ON_ERROR);
+                self::assertStringStartsWith('pipe:', (string) $fds['report'], $what);
+                self::assertSame([], $fds['leaked'], $what);
+                // Descriptor 9, and the copy the worker keeps for a write when none is free, if any, below 9.
+                self::assertContains('9', $fds['inWorker'], $what);
+                $copies = array_values(array_diff($fds['inWorker'], ['9']));
+                self::assertLessThanOrEqual(1, count($copies), $what);
+                foreach ($copies as $fd) {
+                    self::assertLessThan(9, (int) $fd, $what);
+                }
+                if ($copy !== null) {
+                    self::assertSame($copy, $copies !== [], $what);
+                }
             }
         }
+    }
+
+    /** @return list<int> the descriptors open in this process */
+    private static function openDescriptors(): array
+    {
+        return array_map('intval', array_map(basename(...), glob('/proc/self/fd/*') ?: []));
     }
 
     /** A worker ended by a signal is named, with exit code 2. */
@@ -660,17 +707,44 @@ final class RunCommandTest extends TestCase
     /**
      * A mutation phase that fails once its warm-up has used up every descriptor (the worker can open nothing, also not
      * the copy of its report descriptor it opens for each write) still says why: the worker writes over the one copy it
-     * keeps for that. Which class PHPUnit then cannot load differs by major.
+     * keeps for that. Which class PHPUnit then cannot load differs by major. The worker keeps that copy only below 9,
+     * that is when one of descriptors 0 to 8 is free at its start; with 3 to 8 taken (inherited, as on CI) it keeps
+     * none, and the message may be lost (it still comes when a descriptor is free again by the time it is written), as
+     * the README says: the run still ends with exit code 2 either way.
      */
     public function testAFailureWithNoFreeDescriptorIsStillReported(): void
     {
         $dir = $this->tmp . '/project';
         $this->linkProject($dir, 'phpunit.php-output.xml');
+        $run = fn (): array => $this->strain(['--no-progress'], $dir, ['FIXTURE_PHP_OUTPUT_END' => 'exhaust']);
+        $reported = static function (array $result, bool $mayBeLost): void {
+            [$code, $out, $err] = $result;
+            self::assertSame([2, ''], [$code, $out], $err);
+            if (!$mayBeLost || $err !== '') {
+                self::assertMatchesRegularExpression('/^Mutation run failed: \S.*\n\z/', $err);
+            }
+        };
 
-        [$code, $out, $err] = $this->strain(['--no-progress'], $dir, ['FIXTURE_PHP_OUTPUT_END' => 'exhaust']);
+        if (!is_dir('/proc/self')) {
+            // Which descriptors the worker inherits cannot be seen: the message may be lost.
+            $reported($run(), true);
+            self::markTestIncomplete('needs /proc to tell whether the worker keeps its copy of the report');
+        }
+        // bin/strain and its worker inherit this process's descriptors.
+        $reported($run(), array_diff(range(3, 8), self::openDescriptors()) === []);
 
-        self::assertSame([2, ''], [$code, $out], $err);
-        self::assertMatchesRegularExpression('/^Mutation run failed: \S.*\n\z/', $err);
+        $held = [];
+        try {
+            while (array_diff(range(3, 8), self::openDescriptors()) !== []) {
+                $handle = fopen('/dev/null', 'r');
+                self::assertIsResource($handle);
+                $held[] = $handle;
+                self::assertLessThan(64, count($held), 'cannot fill descriptors 3 to 8');
+            }
+            $reported($run(), true);
+        } finally {
+            array_map(fclose(...), $held);
+        }
     }
 
     /** @param list<string> $args */

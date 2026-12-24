@@ -90,7 +90,8 @@ Nothing has been released yet; this section describes the tool as it stands, as 
 
 - A console summary and a JSON report in the shape of Infection's `logs.json`.
 - The mutation phase runs with its standard streams on `/dev/null` and reports over descriptor 9, which the
-  fallback runs close before PHPUnit starts, with one copy on a lower number for a write when no descriptor is free.
+  fallback runs close before PHPUnit starts, with one copy below 9 for a write when no descriptor is free (none when
+  descriptors 3 to 8 are all open at its start; such a write can then be lost).
   So nothing the project prints (PHP's display and log of errors, `error_log()`, the tests' writes to `STDOUT` and
   `STDERR`, subprocesses) reaches the output, on every PHP configuration. The tests keep the streams open, as in
   PHPUnit's own run, and PHP's configuration is the project's own in the recording run and the mutation phase (apart
@@ -108,7 +109,7 @@ Nothing has been released yet; this section describes the tool as it stands, as 
   was about 3× slower than Infection (see the README's Performance section). A suite with a PHPUnit extension that
   requires code coverage collection runs wholly in fallback runs, each collecting coverage.
 - The `-d` settings of `php -d … bin/strain` reach neither the workers nor the fallback processes; ini files do.
-- Tests in php-strain's own process inherit the report descriptor 9 and its copy.
+- Tests in php-strain's own process inherit the report descriptor 9 and its copy, if any.
 - Some mutants cannot be written as switches and are reported as `unsupported`. `ArrayItem`, `Catch_`, `Finally_`
   and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
   unsupported in the measured project, and others are unsupported in some positions.

@@ -692,9 +692,12 @@ exit code 2. Some cases where this matters:
 - **PHPT tests are excluded.** They are not run, and a mutant only they reach is `uncovered`.
 - **`-d` settings do not reach the tests.** `php -d … vendor/bin/strain` passes its `-d` settings to no worker and no
   fallback process; use an ini file.
-- **The report descriptor.** The mutation phase reports over descriptor 9, and keeps one copy of it on a lower
-  number for a write when no descriptor is free. The tests in php-strain's own process inherit both (a fallback run's
-  processes do not). A test that writes to either without opening it writes into php-strain's output.
+- **The report descriptor.** The mutation phase reports over descriptor 9. When one of the descriptors 0 to 8 is free
+  as it starts, it also keeps one copy of it there, for a write when no descriptor is free; when php-strain was
+  started with descriptors 3 to 8 all open, it keeps none, and a message it has to write once the tests have used up
+  every descriptor can be lost (the run still ends with exit code 2). The tests in php-strain's own process inherit
+  descriptor 9 and the copy (a fallback run's processes get neither). A test that writes to either without opening it
+  writes into php-strain's output.
 - **Code outside of tests.** Mutants in code that runs only while files load, in data providers or in class-level
   hooks of a class with tests in php-strain's process are `out-of-reach`: they are not run and not counted. The
   class-level hooks of a class whose tests all are fallback tests run only in its fallback runs, so what they reach
