@@ -562,6 +562,45 @@ final class FallbackRunTest extends TestCase
     }
 
     /**
+     * A run in mutate mode ends by itself after the job's alarm, with no one to kill it: PHPUnit's process by SIGALRM,
+     * and the child it started for the isolated test, which sleeps, by its own alarm.
+     */
+    public function testARunEndsByItsOwnAlarmWithNoOneToKillIt(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to see whether the test\'s process is gone');
+        }
+        $class = 'Fixture\TestsFallbackMutate\IsolatedClassTest';
+        $hooks = $this->tmp . '/hooks';
+        mkdir($hooks);
+        $job = $this->job('mutate', 1, 'phpunit.fallback-mutate.xml', [$class => ["$class::testTwice"]]) + ['alarm' => 1];
+        $sleep = static fn (array $env): array => [
+            'FIXTURE_FALLBACK_DIR' => $hooks,
+            'FIXTURE_FALLBACK_MODE' => 'sleep',
+            'FIXTURE_FALLBACK_TEST' => 'IsolatedClassTest::testTwice',
+            'FIXTURE_FALLBACK_IDS' => '1',
+        ] + $env;
+
+        $started = hrtime(true);
+        $run = $this->fallback($job, editEnv: $sleep);
+
+        self::assertSame(SIGALRM, $run['signal'], $run['diagnostics']);
+        // The test sleeps for 120 s.
+        self::assertLessThan(60.0, (hrtime(true) - $started) / 1e9);
+        self::assertSame(1, FallbackJob::fromFile($job['outDir'] . '.job.json')->alarm);
+        $pids = @file($hooks . '/fallback.1.IsolatedClassTest::testTwice', FILE_IGNORE_NEW_LINES) ?: [];
+        self::assertCount(1, $pids, $run['diagnostics']);
+        $test = (int) $pids[0];
+        self::assertNotSame($run['pid'], $test, 'the test runs in a child of PHPUnit\'s process');
+        // Its alarm comes a little after that of PHPUnit's process, which started before it.
+        $deadline = hrtime(true) + 30_000_000_000;
+        while (self::alive($test) && hrtime(true) < $deadline) {
+            usleep(10_000);
+        }
+        self::assertFalse(self::alive($test), 'the test\'s process is still running');
+    }
+
+    /**
      * A process a test forks inherits the prepend file's shutdown function: what it writes is named by its own PID, so
      * it does not replace the file of the process it was forked from.
      */
@@ -763,6 +802,8 @@ final class FallbackRunTest extends TestCase
         return [
             'result' => $result,
             'exit' => $status['exitcode'],
+            'signal' => $status['signaled'] ? $status['termsig'] : null,
+            'pid' => $status['pid'],
             'outDir' => $job['outDir'],
             'prependFile' => $prependFile,
             'command' => $command,
@@ -825,6 +866,14 @@ final class FallbackRunTest extends TestCase
         sort($pids);
 
         return $pids;
+    }
+
+    /** Whether a process runs (a zombie, ended but not yet reaped, does not). */
+    private static function alive(int $pid): bool
+    {
+        $stat = @file_get_contents("/proc/$pid/stat");
+
+        return $stat !== false && preg_match('/\) (\S)/', $stat, $m) === 1 && $m[1] !== 'Z';
     }
 
     private static function project(): string

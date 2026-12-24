@@ -24,6 +24,9 @@ final class FallbackJob
      * @param array<string, list<string>|null> $tests test class => its selected test ids (a test id of a method selects
      *                                                each of its data sets), null = the whole class
      * @param string|null $prependFile null = this PHP's auto_prepend_file
+     * @param int $alarm in mutate mode, the seconds after which every PHP process of the run ends itself by SIGALRM,
+     *                   counted from when the prepend file runs in it (pcntl_alarm(), where pcntl is loaded); 0 = never.
+     *                   It bounds a run whose worker is gone, which can no longer kill it (FallbackRunner::start()).
      */
     public function __construct(
         public readonly string $mode,
@@ -34,6 +37,7 @@ final class FallbackJob
         public readonly string $phpunitXml,
         public readonly array $tests,
         ?string $prependFile = null,
+        public readonly int $alarm = 0,
     ) {
         $this->prependFile = $prependFile ?? (string) ini_get('auto_prepend_file');
     }
@@ -56,7 +60,8 @@ final class FallbackJob
         $valid = is_array($data)
             && in_array($data['mode'] ?? null, ['record', 'mutate'], true)
             && is_int($data['mutant'] ?? null)
-            && is_array($data['tests'] ?? null);
+            && is_array($data['tests'] ?? null)
+            && is_int($data['alarm'] ?? null) && $data['alarm'] >= 0;
         foreach (['mapFile', 'outDir', 'projectDir', 'phpunitXml', 'prependFile'] as $key) {
             $valid = $valid && is_string($data[$key] ?? null);
         }
@@ -76,6 +81,7 @@ final class FallbackJob
             $data['phpunitXml'],
             $data['tests'],
             $data['prependFile'],
+            $data['alarm'],
         );
     }
 }

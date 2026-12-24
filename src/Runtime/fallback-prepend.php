@@ -5,9 +5,9 @@ declare(strict_types=1);
 // The auto_prepend_file of a fallback run (see FallbackCommand), loaded by every PHP process of the run before
 // anything of the project: PHPUnit's own and each child PHPUnit starts for an isolated test. With the job the
 // environment variable STRAIN_FALLBACK_JOB names, it makes PHP load the job's variant of the compiled sources and sets
-// the active mutant, then creates <outDir>/started.<tag>; at the end of the process, in record mode, it writes the
-// mutants (N) and probes (-P) the process reached to <outDir>/hits.<tag>.json. The tag is the PID of the process that
-// writes the file and 8 random hex digits: a PID the system gives again to a later child of the run must not replace a
+// the active mutant (in mutate mode arming the job's alarm), then creates <outDir>/started.<tag>; at the end of the
+// process, in record mode, it writes the mutants (N) and probes (-P) the process reached to <outDir>/hits.<tag>.json.
+// The tag is the PID of the process that writes the file and 8 random hex digits: a PID the system gives again to a later child of the run must not replace a
 // file of an earlier one, nor a process a test forks (it inherits the shutdown function) a file of its parent. What
 // keeps it from doing that (an unreadable job or map, opcache on for the CLI, a source loaded past it) is written to
 // <outDir>/error.<tag> when the job names outDir, and to stderr; a process it cannot set up ends with exit code 2
@@ -72,6 +72,11 @@ if ((string) getenv('STRAIN_FALLBACK_JOB') !== '') {
         }
         \Strain\Runtime\SourceInterceptor::enable($map);
         \Strain\Runtime\M::$id = $job->mutant;
+        // A run whose worker is gone still ends: PHPUnit's process and each child it starts, by its own alarm. The
+        // worker kills the run at its deadline, before any of them (see FallbackRunner::start()).
+        if ($job->mode === 'mutate' && $job->alarm > 0 && function_exists('pcntl_alarm')) {
+            pcntl_alarm($job->alarm);
+        }
 
         register_shutdown_function(static function () use ($job, $tag): void {
             $bypassed = \Strain\Runtime\SourceInterceptor::bypassed();
