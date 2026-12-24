@@ -384,22 +384,29 @@ A mutant is decided by its other tests first, in a child of the warm process as 
 `error` there are final. Only when those tests let it escape do its fallback tests run: one PHPUnit process per test
 class (the class's fallback tests that reach the mutant, with the tests they depend on), one class after another,
 cheapest first, until one fails (`killed`); when all pass, the mutant has `escaped`. A mutant that only fallback
-tests reach runs them right away. The state is the one the same tests give in the shared process, with one
-exception: a mutant that makes PHPUnit's own process end by a signal (a crash) ends the run with exit code 2, where a
-child of the warm process would count it as `killed`.
+tests reach runs them right away. The state is the one the same tests give in the shared process. That holds also
+when a mutant makes PHPUnit's own process of a fallback run end by a signal, as it does for a child of the warm
+process: a crash is `killed`, and a SIGKILL that php-strain did not send (for example the system's out-of-memory
+killer's) is `error`.
 
 What a fallback run costs: a new PHP and PHPUnit process, with the bootstrap and the building of the whole suite
 (data providers included), for every class and every mutant that gets that far: typically a few hundred
 milliseconds each, where a child of the warm process takes milliseconds. Each such process takes one of the
 `--threads` slots. Its time limit follows the same rule as a child's, from the recorded time of the class's fallback
 tests, which includes the start of their processes: five times that plus 1 s, at most `timeout`. At the limit the
-whole process group is killed, PHPUnit's own children for isolated tests and whatever a test started included, and
-the mutant has timed out; with two or more threads, a class that timed out although it fits in its limit runs once
-more at the end, alone. A fallback run that cannot say what its tests did (for example a test of the recording that
+whole process group is killed, PHPUnit's own children for isolated tests and whatever a test started included (but a
+process that put itself into a session or process group of its own, such as a daemonizing server), and the mutant
+has timed out; with two or more threads, a class that timed out although it fits in its limit runs once more at the
+end, alone. Should php-strain itself be gone by then (killed, or out of memory), each PHP process of the run ends
+itself by an alarm 5 s past the limit, where the `pcntl` extension is loaded. A fallback run that cannot say what its tests did (for example a test of the recording that
 PHPUnit no longer finds) ends the run with exit code 2 and a message naming the files with PHPUnit's output.
 
 Mutants in code that only a bootstrap script or a data provider reaches stay `out-of-reach`, also when the tests
 around them are fallback tests: every PHPUnit process runs that code again while it starts, outside of any test.
+What it reaches there counts for no fallback test, the probes of the non-precise mode too (the recording keeps them
+as `outsideProbes`, from one PHPUnit process that lists the tests and runs none). Code that the class-level hooks of
+a fallback class (`setUpBeforeClass()`, `tearDownAfterClass()`) reach runs in that class's fallback runs and is
+decided by them.
 
 PHPT tests take no part in mutation testing: PHPUnit starts the process of a PHPT test with
 `-d auto_prepend_file=`, so it cannot be made to run the compiled sources, and it would pass with any mutant. They
@@ -496,7 +503,16 @@ exit code 2. Some cases where this matters:
   PHPUnit extensions that require code coverage collection are refused. See the table above.
 - **PHPT tests are excluded.** They are not run, and a mutant only they reach is `uncovered`.
 - **Code outside of tests.** Mutants in code that runs only while files load, in data providers or in class-level
-  hooks are `out-of-reach`: they are not run and not counted.
+  hooks of the tests that run in php-strain's process are `out-of-reach`: they are not run and not counted. The
+  class-level hooks of a fallback class run in its fallback runs, so what they reach is run and decided there.
+- **Code reached both outside of tests and by a fallback test.** A mutant that the bootstrap or a data provider
+  reaches stays `out-of-reach` even when a fallback test's body reaches it too: a fallback test's process reaches
+  both, and what the bootstrap and the data providers reach is left out of it. In the non-precise mode a probe hit
+  both ways counts as not hit by the fallback test, so such a mutant that no test reaches is `uncovered`, not
+  `escaped`.
+- **Daemonizing processes outlive a fallback run.** At its limit, and when it ends, a fallback run's whole process
+  group is killed. A process a test started that put itself into a session or process group of its own (a
+  daemonizing server) is not in it and keeps running.
 - **Some mutants are `unsupported`**, see above. Infection counts them, so its scores can be lower or higher than
   php-strain's for the same code.
 - **Baselined issues on continuation lines.** Take a statement that spans several lines in a mutated source file.

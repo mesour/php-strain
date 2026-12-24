@@ -67,7 +67,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Some mutants cannot be written as switches and are reported as `unsupported`. `ArrayItem`, `Catch_`, `Finally_`
   and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
   unsupported in the measured project, and others are unsupported in some positions.
-- Mutants in code that runs only while files load, in data providers or in class-level hooks are `out-of-reach`.
+- Mutants in code that runs only while files load, in data providers or in class-level hooks of tests that run in
+  php-strain's process are `out-of-reach`, also when a fallback test reaches them too. The class-level hooks of a
+  fallback class run in its fallback runs.
+- A process a fallback test started that put itself into a session or process group of its own outlives the run.
 - The configuration file must be in the project root, and the project's autoloader must be `vendor/autoload.php`
   (a custom Composer `vendor-dir` is not supported).
 - Tested only on Linux (in Docker); never run natively on macOS. Windows is not supported.
