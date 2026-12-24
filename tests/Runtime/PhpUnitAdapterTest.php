@@ -666,7 +666,7 @@ final class PhpUnitAdapterTest extends TestCase
         foreach ([
             'phpunit.order-defects-without-history.xml' => 'Tests cannot be ordered by defects because recording of the test run history is disabled',
             'phpunit.test-index-without-cache-directory.xml' => 'Cannot cache the test index because no cache directory is configured',
-            // Which settings are off depends on the PHP that runs the tests; the container's is not one for development.
+            // Which settings are off depends on the PHP that runs the tests; the scenario's memory_limit always is.
             'phpunit.php-development-check.xml' => 'PHP is not configured for development: ',
         ] as $config => $warning) {
             self::assertStringStartsWith(
@@ -680,7 +680,7 @@ final class PhpUnitAdapterTest extends TestCase
     /**
      * PHPUnit 13's runner warnings about the configuration are reported in the order PHPUnit 13 emits them. It warns once
      * per PHP setting that is not one for development, so how many there are depends on the PHP that runs the tests
-     * (memory_limit alone with no php.ini; display_errors, error_reporting, zend.assertions and more with php.ini-production).
+     * (the pinned memory_limit alone with no php.ini; display_errors, error_reporting, zend.assertions and more with php.ini-production).
      */
     public function testPhpunit13WarningsAboutTheConfigurationComeInPhpunitsOrder(): void
     {
@@ -1260,8 +1260,10 @@ final class PhpUnitAdapterTest extends TestCase
 
         // With no error_log PHP logs to stderr under log_errors=On (php.ini-production), and displays on stdout under
         // display_errors=On (no php.ini), where the adapter must keep anything printed while the suite is built from.
+        // memory_limit is pinned because PHPUnit 13's check of the PHP configuration warns about a limited one, and
+        // which PHP runs the tests decides the default (128M with no php.ini in the image, -1 on GitHub's runners).
         $process = proc_open(
-            [PHP_BINARY, '-d', 'log_errors=1', '-d', 'error_log=' . $logFile, $script],
+            [PHP_BINARY, '-d', 'log_errors=1', '-d', 'error_log=' . $logFile, '-d', 'memory_limit=128M', $script],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             $project,
