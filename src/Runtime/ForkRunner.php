@@ -149,7 +149,8 @@ final class ForkRunner
     /**
      * @param list<array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>, fallback?: list<array{class: string, tests: list<string>}>, fallbackTimeouts?: list<float>, fallbackRecorded?: list<float>}> $toRun from
      *        MutationPlan; `recorded` (seconds) lets a timed-out mutant run once more alone, see the class
-     * @param callable(int $id, string $state): void $onResult called in the parent once per mutant, with its final state
+     * @param callable(int $id, string $state, bool $inFallback): void $onResult called in the parent once per mutant, with
+     *        its final state and whether a fallback run decided it (the stage that gave the state was a fallback class)
      * @return array<int, string> id => killed|escaped|timeout|error
      * @throws RuntimeException when the planned tests are not in this process's suite, the tool failed in a child
      *                          or a fallback run, or a check did not pass and its tests could not move to the fallback run
@@ -228,7 +229,7 @@ final class ForkRunner
             $stages = []; // [mutant id, fallback class] waiting for a slot, after the shared tests let the mutant escape
             $reruns = []; // [mutant id, stage] timed out, waiting to run again alone, in the order they timed out
             $rerun = []; // mutant id => the stage re-run (-1: its shared tests) once its re-run started
-            $held = []; // mutant id => its final state, not reported while a check is open
+            $held = []; // mutant id => [its final state, decided by a fallback run], not reported while a check is open
             while ($queued !== [] || $next < count($order) || $stages !== [] || $this->live !== [] || $reruns !== []) {
                 while ($queued !== [] && count($this->live) < $this->jobs && $this->liveChecks() < $checkJobs) {
                     $this->spawn(array_shift($queued));
@@ -281,7 +282,7 @@ final class ForkRunner
                             isset($rerun[$id]) ? array_unshift($reruns, [$id, $then]) : $stages[] = [$id, $then];
                             continue;
                         }
-                        $held[$id] = $state;
+                        $held[$id] = [$state, $stage !== null];
                     }
                 }
 
@@ -325,9 +326,9 @@ final class ForkRunner
                     }
                 }
                 if ($open === []) {
-                    foreach ($held as $id => $state) {
+                    foreach ($held as $id => [$state, $inFallback]) {
                         $results[$id] = $state;
-                        $onResult($id, $state);
+                        $onResult($id, $state, $inFallback);
                     }
                     $held = [];
                 }

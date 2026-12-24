@@ -16,9 +16,9 @@ namespace Strain\Runtime;
  * The process is forked from the caller and becomes the leader of a session of its own (posix_setsid()), so that every
  * process it starts (PHPUnit's children for isolated tests, whatever a test starts) can be killed with it: a SIGKILL to
  * the negative pid reaches its whole process group. Before it runs PHPUnit it closes the descriptors 3 to 9 it inherited
- * (the worker's report descriptor and the verdict sockets of other children among them; PHP cannot close a descriptor
- * by number, so a /bin/sh in between does it, replaced by PHP with exec) and puts its standard streams on /dev/null and
- * the two output files.
+ * (the worker's report descriptor, 9 under bin/strain, and the verdict sockets of other children among them; PHP cannot
+ * close a descriptor by number, so a /bin/sh in between does it, replaced by PHP with exec; dash, a common /bin/sh, names
+ * descriptors 0 to 9 only) and puts its standard streams on /dev/null and the two output files.
  */
 final class FallbackRunner
 {

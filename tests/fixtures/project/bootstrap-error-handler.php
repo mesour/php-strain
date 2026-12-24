@@ -13,3 +13,19 @@ set_error_handler(static function (int $level, string $message, string $file, in
 
     return false;
 });
+
+// With FIXTURE_PHP_OUTPUT_SHUTDOWN (phpunit.php-output.xml), a shutdown function of the project's, registered before
+// PHPUnit registers any: it appends "ran" to that file and, with FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT, calls exit() with it.
+if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN') !== false) {
+    $pid = getmypid();
+    register_shutdown_function(static function () use ($pid): void {
+        if (getmypid() !== $pid) {
+            return;
+        }
+        file_put_contents((string) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN'), "ran\n", FILE_APPEND);
+        if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT') !== false) {
+            exit((int) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT'));
+        }
+    });
+    unset($pid);
+}

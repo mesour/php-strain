@@ -12,6 +12,17 @@ use Strain\Cli\RunCommand;
  */
 final class RunCommandTest extends TestCase
 {
+    /** The tests of phpunit.fallback-mutate.xml with process isolation, in the order of the recording. */
+    private const FALLBACK_MUTATE_ISOLATED = [
+        'Fixture\\TestsFallbackMutate\\IsolatedClassTest::testAdd',
+        'Fixture\\TestsFallbackMutate\\IsolatedClassTest::testIsNegative',
+        'Fixture\\TestsFallbackMutate\\IsolatedClassTest::testTwice',
+        'Fixture\\TestsFallbackMutate\\IsolatedClassTest::testCountdown',
+        'Fixture\\TestsFallbackMutate\\IsolatedClassTest::testPrevious',
+        'Fixture\\TestsFallbackMutate\\IsolatedMethodTest::testIsNegativeAtZero',
+        'Fixture\\TestsFallbackMutate\\IsolatedMethodTest::testTwice',
+    ];
+
     private string $tmp = '';
     private string $stdout = '';
     private string $stderr = '';
@@ -63,8 +74,8 @@ final class RunCommandTest extends TestCase
     }
 
     /**
-     * A test that fails its check after the warm-up moves to the fallback run: the output names it with its reason, and
-     * the run ends with its summary.
+     * A test that fails its check after the warm-up moves to the fallback run: the output names it with its reason, as
+     * does fallback.json, written from the recording the mutation phase rewrote, and the run ends with its summary.
      */
     public function testATestFailingItsCheckAfterTheWarmUpMovesToTheFallbackRun(): void
     {
@@ -79,7 +90,12 @@ final class RunCommandTest extends TestCase
             $this->stderr,
         );
         self::assertStringContainsString('Mutation Score Indicator', $this->stdout);
+        self::assertStringNotContainsString('Fallback run: ', $this->stdout);
         self::assertFileExists($this->tmp . '/report.json');
+        self::assertSame(
+            ['Fixture\TestsWarm\WarmTest::testAddRegistersOnce' => 'fails when run again in the same process'],
+            $this->fallbackJson()['tests'],
+        );
     }
 
     /** A warm-up that fails with no mutant active leaves no summary and no report behind. */
@@ -340,8 +356,259 @@ final class RunCommandTest extends TestCase
     {
         self::assertSame(3, $this->runCli(['--bogus']));
         self::assertStringContainsString('[--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm]', $this->stderr);
+        self::assertStringContainsString(' [--check-warm] [--fallback=PATTERN]... [--fallback-all] [--fallback-record=test|class] [--show-fallback]' . "\n", $this->stderr);
         self::assertSame(3, (new RunCommand(null, $this->capture(...), $this->tmp))->run([]));
         self::assertStringContainsString('infection.json5', $this->stderr);
+    }
+
+    /**
+     * The tests the recording puts in the fallback run are counted by reason before the mutation phase, the mutants a
+     * fallback run decided are counted in the summary, and <work dir>/fallback.json names both (phpunit.fallback-mutate.xml:
+     * seven tests with process isolation). The states are those of FallbackRunTest.
+     */
+    public function testFallbackTestsAreCountedNamedAndWrittenToFallbackJson(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->fallbackProject($dir, 'phpunit.fallback-mutate.xml');
+
+        $code = $this->runCli(['--no-progress', '--threads=2', '--filter=MixedSubject.php'], $dir);
+
+        self::assertSame(0, $code, $this->stderr);
+        self::assertStringStartsWith("Fallback run: 7 tests (process isolation: 7)\n\n", $this->stdout);
+        self::assertStringContainsString("Decided in the fallback run: 6 mutants\n", $this->stdout);
+        self::assertSame('', $this->stderr);
+        $isolated = array_fill_keys(self::FALLBACK_MUTATE_ISOLATED, 'process isolation');
+        $fallbackDecided = [
+            $this->mutantOn('return $n < 0;', 'LessThan'),
+            $this->mutantOn('return $n * 2;', 'DecrementInteger'),
+            $this->mutantOn('return $n * 2;', 'IncrementInteger'),
+            $this->mutantOn('return $n - 1;', 'DecrementInteger'),
+            $this->mutantOn('return $n - 1;', 'IncrementInteger'),
+            $this->mutantOn('return $n - 1;', 'Minus'),
+        ];
+        sort($fallbackDecided);
+        self::assertSame(['tests' => $isolated, 'excluded' => [], 'mutants' => $fallbackDecided], $this->fallbackJson());
+        self::assertSame("{\n    \"tests\": {\n", substr((string) file_get_contents($this->tmp . '/work/fallback.json'), 0, 17));
+
+        // --show-fallback names every test with its reason; recorded one PHPUnit process per test by default.
+        $this->runCli(['--no-progress', '--threads=2', '--filter=MixedSubject.php', '--show-fallback'], $dir);
+        $named = implode('', array_map(static fn (string $test): string => "  fallback: $test (process isolation)\n", self::FALLBACK_MUTATE_ISOLATED));
+        self::assertStringStartsWith("Fallback run: 7 tests (process isolation: 7)\n$named\n", $this->stdout);
+        self::assertCount(7, glob($this->tmp . '/work/cache/fallback/record/[0-9]*', GLOB_ONLYDIR) ?: []);
+    }
+
+    /**
+     * --fallback (repeatable) adds the tests whose Class::method a pattern matches, --fallback-all every test (also with
+     * --no-warm: nothing is warmed then anyway), --fallback-record=class records the fallback tests one PHPUnit process per
+     * class; the states stay those of the shared run. Reasons with more tests come first, ties alphabetically.
+     */
+    public function testFallbackOptionsChooseTheTestsOfTheFallbackRunAndHowTheyAreRecorded(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->fallbackProject($dir, 'phpunit.fallback-mutate.xml');
+        $common = ['--no-progress', '--threads=2', '--filter=MixedSubject.php', '--log-json=' . $this->tmp . '/report.json'];
+        self::assertSame(0, $this->runCli($common, $dir), $this->stderr);
+        $truth = json_decode((string) file_get_contents($this->tmp . '/report.json'), true)['stats'];
+
+        self::assertSame(0, $this->runCli([...$common, '--fallback=SharedTest::testAdd$', '--fallback=::testSeeded$'], $dir), $this->stderr);
+        self::assertStringStartsWith("Fallback run: 9 tests (process isolation: 7, selected by --fallback: 2)\n\n", $this->stdout);
+        self::assertSame($truth, json_decode((string) file_get_contents($this->tmp . '/report.json'), true)['stats']);
+        $tests = $this->fallbackJson()['tests'];
+        self::assertSame('selected by --fallback', $tests['Fixture\TestsFallbackMutate\SharedTest::testAdd']);
+        self::assertSame('selected by --fallback', $tests['Fixture\TestsFallbackMutate\SharedTest::testSeeded with data set #0']);
+
+        foreach ([[], ['--no-warm']] as $options) {
+            self::assertSame(0, $this->runCli([...$common, '--fallback-all', ...$options], $dir), $this->stderr);
+            self::assertStringStartsWith("Fallback run: 13 tests (process isolation: 7, --fallback-all: 6)\n\n", $this->stdout, implode(' ', $options));
+            self::assertSame($truth, json_decode((string) file_get_contents($this->tmp . '/report.json'), true)['stats'], implode(' ', $options));
+        }
+
+        self::assertSame(0, $this->runCli([...$common, '--fallback-record=class'], $dir), $this->stderr);
+        self::assertStringStartsWith("Fallback run: 7 tests (process isolation: 7)\n\n", $this->stdout);
+        self::assertSame($truth, json_decode((string) file_get_contents($this->tmp . '/report.json'), true)['stats']);
+        self::assertCount(2, glob($this->tmp . '/work/cache/fallback/record/[0-9]*', GLOB_ONLYDIR) ?: []);
+    }
+
+    /** PHPT tests are excluded, counted by kind before the mutation phase and named with --show-fallback and in fallback.json. */
+    public function testExcludedTestsAreCountedAndNamed(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->fallbackProject($dir, 'phpunit.fallback-phpt.xml');
+
+        self::assertSame(0, $this->runCli(['--no-progress', '--filter=src-fallback/Subject.php', '--show-fallback'], $dir), $this->stderr);
+
+        self::assertMatchesRegularExpression(
+            '~^Fallback run: 0 tests; 1 tests excluded \(PHPT: 1\)\n  excluded: \S+/tests-fallback/phpt/triple\.phpt \(PHPT: runs in a process that cannot see mutants\)\n\n~',
+            $this->stdout,
+        );
+        self::assertStringNotContainsString('Decided in the fallback run', $this->stdout);
+        $json = $this->fallbackJson();
+        self::assertSame([[], []], [$json['tests'], $json['mutants']]);
+        self::assertSame(['PHPT: runs in a process that cannot see mutants'], array_values($json['excluded']));
+        self::assertStringEndsWith('/tests-fallback/phpt/triple.phpt', (string) array_key_first($json['excluded']));
+    }
+
+    /**
+     * A suite the shared process cannot run runs wholly in the fallback run: the one line names the one reason of all
+     * its tests, which are not named one by one (the worker's lines about them are not shown).
+     */
+    public function testAWholeSuiteFallbackIsOneLineWithItsReason(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.extension-coverage.xml');
+
+        self::assertSame(0, $this->runCli(['--no-progress', '--threads=2', '--filter=Calc.php'], $dir), $this->stderr);
+
+        $reason = 'shared process not usable: the PHPUnit extension Fixture\Extension\RequiresCoverage, which requires'
+            . ' code coverage collection; the PHPUnit extension Fixture\Extension\AlsoRequiresCoverage, which requires code'
+            . ' coverage collection';
+        self::assertStringStartsWith("Fallback run: 3 tests ($reason: 3)\n\n", $this->stdout);
+        self::assertSame('', $this->stderr);
+        self::assertSame(array_fill(0, 3, $reason), array_values($this->fallbackJson()['tests']));
+    }
+
+    /**
+     * Over 200 tests recorded one PHPUnit process each, all of them (--fallback-all, or a suite the shared process cannot
+     * run), get a hint naming --fallback-record=class; not with class, not for fewer tests or some only. Reasons with as
+     * many tests are ordered alphabetically.
+     */
+    public function testManyTestsRecordedOneByOneGetAHint(): void
+    {
+        $command = new RunCommand(null, $this->capture(...), self::fixture());
+        $print = new \ReflectionMethod($command, 'printFallback');
+        $recording = static function (int $count, string $reason): array {
+            $tests = [];
+            for ($i = 0; $i < $count; $i++) {
+                $tests["A\\T::test$i"] = ['class' => 'A\T', 'fallback' => $reason];
+            }
+
+            return ['tests' => $tests];
+        };
+        $hint = "Hint: the recording run started a PHPUnit process for each of the 201 tests in the fallback run;"
+            . " --fallback-record=class starts one for each test class.\n";
+
+        $this->stdout = '';
+        $print->invoke($command, $recording(201, '--fallback-all'), false, true, 'test');
+        self::assertSame("Fallback run: 201 tests (--fallback-all: 201)\n$hint", $this->stdout);
+
+        $this->stdout = '';
+        $print->invoke($command, $recording(201, 'shared process not usable: why'), false, false, 'test');
+        self::assertSame("Fallback run: 201 tests (shared process not usable: why: 201)\n$hint", $this->stdout);
+
+        foreach ([[201, true, 'class'], [200, true, 'test']] as [$count, $all, $granularity]) {
+            $this->stdout = '';
+            $print->invoke($command, $recording($count, '--fallback-all'), false, $all, $granularity);
+            self::assertSame("Fallback run: $count tests (--fallback-all: $count)\n", $this->stdout, "$count $granularity");
+        }
+
+        $mixed = $recording(201, 'process isolation');
+        $mixed['tests']['B\T::testShared'] = ['class' => 'B\T'];
+        $this->stdout = '';
+        $print->invoke($command, $mixed, false, false, 'test');
+        self::assertSame("Fallback run: 201 tests (process isolation: 201)\n", $this->stdout);
+
+        $ties = ['tests' => [
+            'A\T::a' => ['fallback' => 'process isolation'],
+            'A\T::b' => ['fallback' => '#[Repeat]'],
+            'A\T::c' => ['fallback' => 'depends on a fallback test'],
+            'A\T::d' => ['fallback' => 'process isolation'],
+            'A\T::e' => ['fallback' => '#[Retry]'],
+        ], 'excluded' => ['x.phpt' => 'PHPT: runs in a process that cannot see mutants']];
+        $this->stdout = '';
+        $print->invoke($command, $ties, false, false, 'test');
+        self::assertSame(
+            "Fallback run: 5 tests (process isolation: 2, #[Repeat]: 1, #[Retry]: 1, depends on a fallback test: 1); 1 tests excluded (PHPT: 1)\n",
+            $this->stdout,
+        );
+    }
+
+    /** An invalid --fallback pattern or --fallback-record value, or an empty pattern, stops the run before any work. */
+    public function testInvalidFallbackOptionsExitWith3(): void
+    {
+        self::assertSame(3, $this->runCli(['--fallback=SharedTest::(']));
+        self::assertStringStartsWith('The --fallback pattern SharedTest::( is not a valid regular expression: ', $this->stderr);
+        self::assertSame(3, $this->runCli(['--fallback-record=method']));
+        self::assertStringStartsWith("--fallback-record must be \"test\" or \"class\"\nUsage: strain ", $this->stderr);
+        self::assertSame(3, $this->runCli(['--fallback=']));
+        self::assertStringStartsWith("Unknown or malformed option --fallback=\nUsage: strain ", $this->stderr);
+        self::assertSame(3, $this->runCli(['--show-fallback=yes']));
+        self::assertDirectoryDoesNotExist($this->tmp . '/work');
+    }
+
+    /**
+     * A fallback run's PHPUnit processes (PHPUnit's own and its child for an isolated test) do not have the report
+     * descriptor of the mutation run: the worker has it on descriptor 9 only, and nothing that a fallback test's process
+     * descends from passes it on.
+     */
+    public function testTheReportDescriptorNeverReachesAFallbackRun(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to look at the descriptors of the processes');
+        }
+        $dir = $this->tmp . '/project';
+        $this->fallbackProject($dir, 'phpunit.fallback-mutate.xml');
+        mkdir($this->tmp . '/fds');
+
+        [$code, , $err] = $this->strain(['--no-progress', '--threads=2', '--filter=MixedSubject.php'], $dir, ['FIXTURE_FALLBACK_FDS' => $this->tmp . '/fds']);
+
+        self::assertSame(0, $code, $err);
+        $mutate = [];
+        foreach (glob($this->tmp . '/fds/fds.*') ?: [] as $file) {
+            $fds = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+            if ($fds['mode'] === 'mutate') {
+                $mutate[] = $fds;
+            }
+        }
+        self::assertNotSame([], $mutate);
+        foreach ($mutate as $fds) {
+            self::assertStringStartsWith('pipe:', (string) $fds['report'], json_encode($fds, JSON_THROW_ON_ERROR));
+            self::assertSame([['9'], []], [$fds['inWorker'], $fds['leaked']], json_encode($fds, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    /** A worker ended by a signal is named, with exit code 2. */
+    public function testAWorkerEndedByASignalIsNamed(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+
+        [$code, $out, $err] = $this->strain(['--no-progress'], $dir, ['FIXTURE_PHP_OUTPUT_END' => 'kill', 'FIXTURE_PHP_OUTPUT_END_IN' => 'record']);
+        self::assertSame([2, '', "The recording run was ended by signal 9\n"], [$code, $out, $err]);
+
+        [$code, $out, $err] = $this->strain(['--no-progress'], $dir, ['FIXTURE_PHP_OUTPUT_END' => 'kill']);
+        self::assertSame([2, '', "The mutation run was ended by signal 9\n"], [$code, $out, $err]);
+        self::assertFileExists($this->tmp . '/work/fallback.json');
+        self::assertArrayNotHasKey('mutants', $this->fallbackJson());
+    }
+
+    /**
+     * An early end of a worker (exit() in a test) is named with exit code 2, and the project's own shutdown functions
+     * still run; also when one of them ends the process with exit code 0.
+     */
+    public function testAnEarlyEndLetsTheProjectsShutdownFunctionsRun(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+        $shutdown = $this->tmp . '/shutdown';
+        $mutate = 'Mutation run failed: the PHP process ended before the run was complete (exit() or a fatal error in the'
+            . ' bootstrap, a test or the code it runs).';
+        $record = 'Recording run failed: the PHP process ended before the recording was complete (exit() or a fatal error'
+            . ' in the bootstrap, a test or the code it runs).';
+
+        $cases = [
+            'mutate' => [[], "$mutate\n"],
+            'mutate, the project exits 0' => [['FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '0'], "$mutate\nThe mutation run wrote no results.\n"],
+            'record' => [['FIXTURE_PHP_OUTPUT_END_IN' => 'record'], "$record\n"],
+            'record, the project exits 0' => [['FIXTURE_PHP_OUTPUT_END_IN' => 'record', 'FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '0'], "$record\nThe recording run wrote no recording.\n"],
+        ];
+        foreach ($cases as $name => [$env, $expected]) {
+            @unlink($shutdown);
+            [$code, $out, $err] = $this->strain(['--no-progress'], $dir, ['FIXTURE_PHP_OUTPUT_END' => 'exit', 'FIXTURE_PHP_OUTPUT_SHUTDOWN' => $shutdown, ...$env]);
+
+            self::assertSame([2, '', $expected], [$code, $out, $err], $name);
+            // The record worker ran it once; the mutate worker after the record worker, which ended normally.
+            self::assertSame(str_starts_with($name, 'mutate') ? "ran\nran\n" : "ran\n", (string) @file_get_contents($shutdown), $name);
+        }
     }
 
     /** @param list<string> $args */
@@ -396,6 +663,37 @@ final class RunCommandTest extends TestCase
         fclose($pipes[2]);
 
         return [proc_close($process), $out, $err];
+    }
+
+    /** @return array<string, mixed> <work dir>/fallback.json */
+    private function fallbackJson(): array
+    {
+        return json_decode((string) file_get_contents($this->tmp . '/work/fallback.json'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** The id of the $mutator mutant on the (last) line of src-fallback/MixedSubject.php that contains $needle, as compiled in the work directory. */
+    private function mutantOn(string $needle, string $mutator): int
+    {
+        $source = self::fixture() . '/src-fallback/MixedSubject.php';
+        $line = null;
+        foreach (file($source) ?: [] as $i => $text) {
+            if (str_contains($text, $needle)) {
+                $line = $i + 1;
+            }
+        }
+        $manifest = json_decode((string) file_get_contents($this->tmp . '/work/cache/manifest.json'), true, flags: JSON_THROW_ON_ERROR);
+        foreach ($manifest['mutants'] as $mutant) {
+            if ($mutant['line'] === $line && $mutant['mutator'] === $mutator && str_ends_with($mutant['file'], '/MixedSubject.php')) {
+                return $mutant['id'];
+            }
+        }
+        self::fail("no $mutator mutant on the line containing $needle");
+    }
+
+    /** A project linked to the fixture (see linkProject()) that mutates src-fallback/. */
+    private function fallbackProject(string $dir, string $phpunit): void
+    {
+        $this->linkProject($dir, $phpunit, '{"source": {"directories": ["src-fallback"]}, "phpUnit": {"configDir": "."}, "timeout": 10}');
     }
 
     private function capture(string $text, bool $error): void

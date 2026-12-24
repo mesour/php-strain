@@ -15,8 +15,9 @@ final class ConsoleReport
      * @param Scores|null $precise scores of the precise counting, shown next to the comparison ones (default mode only)
      * @param int $ignored mutants not generated because Infection ignores them by a source-code regex
      * @param array<string, string> $skippedFiles source files the compiler could not compile => why
+     * @param int $decidedInFallback mutants whose state a fallback run gave
      */
-    public static function render(array $mutants, array $states, Scores $scores, ?Scores $precise, bool $showMutations, int $ignored = 0, array $skippedFiles = []): string
+    public static function render(array $mutants, array $states, Scores $scores, ?Scores $precise, bool $showMutations, int $ignored = 0, array $skippedFiles = [], int $decidedInFallback = 0): string
     {
         $out = '';
         if ($showMutations) {
@@ -51,6 +52,9 @@ final class ConsoleReport
             foreach ($skippedFiles as $file => $reason) {
                 $out .= sprintf("  %s: %s\n", $file, $reason);
             }
+        }
+        if ($decidedInFallback > 0) {
+            $out .= sprintf("Decided in the fallback run: %d mutants\n", $decidedInFallback);
         }
 
         $out .= "\n";

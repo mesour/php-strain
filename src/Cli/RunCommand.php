@@ -10,17 +10,31 @@ use Strain\Report\ConsoleReport;
 use Strain\Report\InfectionJsonReport;
 use Strain\Report\Scores;
 use Strain\Runtime\FallbackCommand;
+use Strain\Runtime\FallbackTests;
 use Strain\Runtime\MutationPlan;
 
 /**
- * `strain`: reads the Infection configuration, runs compile, record and mutate as subprocesses and reports.
+ * `strain`: reads the Infection configuration, runs compile, record and mutate as subprocesses and reports. The tests
+ * the recording put in the fallback run, and those it excluded, are counted by reason before the mutation phase; after
+ * it, <work dir>/fallback.json names them, those the mutation phase moved there included, and the mutants a fallback
+ * run decided, which the summary counts.
  * Exit codes: 0 ok, 1 score below the minimum (or --check-warm found differences),
  * 2 baseline tests failed or an engine step failed, 3 missing extension or invalid configuration/usage.
  */
 final class RunCommand
 {
-    private const VALUE_OPTIONS = ['configuration', 'threads', 'min-msi', 'min-covered-msi', 'filter', 'tmp-dir', 'log-json'];
-    private const FLAG_OPTIONS = ['show-mutations', 'no-progress', 'precise', 'no-warm', 'check-warm'];
+    private const VALUE_OPTIONS = ['configuration', 'threads', 'min-msi', 'min-covered-msi', 'filter', 'tmp-dir', 'log-json', 'fallback-record'];
+    private const FLAG_OPTIONS = ['show-mutations', 'no-progress', 'precise', 'no-warm', 'check-warm', 'fallback-all', 'show-fallback'];
+
+    /**
+     * The descriptor the mutate worker reports on (--report-fd): not 3, which a test's own code may take for its own,
+     * but the highest number the /bin/sh before every fallback run's PHPUnit can close (dash names descriptors 0 to 9
+     * only), so that it never reaches a PHPUnit process (see FallbackRunner).
+     */
+    public const REPORT_FD = 9;
+
+    /** Above this many tests a recording of every test, one PHPUnit process each, gets the hint of --fallback-record=class. */
+    private const FALLBACK_HINT_TESTS = 200;
 
     /** @var callable(string, bool): void */
     private $write;
@@ -50,12 +64,22 @@ final class RunCommand
     public function run(array $args): int
     {
         try {
-            [$options, $flags] = $this->parseArguments($args);
+            [$options, $flags, $patterns] = $this->parseArguments($args);
         } catch (InvalidArgumentException $e) {
             return $this->fail($e->getMessage() . "\n" . $this->usage(), 3);
         }
         if (isset($flags['check-warm'], $flags['no-warm'])) {
             return $this->fail("--check-warm compares a warm and a cold run, so it cannot be combined with --no-warm\n" . $this->usage(), 3);
+        }
+        $granularity = $options['fallback-record'] ?? 'test';
+        if (!in_array($granularity, ['test', 'class'], true)) {
+            return $this->fail("--fallback-record must be \"test\" or \"class\"\n" . $this->usage(), 3);
+        }
+        foreach ($patterns as $pattern) {
+            $problem = FallbackTests::invalidPattern($pattern);
+            if ($problem !== null) {
+                return $this->fail("$problem\n", 3);
+            }
         }
 
         $missing = \Strain\Runtime\RecordRun::missingExtensions($this->loadedExtensions ?? get_loaded_extensions());
@@ -114,9 +138,9 @@ final class RunCommand
             return $this->fail("Cannot create the directory $cacheDir\n", 3);
         }
         // Nothing of an earlier run may be taken for this run's.
-        foreach (['manifest.json', 'recording.json', 'results.json'] as $stale) {
-            if (!@unlink("$cacheDir/$stale") && file_exists("$cacheDir/$stale")) {
-                return $this->fail("Cannot remove $cacheDir/$stale of an earlier run\n", 3);
+        foreach (["$cacheDir/manifest.json", "$cacheDir/recording.json", "$cacheDir/results.json", "$cacheDir/fallback-mutants.json", "$tmpDir/fallback.json"] as $stale) {
+            if (!@unlink($stale) && file_exists($stale)) {
+                return $this->fail("Cannot remove $stale of an earlier run\n", 3);
             }
         }
         $inputs = [
@@ -143,10 +167,26 @@ final class RunCommand
         $worker = [$bin . '/strain-worker'];
         $common = [$config->projectDir, $config->phpunitXml, $cacheDir];
         // The fallback runs of the recording run --threads at a time.
-        [$code] = $this->exec([...$worker, 'record', ...$common, '--jobs=' . $threads], false);
+        $record = [...$worker, 'record', ...$common, '--jobs=' . $threads, '--fallback-record=' . $granularity];
+        if (isset($flags['fallback-all'])) {
+            $record[] = '--fallback-all';
+        }
+        foreach ($patterns as $pattern) {
+            $record[] = '--fallback=' . $pattern;
+        }
+        [$code, , $err, $signal] = $this->exec($record, false);
+        if ($signal !== null) {
+            return $this->fail("The recording run was ended by signal $signal\n", 2);
+        }
         if ($code !== 0) {
             return $code === 3 ? 3 : 2;
         }
+        $recording = $this->readJson($cacheDir . '/recording.json');
+        if (!is_array($recording['tests'] ?? null)) {
+            // An early end the worker named, after which a shutdown function of the project ended the process with 0.
+            return $this->fail($err . "The recording run wrote no recording.\n", 2);
+        }
+        $this->printFallback($recording, isset($flags['show-fallback']), isset($flags['fallback-all']), $granularity);
 
         $precise = isset($flags['precise']);
         $mutateArgs = [...$worker, 'mutate', ...$common, '--jobs=' . $threads, '--timeout=' . $config->timeout];
@@ -156,9 +196,15 @@ final class RunCommand
         if (isset($flags['no-progress'])) {
             $mutateArgs[] = '--no-progress';
         }
-        $states = $this->mutate([...$mutateArgs, ...(isset($flags['no-warm']) ? ['--no-warm'] : [])], $cacheDir, true, $code);
+        $states = $this->mutate([...$mutateArgs, ...(isset($flags['no-warm']) ? ['--no-warm'] : [])], $cacheDir, true, $code, $inFallback);
+        // From the final recording: the mutation phase may have moved tests to the fallback run. Without a result of the
+        // mutation phase, the mutants are not known.
+        $written = $this->writeFallbackJson($tmpDir . '/fallback.json', $cacheDir . '/recording.json', $inFallback);
         if ($states === null) {
             return $code === 3 ? 3 : 2;
+        }
+        if (!$written) {
+            return 3;
         }
 
         $mutants = $manifest['mutants'];
@@ -170,7 +216,7 @@ final class RunCommand
         }
         $ignored = (int) ($manifest['ignored'] ?? 0);
         $skippedFiles = is_array($manifest['skippedFiles'] ?? null) ? $manifest['skippedFiles'] : [];
-        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations']), $ignored, $skippedFiles), false);
+        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations']), $ignored, $skippedFiles, count($inFallback ?? [])), false);
 
         $jsonPath = isset($options['log-json']) ? $this->absolute($cwd, $options['log-json']) : $config->jsonLogPath;
         if ($jsonPath !== null) {
@@ -192,7 +238,7 @@ final class RunCommand
         }
 
         if (isset($flags['check-warm'])) {
-            $cold = $this->mutate([...$mutateArgs, '--no-warm', '--no-progress'], $cacheDir, false, $code);
+            $cold = $this->mutate([...$mutateArgs, '--no-warm', '--no-progress'], $cacheDir, false, $code, $coldInFallback);
             if ($cold === null) {
                 return $code === 3 ? 3 : 2;
             }
@@ -213,22 +259,36 @@ final class RunCommand
     }
 
     /**
-     * Runs the mutate mode and returns the states, or null when it failed ($code then holds the exit code).
-     * The worker gets /dev/null for its standard streams, so nothing the project prints (PHP's display and log of
-     * errors, error_log(), the tests' own writes, subprocesses) reaches this run's output, whatever PHP's
-     * configuration; what the worker itself says comes on descriptor 3 and is shown as its stderr was.
+     * Runs the mutate mode and returns the states, or null when it failed ($code then holds the exit code; a worker ended
+     * by a signal is named here). The worker gets /dev/null for its standard streams, so nothing the project prints
+     * (PHP's display and log of errors, error_log(), the tests' own writes, subprocesses) reaches this run's output,
+     * whatever PHP's configuration; what the worker itself says comes on descriptor REPORT_FD and is shown as its stderr
+     * was. $inFallback gets the ids of the mutants a fallback run decided, null when the run failed.
      *
      * @param list<string> $command
+     * @param list<int>|null $inFallback
      * @return array<int, string>|null
      */
-    private function mutate(array $command, string $cacheDir, bool $showStderr, ?int &$code): ?array
+    private function mutate(array $command, string $cacheDir, bool $showStderr, ?int &$code, ?array &$inFallback): ?array
     {
+        $inFallback = null;
         @unlink($cacheDir . '/results.json');
-        [$code] = $this->exec([...$command, '--report-fd=3'], $showStderr, true);
+        @unlink($cacheDir . '/fallback-mutants.json');
+        [$code, , $err, $signal] = $this->exec([...$command, '--report-fd=' . self::REPORT_FD], $showStderr, true);
+        if ($signal !== null) {
+            ($this->write)("The mutation run was ended by signal $signal\n", true);
+        }
         $results = $code === 0 ? $this->readJson($cacheDir . '/results.json') : null;
-        if ($results === null) {
+        $ids = $this->readJson($cacheDir . '/fallback-mutants.json');
+        if ($results === null || $ids === null || !array_is_list($ids)) {
+            // An early end the worker named, after which a shutdown function of the project ended the process with 0.
+            if ($code === 0) {
+                ($this->write)(($showStderr ? '' : $err) . "The mutation run wrote no results.\n", true);
+            }
+
             return null;
         }
+        $inFallback = array_map('intval', $ids);
         $states = [];
         foreach ($results as $id => $state) {
             $states[(int) $id] = $state;
@@ -266,16 +326,17 @@ final class RunCommand
 
     /**
      * Runs a PHP script as a subprocess with the same binary, forwarding what it reports: its stderr, or with $reportFd
-     * descriptor 3, its standard streams then being /dev/null. The reading ends when the script has ended, also while a
-     * process it started (one the tests left running) still holds the other end of a pipe.
+     * descriptor REPORT_FD, its standard streams then being /dev/null. The reading ends when the script has ended, also
+     * while a process it started (one the tests left running) still holds the other end of a pipe.
      *
      * @param list<string> $command script and its arguments
-     * @return array{int, string} exit code and stdout
+     * @return array{int, string, string, int|null} exit code (128 + the signal for one ended by a signal), stdout, what it
+     *         reported, and the signal that ended it (null: it exited)
      */
     private function exec(array $command, bool $showStderr, bool $reportFd = false): array
     {
         $descriptors = $reportFd
-            ? [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'], 3 => ['pipe', 'w']]
+            ? [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'], self::REPORT_FD => ['pipe', 'w']]
             : [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
         // The settings the fallback runs of a worker pass on as well.
         $settings = [];
@@ -286,9 +347,9 @@ final class RunCommand
         if (!is_resource($process)) {
             ($this->write)("Cannot start a subprocess.\n", true);
 
-            return [2, ''];
+            return [2, '', '', null];
         }
-        $reportPipe = $reportFd ? 3 : 2;
+        $reportPipe = $reportFd ? self::REPORT_FD : 2;
         foreach ($pipes as $pipe) {
             stream_set_blocking($pipe, false);
         }
@@ -296,6 +357,7 @@ final class RunCommand
         $err = '';
         $open = $pipes;
         $code = null;
+        $signal = null;
         $take = function ($stream, int $which) use (&$out, &$err, &$open, $reportPipe, $showStderr): void {
             while (($chunk = (string) fread($stream, 65536)) !== '') {
                 if ($which === $reportPipe) {
@@ -321,11 +383,19 @@ final class RunCommand
             }
             $status = proc_get_status($process);
             if (!$status['running']) {
-                $code = $status['signaled'] ? 128 + $status['termsig'] : $status['exitcode'];
+                [$code, $signal] = $status['signaled'] ? [128 + $status['termsig'], $status['termsig']] : [$status['exitcode'], null];
                 // What it wrote before it ended; a process it left behind may keep the pipe open.
                 foreach ($open as $which => $stream) {
                     $take($stream, $which);
                 }
+            }
+        }
+        // Every pipe closed before its end was seen: its status, rather than proc_close()'s, tells a signal apart.
+        while ($code === null && is_array($status = proc_get_status($process))) {
+            if (!$status['running']) {
+                [$code, $signal] = $status['signaled'] ? [128 + $status['termsig'], $status['termsig']] : [$status['exitcode'], null];
+            } else {
+                usleep(10_000);
             }
         }
         foreach ($pipes as $pipe) {
@@ -337,23 +407,27 @@ final class RunCommand
             ($this->write)($err, true);
         }
 
-        return [$code, $out];
+        return [$code, $out, $err, $signal];
     }
 
     /**
      * @param list<string> $args
-     * @return array{array<string, string>, array<string, true>}
+     * @return array{array<string, string>, array<string, true>, list<string>} the options with a value, the flags, and the
+     *         patterns of --fallback (the one option that can be given more than once)
      */
     private function parseArguments(array $args): array
     {
         $options = [];
         $flags = [];
+        $patterns = [];
         foreach ($args as $arg) {
             if (!str_starts_with($arg, '--')) {
                 throw new InvalidArgumentException("Unexpected argument $arg");
             }
             [$name, $value] = array_pad(explode('=', substr($arg, 2), 2), 2, null);
-            if (in_array($name, self::VALUE_OPTIONS, true) && $value !== null && $value !== '') {
+            if ($name === 'fallback' && $value !== null && $value !== '') {
+                $patterns[] = $value;
+            } elseif (in_array($name, self::VALUE_OPTIONS, true) && $value !== null && $value !== '') {
                 $options[$name] = $value;
             } elseif (in_array($name, self::FLAG_OPTIONS, true) && $value === null) {
                 $flags[$name] = true;
@@ -362,13 +436,120 @@ final class RunCommand
             }
         }
 
-        return [$options, $flags];
+        return [$options, $flags, $patterns];
     }
 
     private function usage(): string
     {
         return 'Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS]'
-            . ' [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm]' . "\n";
+            . ' [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm]'
+            . ' [--fallback=PATTERN]... [--fallback-all] [--fallback-record=test|class] [--show-fallback]' . "\n";
+    }
+
+    /**
+     * Before the mutation phase: how many tests the recording put in the fallback run and how many it excluded, each
+     * by reason (most first, then alphabetically), and with $show every one of them with its reason. When every test
+     * was recorded in a PHPUnit process of its own ($granularity `test`, with --fallback-all or a suite the shared
+     * process cannot run), more than FALLBACK_HINT_TESTS of them, a hint of --fallback-record=class.
+     *
+     * @param array<string, mixed> $recording
+     */
+    private function printFallback(array $recording, bool $show, bool $fallbackAll, string $granularity): void
+    {
+        ['tests' => $tests, 'excluded' => $excluded] = self::fallbackOf($recording);
+        if ($tests === [] && $excluded === []) {
+            return;
+        }
+        $line = sprintf('Fallback run: %d tests', count($tests));
+        if ($tests !== []) {
+            $line .= ' (' . self::byReason($tests, static fn (string $reason): string => $reason) . ')';
+        }
+        if ($excluded !== []) {
+            // A reason of an excluded test starts with its kind (FallbackTests::PHPT).
+            $line .= sprintf('; %d tests excluded (%s)', count($excluded), self::byReason($excluded, static fn (string $reason): string => explode(':', $reason, 2)[0]));
+        }
+        $text = "$line\n";
+        if ($show) {
+            foreach ($tests as $id => $reason) {
+                $text .= "  fallback: $id ($reason)\n";
+            }
+            foreach ($excluded as $id => $reason) {
+                $text .= "  excluded: $id ($reason)\n";
+            }
+        }
+        $wholeSuite = $tests !== [] && count($tests) === count($recording['tests'])
+            && array_filter($tests, static fn (string $reason): bool => !str_starts_with($reason, FallbackTests::SHARED_UNUSABLE)) === [];
+        if (($fallbackAll || $wholeSuite) && $granularity === 'test' && count($tests) > self::FALLBACK_HINT_TESTS) {
+            $text .= sprintf(
+                "Hint: the recording run started a PHPUnit process for each of the %d tests in the fallback run;"
+                    . " --fallback-record=class starts one for each test class.\n",
+                count($tests),
+            );
+        }
+        ($this->write)($text, false);
+    }
+
+    /**
+     * Writes fallback.json: the tests in the fallback run and the excluded tests of the recording, each with its reason,
+     * and the ids of the mutants a fallback run decided, the key left out when the mutation phase did not end (null).
+     *
+     * @param list<int>|null $mutants
+     * @return bool false when it could not be written (said so); true also when there is no recording to write it from
+     */
+    private function writeFallbackJson(string $file, string $recordingFile, ?array $mutants): bool
+    {
+        $recording = $this->readJson($recordingFile);
+        if (!is_array($recording['tests'] ?? null)) {
+            return true;
+        }
+        ['tests' => $tests, 'excluded' => $excluded] = self::fallbackOf($recording);
+        $data = ['tests' => (object) $tests, 'excluded' => (object) $excluded];
+        if ($mutants !== null) {
+            $data['mutants'] = $mutants;
+        }
+        $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+        if (@file_put_contents($file, $json) !== strlen($json)) {
+            ($this->write)("Cannot write $file\n", true);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param array<string, mixed> $recording
+     * @return array{tests: array<string, string>, excluded: array<string, string>} test id => reason of the tests in the
+     *         fallback run, in the order of the recording, and test id or file => reason of the excluded tests
+     */
+    private static function fallbackOf(array $recording): array
+    {
+        $tests = [];
+        foreach ($recording['tests'] ?? [] as $id => $test) {
+            if (is_string($test['fallback'] ?? null)) {
+                $tests[(string) $id] = $test['fallback'];
+            }
+        }
+        $excluded = array_map('strval', is_array($recording['excluded'] ?? null) ? $recording['excluded'] : []);
+
+        return ['tests' => $tests, 'excluded' => $excluded];
+    }
+
+    /**
+     * "label: count, …" of $reasons, by the label $label gives each reason, most first, ties alphabetically.
+     *
+     * @param array<string, string> $reasons
+     * @param callable(string): string $label
+     */
+    private static function byReason(array $reasons, callable $label): string
+    {
+        $counts = [];
+        foreach ($reasons as $reason) {
+            $counts[$label($reason)] = ($counts[$label($reason)] ?? 0) + 1;
+        }
+        uksort($counts, static fn (string|int $a, string|int $b): int => [$counts[$b], (string) $a] <=> [$counts[$a], (string) $b]);
+
+        return implode(', ', array_map(static fn (string|int $reason, int $count): string => "$reason: $count", array_keys($counts), $counts));
     }
 
     private function threads(int|string $value): int

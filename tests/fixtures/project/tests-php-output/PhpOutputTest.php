@@ -24,12 +24,16 @@ final class PhpOutputTest extends TestCase
     public function testAdd(): void
     {
         self::printOnTheirOwn('in a test');
-        if (($_SERVER['argv'][1] ?? null) === 'mutate' && getenv('FIXTURE_PHP_OUTPUT_END') === 'fatal') {
+        $ends = ($_SERVER['argv'][1] ?? null) === (getenv('FIXTURE_PHP_OUTPUT_END_IN') ?: 'mutate');
+        if ($ends && getenv('FIXTURE_PHP_OUTPUT_END') === 'fatal') {
             ini_set('memory_limit', '32M');
             str_repeat('x', 64 * 1024 * 1024);
         }
-        if (($_SERVER['argv'][1] ?? null) === 'mutate' && getenv('FIXTURE_PHP_OUTPUT_END') === 'exit') {
+        if ($ends && getenv('FIXTURE_PHP_OUTPUT_END') === 'exit') {
             exit(3);
+        }
+        if ($ends && getenv('FIXTURE_PHP_OUTPUT_END') === 'kill') {
+            posix_kill(getmypid(), SIGKILL);
         }
 
         self::assertSame(5, (new Calc())->add(2, 3));

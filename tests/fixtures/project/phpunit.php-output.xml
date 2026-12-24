@@ -4,8 +4,9 @@
      handler that declines it (so PHPUnit 10.5 to 12 install no handler of their own and PHP displays or logs it as
      display_errors and log_errors say; PHPUnit 13 takes it), error_log() (stderr when no error_log is set), a write to
      STDERR and a subprocess that writes to its stderr. OK on every major, exit 0. With FIXTURE_PHP_OUTPUT_END=fatal
-     (a fatal error) or =exit (exit(3)) testAdd ends the process in the mutate worker (its first argument is
-     "mutate"), that is in the warm-up of its parent. -->
+     (a fatal error), =exit (exit(3)) or =kill (SIGKILL to itself) testAdd ends the process in the mutate worker (its
+     first argument is "mutate"), that is in the warm-up of its parent, or with FIXTURE_PHP_OUTPUT_END_IN=record in the
+     record worker. FIXTURE_PHP_OUTPUT_SHUTDOWN: see bootstrap-error-handler.php. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap-error-handler.php"

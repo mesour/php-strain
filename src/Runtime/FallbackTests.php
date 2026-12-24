@@ -111,6 +111,36 @@ final class FallbackTests
     }
 
     /**
+     * The regular expression of a --fallback pattern: the pattern between delimiters no pattern can hold (a NUL cannot be
+     * one, a control character can), as preg_match() takes it.
+     */
+    public static function patternRegex(string $pattern): string
+    {
+        return "\x01$pattern\x01";
+    }
+
+    /**
+     * Why a --fallback pattern is not a valid regular expression, as a message to print; null when it is one. Needs none
+     * of PHPUnit, so bin/strain checks the patterns before any work as the record mode checks them.
+     */
+    public static function invalidPattern(string $pattern): ?string
+    {
+        $problem = null;
+        set_error_handler(static function (int $type, string $message) use (&$problem): bool {
+            $problem = preg_replace('/^preg_match\(\): /', '', $message);
+
+            return true;
+        });
+        try {
+            $valid = preg_match(self::patternRegex($pattern), '') !== false;
+        } finally {
+            restore_error_handler();
+        }
+
+        return $valid ? null : sprintf('The --fallback pattern %s is not a valid regular expression: %s.', $pattern, $problem ?? preg_last_error_msg());
+    }
+
+    /**
      * The file of a PHPT test, null for any other test. The class is Runner\PhptTestCase up to PHPUnit 11 and
      * Runner\Phpt\TestCase from 12.
      */
