@@ -1,8 +1,8 @@
 # Benchmark against Infection
 
 Measures php-strain and Infection on a copy of a project, in the same container with the same mount,
-and compares their results mutant by mutant. Results for klivo-cms are in
-`docs/benchmarks/2026-12-klivo-cms.md`.
+and compares their results mutant by mutant. Results for a private project (called acme-cms there, a stand-in name) are in
+`docs/benchmarks/2026-12-private-project.md`.
 
 ## Files
 
@@ -89,7 +89,7 @@ the repository at `/strain` and the outputs at `/out`:
     php /strain/bench/compare.php /out/bench-automations-t9-infection.json /out/fb-t9-1/strain.json /out/fb-t9-1/manifest.json
     php /strain/bench/fallback-plan.php /out/fbsteps-t9-1 /out/fbclass-t9-1
 
-The measurement of 24. 12. 2026 (`docs/benchmarks/2026-12-klivo-cms.md`) ran with equivalent scripts that named its
+The measurement of 24. 12. 2026 (`docs/benchmarks/2026-12-private-project.md`) ran with equivalent scripts that named its
 paths and configuration directly, and compared states with a Python script doing what `same-states.php` does. The
 committed copies were made generic afterwards and were checked for syntax only (`php -l`, `bash -n`), not run again.
 One difference from what ran: `settings.json` is now encoded with `JSON_UNESCAPED_SLASHES`, as `bin/strain` writes it.

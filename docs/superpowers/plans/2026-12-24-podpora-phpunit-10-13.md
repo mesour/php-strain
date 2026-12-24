@@ -21,7 +21,7 @@
 - Supported target versions are the latest minor of each major: 10.5, 11.5, 12.x, 13.x. PHP floor stays `>=8.3`; PHPUnit 13 needs PHP ≥ 8.4.1.
 - No change to scheduling, time limits, re-runs, the compiler, or report formats.
 - Messages printed by the tool are English. README and CHANGELOG are English. Documents under `docs/benchmarks` and `docs/superpowers` are Czech.
-- Never read, run or modify anything under `~/maya-projects/klivo-cms`. Send nothing about this project to external services beyond downloading public packages.
+- Never read, run or modify anything under the original project. Send nothing about this project to external services beyond downloading public packages.
 - A test that makes no sense on a major (the feature does not exist there) is skipped with a reason naming the major; it must not pass vacuously.
 
 ## Review Focus
@@ -140,7 +140,7 @@
 - Modify: `README.md`
 - Create: `CHANGELOG.md`
 
-- [ ] **Step 1:** Rewrite `README.md` in this order: what it is and how it differs from Infection (same mutators and configuration file; one warm process forked per mutant); status (0.x, early); requirements (PHP ≥ 8.3 with `pcntl`, Linux or macOS, PHPUnit 10.5 / 11.5 / 12 / 13 as a table with the PHP each needs); installation; first run; configuration (`infection.json5` keys that are read, those ignored); every command-line option (read `bin/strain` and `src/Cli/RunCommand.php`; document only what exists); exit codes; reading the output and the seven mutant states; performance (only numbers present in `docs/benchmarks/2026-12-klivo-cms.md`, stated as measured on one private project, with the link; no claim about other projects); what is refused or unsupported per PHPUnit major (from Tasks 1–5 reports); known limitations (keep the existing items, add the dependency conflict with a project's own `infection/infection` other than 0.35.16); development (`./dev`, `bin/test-matrix`); licences.
+- [ ] **Step 1:** Rewrite `README.md` in this order: what it is and how it differs from Infection (same mutators and configuration file; one warm process forked per mutant); status (0.x, early); requirements (PHP ≥ 8.3 with `pcntl`, Linux or macOS, PHPUnit 10.5 / 11.5 / 12 / 13 as a table with the PHP each needs); installation; first run; configuration (`infection.json5` keys that are read, those ignored); every command-line option (read `bin/strain` and `src/Cli/RunCommand.php`; document only what exists); exit codes; reading the output and the seven mutant states; performance (only numbers present in `docs/benchmarks/2026-12-private-project.md`, stated as measured on one private project, with the link; no claim about other projects); what is refused or unsupported per PHPUnit major (from Tasks 1–5 reports); known limitations (keep the existing items, add the dependency conflict with a project's own `infection/infection` other than 0.35.16); development (`./dev`, `bin/test-matrix`); licences.
 - [ ] **Step 2:** Every command shown in the README is run once in the fixture or the install-test project and its output matches what the README says. List them in the report.
 - [ ] **Step 3:** `CHANGELOG.md` (Keep a Changelog layout) with `## [Unreleased]` summarising what exists for the first release. Commit.
 

@@ -5,7 +5,7 @@ který zůstává závazný ve všem, co tento dokument nemění.
 
 ## 1. Záměr a důvod
 
-Na malém modulu je php-strain 16–20× rychlejší než Infection. Na celé unit sadě klivo-cms
+Na malém modulu je php-strain 16–20× rychlejší než Infection. Na celé unit sadě acme-cms
 (77 489 mutantů, 7038 testů) ale velkou část času spotřebují pevné náklady před prvním mutantem:
 
 | krok (9 procesů) | dnes |
@@ -40,8 +40,8 @@ může zmizet, podstatná čísla jsou proto zopakovaná zde.
 
 ## 3. Cíle, ne-cíle, anti-cíle
 
-Cíle, měřeno na celé unit sadě klivo-cms s 9 procesy, stejný obraz a postup jako v
-`docs/benchmarks/2026-12-klivo-cms.md`:
+Cíle, měřeno na celé unit sadě acme-cms s 9 procesy, stejný obraz a postup jako v
+`docs/benchmarks/2026-12-private-project.md`:
 
 - záznamový běh nejvýš 300 s,
 - od startu fáze mutací do prvního výsledku nejvýš 30 s,
@@ -128,15 +128,15 @@ nastaví první; zahřátí oba vynechá, dítě mutanta spustí jen druhý a te
 mutanta, takže mutant pokrytý jen jím vyjde `killed` (dřív správně `escaped`), kdežto kontrolní
 průchod spustí oba po sobě v jednom procesu a projde. `--check-warm` to nepozná, protože teplý
 i studený běh teď dají totéž; v rozporu je to i s anti-cílem v oddílu 3. Na celé unit sadě
-klivo-cms se to, pokud je změřeno, neprojevilo (se stejnými limity všechny stavy totožné).
+acme-cms se to, pokud je změřeno, neprojevilo (se stejnými limity všechny stavy totožné).
 Rozvrh se v tomto kole nemění a omezení je popsané v README a v benchmarkovém dokumentu.
 Kandidát na opravu, zatím nerozhodnutý: každý vynechaný test ověřit zvlášť ve vlastním procesu
 (s jeho deklarovanými závislostmi) místo uvnitř jednoho kontrolního potomka.
 
 **Opraveno (23. 12. 2026)** podle `2026-12-23-kontrola-vynechanych-testu-design.md` (commit `d47585f`):
 každý vynechaný test, který vybírá nějaký mutant, se ověří sám v potomkovi bez aktivního mutanta, tak jak ho
-pouštějí mutanti; jeho selhání ukončí běh kódem 2 se jménem testu. Výsledek na klivo-cms je
-v `docs/benchmarks/2026-12-klivo-cms.md`, oddíl „Kontrola vynechaných testů: výsledek (23. 12. 2026)“.
+pouštějí mutanti; jeho selhání ukončí běh kódem 2 se jménem testu. Výsledek na acme-cms je
+v `docs/benchmarks/2026-12-private-project.md`, oddíl „Kontrola vynechaných testů: výsledek (23. 12. 2026)“.
 
 ### 5.3 Kontrolní průchod bez mutanta souběžně s mutanty
 
@@ -173,9 +173,9 @@ Před měřením výsledku je nutné je vysvětlit a zapsat do dokumentu s bench
 ## 6. Ověření
 
 Prostředí pro měření: kopie projektu a dřívější výstupy jsou v
-`/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/` (`app/` je kopie bez `.env`),
+`/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/` (`app/` je kopie bez `.env`),
 obrazy Dockeru už existují (`strain-bench-pcov-noxdebug`), postup je v `bench/README.md` a
-`bench/run.sh`. S původním projektem v `~/maya-projects/klivo-cms` se nepracuje vůbec. Pokud
+`bench/run.sh`. S původním projektem v `<původní projekt>` se nepracuje vůbec. Pokud
 kopie nebo obrazy zmizí, práce se v bodě měření zastaví a zeptá se uživatele; nic je nenahrazuje.
 
 „Totožný plán“ znamená: stejné zasažené body u každého testu, stejné stavy rozhodnuté předem a

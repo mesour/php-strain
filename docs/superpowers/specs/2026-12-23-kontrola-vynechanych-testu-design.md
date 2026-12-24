@@ -29,7 +29,7 @@ správně `escaped`.
 - Test vynechaný ze zahřátí, který bez aktivního mutanta neprojde tak, jak ho pouštějí mutanti, ukončí běh
   kódem 2, bez `results.json` a bez reportu. Hláška test jmenuje a říká, co s tím.
 - Cíle druhého plánu dál platí: první výsledek do 30 s od začátku mutační fáze.
-- Na klivo-cms se stavy mutantů nezmění (při stejných časových limitech), plán a body zůstanou totožné.
+- Na acme-cms se stavy mutantů nezmění (při stejných časových limitech), plán a body zůstanou totožné.
 
 **Ne-cíle**
 
@@ -53,7 +53,7 @@ víc procesů.
 
 **B. Totéž a kontrolu bez mutanta nechat celou.** Vynechané testy by běžely dvakrát: jednou zvlášť a jednou
 popořadě se všemi. Na papíře silnější, ale pořadí „všechny za sebou“ už ověřil záznamový běh, který by při
-selhání skončil dřív. Na klivo-cms by to stálo zhruba 180–240 s procesorového času navíc.
+selhání skončil dřív. Na acme-cms by to stálo zhruba 180–240 s procesorového času navíc.
 
 **C. Dvoustupňové zahřátí.** Druhý rodičovský proces by pomalé testy dozahřál a mutanti pokrytí pomalými
 testy by se větvili z něj. Vrátí chování před druhým plánem, tedy vadu zakryje (a s `--no-warm` zůstane).
@@ -103,7 +103,7 @@ Když test selže stejně i jinde (třeba kvůli mutované variantě kódu, ne k
 - Poznámky o známém omezení v `README.md`, v dokumentu s měřením a v kap. 5.2 druhého návrhu se přepíšou
   na popis kontroly.
 
-## 5. Co to stojí na klivo-cms
+## 5. Co to stojí na acme-cms
 
 Spočítáno ze záznamu měřeného běhu (`task7/unit-1/recording.json`), neměřeno během:
 
@@ -117,7 +117,7 @@ Spočítáno ze záznamu měřeného běhu (`task7/unit-1/recording.json`), nem�
 - Že těch sedm testů samo projde, naznačuje dosavadní měření: mutanti pokrytí jen jimi vyšli stejně jako
   ve výchozím stavu, kde je zahřátí pouštělo.
 
-Kde to může být drahé (mimo klivo-cms): rychlé testy závislé na pomalém platí pomalý test každý znovu,
+Kde to může být drahé (mimo acme-cms): rychlé testy závislé na pomalém platí pomalý test každý znovu,
 a ve třídě s přípravou nad 1 s platí přípravu každý test. Stejnou cenu ale platí i každý mutant pokrytý
 takovým testem, takže kontrola stojí nanejvýš tolik co stejný počet mutantů.
 
@@ -126,7 +126,7 @@ testů než mutantů. Každá kontrola platí přípravu třídy znovu, kdežto 
 platí jednou: 200 testů pod `setUpBeforeClass` 5 s stojí 1000 s kontrol, kde dřívější kontrola bez mutanta
 stála 5 s. Deklarovaný řetěz k vynechaných testů pustí v kontrolách k(k+1)/2 testů. Naráz navíc běží až
 `jobs − 1` nejpomalejších testů, takže roste i špička paměti. Nic z toho změřené není (viz
-`docs/benchmarks/2026-12-klivo-cms.md`, oddíl „Náklady kontrol, které změřené nejsou“).
+`docs/benchmarks/2026-12-private-project.md`, oddíl „Náklady kontrol, které změřené nejsou“).
 
 ## 6. Ověření
 
@@ -135,7 +135,7 @@ stála 5 s. Deklarovaný řetěz k vynechaných testů pustí v kontrolách k(k+
 - Vynechaný test, který sám projde: běh projde, stavy stejné jako s `--warm-max-test` nad jeho časem.
 - `--jobs=1`: kontroly běží po jedné, žádný druhý souběžný proces, žádné uváznutí.
 - Kontrola, která vyprší nebo skončí bez výsledku poté, co mutanti doběhli: kód 2, žádný `results.json`.
-- klivo-cms, celá unit sada, 9 procesů: ověřovací běh se stejnými limity dá stavy totožné s výchozím
+- acme-cms, celá unit sada, 9 procesů: ověřovací běh se stejnými limity dá stavy totožné s výchozím
   stavem (`bench/same-run.php`); jeden měřený běh s rozpadem fází proti 837 / 849 s; první výsledek
   do 30 s.
 

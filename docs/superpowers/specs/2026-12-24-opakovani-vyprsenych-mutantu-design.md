@@ -1,11 +1,11 @@
 # Opakování vypršených mutantů – návrh
 
 Datum: 2026-12-24. Navazuje na `2026-12-23-kontrola-vynechanych-testu-design.md` a na otevřené body
-v `docs/benchmarks/2026-12-klivo-cms.md` („Pro další plán“).
+v `docs/benchmarks/2026-12-private-project.md` („Pro další plán“).
 
 ## 1. Záměr a proč
 
-Stav `timeout` dnes závisí na tom, co zrovna běží vedle mutanta. Na klivo-cms jsou tři pozorování:
+Stav `timeout` dnes závisí na tom, co zrovna běží vedle mutanta. Na acme-cms jsou tři pozorování:
 
 - **Mutant `852415`** (`PageEditApplier.php:1209`): nekonečná smyčka, kterou za asi 3 s ukončí paměť, proti
   budíku 2 s. Bez kontrol vynechaných testů vyšel `killed` 5× z 5, s nimi `timeout` 5× z 5.
@@ -26,7 +26,7 @@ Cílem je, aby o stavu `timeout` rozhodoval běh mutanta o samotě, ne souběh s
 
 **Ne-cíle**
 
-- Mutanti, jejichž testy jsou samy delší než limit (na klivo-cms 208 z asi 250 vypršených, pokrytých jen
+- Mutanti, jejichž testy jsou samy delší než limit (na acme-cms 208 z asi 250 vypršených, pokrytých jen
   testy delšími než 20 s při stropu 10 s). Vyprší vždy, opakovat je nemá smysl. Že se hlásí jako `timeout`,
   ačkoli je nic nezachytilo, je samostatná otázka (viz kap. 7).
 - Skuteční mutanti na hraně limitu (běh o samotě trvá skoro přesně limit). Opakování jim ubere vliv
@@ -80,7 +80,7 @@ Když společná kontrola (id 0) selže jen kvůli přeskočeným testům, hlá�
 se přeskočení vrátilo k tichému `escaped`). Říká, že testy, které v záznamu proběhly, se při opakovaném
 spuštění přeskočily, a že by to rozhodlo o mutantech, které pokrývají. Znění je připnuté testem.
 
-## 5. Co to stojí na klivo-cms
+## 5. Co to stojí na acme-cms
 
 Spočítáno ze dvou měřených běhů z 23. 12. (`results.json` a `recording.json`), neměřeno během:
 
@@ -100,13 +100,13 @@ Spočítáno ze dvou měřených běhů z 23. 12. (`results.json` a `recording.j
 - `--jobs=1` → žádné opakování.
 - Každý mutant je ohlášen právě jednou; počet znaků průběhu sedí.
 - Přeskočený zahřátý test ve společné kontrole → kód 2, hláška bez `--no-warm`.
-- klivo-cms: dva měřené běhy. Očekávání: `852415` vyjde v obou stejně (sám vyprší 3× ze 3, čekám
+- acme-cms: dva měřené běhy. Očekávání: `852415` vyjde v obou stejně (sám vyprší 3× ze 3, čekám
   `timeout`); žádná skupina sousedních mutantů se stavem `timeout`, jejíž členové sami doběhnou; vypsat
   počet opakovaných a kolik z nich změnilo stav; změřit, kolik opakování přidalo.
 
 ## 7. Co návrh neřeší a co by šlo příště
 
-Mutanty, jejichž testy jsou samy delší než limit, by šlo rozhodnout předem bez spuštění. Na klivo-cms jich
+Mutanty, jejichž testy jsou samy delší než limit, by šlo rozhodnout předem bez spuštění. Na acme-cms jich
 je 208 a každý dnes čeká 10 s do stropu; při 9 procesech je to asi 230 s z mutační fáze. Vyžaduje to ale
 rozhodnout, jak takové mutanty hlásit (dnes `timeout`, tedy „zachycen“, ačkoli ho nic nezachytilo), a to
 je otázka pro uživatele, ne pro tento návrh.

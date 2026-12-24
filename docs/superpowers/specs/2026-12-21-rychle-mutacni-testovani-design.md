@@ -19,7 +19,7 @@ schemata“), proces s testy se spustí jednou a pro každého mutanta se jen fo
 
 ## 2. Co ukázal prototyp
 
-Zahazovací prototyp na modulu Automations projektu klivo-cms (65 souborů,
+Zahazovací prototyp na modulu Automations projektu acme-cms (65 souborů,
 6 426 řádků, 299 unit testů), PHP 8.4, PHPUnit 11.5, Docker na macOS, 12 typů mutací
 shodných na obou stranách:
 
@@ -79,7 +79,7 @@ Prototyp se nepřebírá. Kód nástroje se píše znovu podle tohoto návrhu.
   (Minimální verze PHP je moje volba podle požadavků Infection a PHPUnit 11.)
 - PHPUnit 11 a 12. Běh jednotlivých testů uvnitř procesu stojí na vnitřním API
   PHPUnit, které se mezi verzemi mění.
-- `pcntl` v běžných vývojových Docker image často chybí (v klivo-cms chyběl),
+- `pcntl` v běžných vývojových Docker image často chybí (v acme-cms chyběl),
   nástroj to musí při startu srozumitelně ohlásit i s návodem.
 
 ## 7. Návrh
@@ -257,12 +257,12 @@ jmennými prostory, nebo jen jako samostatný proces s vlastním autoloadem, je 
   spuštění po report: u nástroje včetně překladu s prázdnou cache a záznamového
   běhu, u Infection včetně jeho úvodního běhu s pokrytím. Stejná sada mutátorů,
   stejný počet procesů, medián ze tří běhů.
-  - Modul Automations klivo-cms: cíl 8× je závazný.
-  - Celá unit sada klivo-cms (7 066 testů): změří se a nahlásí. Pod 5× je to
+  - Modul Automations acme-cms: cíl 8× je závazný.
+  - Celá unit sada acme-cms (7 066 testů): změří se a nahlásí. Pod 5× je to
     nález k rozhodnutí, ne automatický neúspěch, protože pevná cena záznamového
     a zahřívacího běhu na velké sadě zatím není změřená.
 - **Prostředí benchmarku:** vlastní Docker image v repozitáři nástroje, odvozený
-  od PHP image s přidaným `pcntl`, nad kopií projektu. Do klivo-cms ani do jeho
+  od PHP image s přidaným `pcntl`, nad kopií projektu. Do acme-cms ani do jeho
   image se nezasahuje.
 - **Shoda:** skript, který porovná výsledky obou nástrojů mutant po mutantovi
   (soubor, řádek, mutátor) a vypíše rozdíly. Cíl z kap. 3 bod 2. Běží v CI nástroje
@@ -284,7 +284,7 @@ jmennými prostory, nebo jen jako samostatný proces s vlastním autoloadem, je 
 - Jméno dodavatele v Composer balíčku (`<dodavatel>/strain`) a licence, pod kterou
   nástroj vyjde. Dostupnost jména `php-strain` na GitHubu a `strain` na Packagistu
   je potřeba ověřit před zveřejněním.
-- Staví se ve složce `/Users/maya/maya-system/php-strain`; přejmenování složky na
+- Staví se ve složce kořen repozitáře; přejmenování složky na
   `php-strain` je na uživateli.
 - Kdy a jestli přidat pomalou cestu pro mutace, které nejdou zapsat přepínačem.
 - Podpora Pestu (stojí na PHPUnit, mělo by to být levné rozšíření).

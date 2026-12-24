@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Všechno běží v Dockeru: `./dev vendor/bin/phpunit`. Celá sada testů projektu musí po každém úkolu projít bez výpisů navíc (teď 244 testů).
-- S `~/maya-projects/klivo-cms` se nepracuje vůbec. Měří se jen na kopii `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/` (`app/`), obraz `strain-bench-pcov-noxdebug`, postup v `bench/README.md`. Když kopie nebo obraz chybí: zastavit a nahlásit. Z kopie se nekopíruje zdrojový kód, jen odkazy soubor:řádek.
+- S `<původní projekt>` se nepracuje vůbec. Měří se jen na kopii `/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/` (`app/`), obraz `strain-bench-pcov-noxdebug`, postup v `bench/README.md`. Když kopie nebo obraz chybí: zastavit a nahlásit. Z kopie se nekopíruje zdrojový kód, jen odkazy soubor:řádek.
 - Commity přímo na `main`, anglické zprávy, jeden commit na logický krok. Nepushovat (pushuje řídící relace).
 - Nemění se: `--no-warm` (žádné kontroly), práh `WarmUpPlan::MAX_TEST_SECONDS = 1.0`, `WarmUpPlan::select()`, číslování mutantů, záznam, `MutationPlan::build()` navenek (stejný výstup pro stejný vstup), stavy mutantů a kódy ukončení (0, 1, 2, 3).
 - Selhání, vypršení nebo chybějící výsledek kterékoli kontroly: kód 2, žádný `results.json`, žádný report, žádné osiřelé procesy.
@@ -101,10 +101,10 @@
 - [ ] **Step 4: Implementuj** v `ForkRunner` a `bin/strain-worker`; smaž `WarmUpPlan::nullMutantTimeout()`.
 - [ ] **Step 5:** `./dev vendor/bin/phpunit` → OK, bez výpisů navíc; spusť celou sadu dvakrát (testy s časováním). **Commit.**
 
-### Task 3: Dokumentace a měření na klivo-cms
+### Task 3: Dokumentace a měření na acme-cms
 
 **Files:**
-- Modify: `README.md` (sekce „Known limitations“), `docs/benchmarks/2026-12-klivo-cms.md`, `docs/superpowers/specs/2026-12-22-levnejsi-zaznam-a-start-design.md` (poznámka v kap. 5.2)
+- Modify: `README.md` (sekce „Known limitations“), `docs/benchmarks/2026-12-private-project.md`, `docs/superpowers/specs/2026-12-22-levnejsi-zaznam-a-start-design.md` (poznámka v kap. 5.2)
 - Žádné změny v `src/`, `bin/`, `tests/`.
 
 - [ ] **Step 1: Ověřovací běh celé unit sady (9 procesů) se stejnými limity:** po záznamu nahraď časy nahrávky výchozími (`bench/patch-times.php <nový recording.json> baseline-main/unit-1/recording.json`), pak mutační krok; `bench/same-run.php baseline-main/unit-1 <běh>` musí hlásit totožné (bez `--ignore`, jako minule). Rozdíl = zastavit a nahlásit, nic neupravovat.

@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Repozitář: `/Users/maya/maya-system/php-strain`. Zatím není git; Task 1 dělá `git init`.
+- Repozitář: kořen repozitáře. Zatím není git; Task 1 dělá `git init`.
 - Na hostu není PHP. Každý příkaz jde přes `./dev <příkaz>` (Task 1), který ho pustí v kontejneru.
 - Jmenný prostor `Strain\`. Běhová část je `Strain\Runtime\` a nesmí použít nic mimo PHP, `pcntl`, `posix` a PHPUnit projektu. Nenačítá se přes Composer, ale přes `src/Runtime/autoload.php` (ruční `require` seznam).
 - Přepínací třída je `\Strain\Runtime\M`. V přepsaném kódu se vždy píše plně kvalifikovaně.
@@ -463,17 +463,17 @@ Souhrn do konzole vždy uvádí počty `unsupported` po důvodech a `out-of-reac
 
 **Files:**
 - Create: `bench/Dockerfile`, `bench/run.sh`, `bench/compare.php`, `bench/README.md`
-- Create: `docs/benchmarks/2026-12-klivo-cms.md` (výsledky)
+- Create: `docs/benchmarks/2026-12-private-project.md` (výsledky)
 
 **Interfaces:**
 - Consumes: `bin/strain`, JSON report (Task 9), JSON report Infection.
 - Produces: `bench/run.sh <kopie projektu> <infection.json5> <threads>` vypíše pro oba nástroje medián celkového času ze tří běhů a zavolá `bench/compare.php <infection.json> <strain.json>`, který vypíše: počet mutantů jen v Infection, jen v nástroji, společných; shodu stavů na společných v procentech; seznam rozdílů `soubor:řádek mutátor infection→strain`.
 
-Prostředí: `bench/Dockerfile` vychází z PHP image s Xdebug (pro Infection) a přidává `pcntl`. Projekt se měří v kopii, do které se nic z nástroje nezapisuje; nikdy v `~/maya-projects/klivo-cms`. Kopie z prototypu je v `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/app`; když tam není, vyrob ji znovu `rsync`em bez `.git`, `node_modules`, `log`, `temp`, `uploads`, `.env*`, `.workspaces`. Infection 0.35.16 jako `infection.phar`. Čas Infection zahrnuje jeho úvodní běh s pokrytím, čas nástroje překlad s prázdnou cache a záznamový běh.
+Prostředí: `bench/Dockerfile` vychází z PHP image s Xdebug (pro Infection) a přidává `pcntl`. Projekt se měří v kopii, do které se nic z nástroje nezapisuje; nikdy v `<původní projekt>`. Kopie z prototypu je v `/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/app`; když tam není, vyrob ji znovu `rsync`em bez `.git`, `node_modules`, `log`, `temp`, `uploads`, `.env*`, `.workspaces`. Infection 0.35.16 jako `infection.phar`. Čas Infection zahrnuje jeho úvodní běh s pokrytím, čas nástroje překlad s prázdnou cache a záznamový běh.
 
 - [ ] **Step 1:** Napiš `bench/compare.php` s testem `tests/Bench/CompareTest.php` nad dvěma ručně psanými JSON soubory (3 společné, 1 rozdílný stav, 1 jen v Infection → 66,67 % shoda, správné počty).
-- [ ] **Step 2:** Spusť benchmark na modulu Automations (zdroj `src/Automations`, testy `tests/Unit/Automations`, profil `@default`) s 1 a s 9 procesy. Zapiš tabulku do `docs/benchmarks/2026-12-klivo-cms.md`.
+- [ ] **Step 2:** Spusť benchmark na modulu Automations (zdroj `src/Automations`, testy `tests/Unit/Automations`, profil `@default`) s 1 a s 9 procesy. Zapiš tabulku do `docs/benchmarks/2026-12-private-project.md`.
 - [ ] **Step 3: Vyhodnoť proti cílům spec kap. 3.** Závazné: celkové zrychlení ≥ 8× při stejném počtu procesů; nástroj generuje ≥ 99 % mutantů Infection, které nejsou `unsupported`, a žádné navíc; shoda stavů ≥ 99 %. Každý rozdíl projdi a zapiš jeho příčinu. Když je příčinou pravidlo, kdy test mutanta zabíjí (riskantní testy, deprekace, upozornění), uprav `Outcome`/`ForkRunner` tak, aby odpovídal Infection, přidej k tomu test do Tasku 5 nebo 8 a měření zopakuj.
 - [ ] **Step 4:** Spusť `bin/strain --check-warm` na Automations; zapiš počet rozdílů (očekávání z prototypu: 0).
-- [ ] **Step 5:** Změř celou unit sadu klivo-cms (testsuite `Unit`, zdroj `src`). Testy, které v kopii padají kvůli chybějícímu prostředí, vyřaď přes `phpunit.xml` benchmarku a jejich počet zapiš. Zapiš čas obou nástrojů, počet mutantů a rozpad `unsupported` po důvodech. Zrychlení pod 5× nahlas jako nález, neopravuj ho v tomhle plánu.
-- [ ] **Step 6:** Do `docs/benchmarks/2026-12-klivo-cms.md` doplň seznam mutátorů s největším počtem `unsupported` jako vstup pro plán 2. Commit `docs: benchmark against infection on klivo-cms`.
+- [ ] **Step 5:** Změř celou unit sadu acme-cms (testsuite `Unit`, zdroj `src`). Testy, které v kopii padají kvůli chybějícímu prostředí, vyřaď přes `phpunit.xml` benchmarku a jejich počet zapiš. Zapiš čas obou nástrojů, počet mutantů a rozpad `unsupported` po důvodech. Zrychlení pod 5× nahlas jako nález, neopravuj ho v tomhle plánu.
+- [ ] **Step 6:** Do `docs/benchmarks/2026-12-private-project.md` doplň seznam mutátorů s největším počtem `unsupported` jako vstup pro plán 2. Commit `docs: benchmark against infection on a private project`.

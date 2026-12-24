@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Srazit pevné náklady před prvním mutantem na velké sadě (záznam ≤ 300 s, první výsledek ≤ 30 s od startu fáze mutací na celé unit sadě klivo-cms), aniž se změní stav jediného mutanta.
+**Goal:** Srazit pevné náklady před prvním mutantem na velké sadě (záznam ≤ 300 s, první výsledek ≤ 30 s od startu fáze mutací na celé unit sadě acme-cms), aniž se změní stav jediného mutanta.
 
 **Architecture:** Záznamová varianta přestane volat `M::hit()`/`M::probe()` a zapisuje přímo do jednoho statického pole, ve funkcích přes místní referenci. Zahřátí vynechá testy delší než 1 s podle záznamu. Kontrolní potomek bez mutanta běží souběžně s mutanty v jednom z míst `--jobs`.
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Všechno běží v Dockeru: `./dev vendor/bin/phpunit`, `./dev composer …`. Celá sada testů projektu musí po každém úkolu projít bez výpisů navíc.
-- S `~/maya-projects/klivo-cms` se nepracuje vůbec: nečíst, nespouštět, neměnit. Měří se jen na kopii `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/` (`app/`), obraz `strain-bench-pcov-noxdebug`, postup v `bench/README.md` a `bench/run.sh`. Když kopie nebo obraz chybí: zastavit a nahlásit, nic nenahrazovat. Z kopie se do repozitáře ani do zpráv nekopíruje zdrojový kód, jen odkazy soubor:řádek.
+- S `<původní projekt>` se nepracuje vůbec: nečíst, nespouštět, neměnit. Měří se jen na kopii `/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/` (`app/`), obraz `strain-bench-pcov-noxdebug`, postup v `bench/README.md` a `bench/run.sh`. Když kopie nebo obraz chybí: zastavit a nahlásit, nic nenahrazovat. Z kopie se do repozitáře ani do zpráv nekopíruje zdrojový kód, jen odkazy soubor:řádek.
 - Commity přímo na `main`, anglické zprávy, jeden commit na logický krok. Nepushovat (pushuje řídící relace).
 - Číslování mutantů a sond se nemění. Mutovaná varianta kódu se nemění.
 - „Totožný plán“ = stejné zasažené body u každého testu, stejné stavy rozhodnuté předem, stejné testy vybrané pro každého mutanta. Časy se lišit smějí.
@@ -34,11 +34,11 @@
 
 **Files:**
 - Create: `bench/same-run.php`, `tests/Bench/SameRunTest.php`
-- Modify: `docs/benchmarks/2026-12-klivo-cms.md` (nový oddíl o obou pozorováních), `bench/README.md` (jak nástroj použít)
+- Modify: `docs/benchmarks/2026-12-private-project.md` (nový oddíl o obou pozorováních), `bench/README.md` (jak nástroj použít)
 
 **Interfaces:**
 - Produces: `php bench/same-run.php <dirA> <dirB> [--ignore=id,id,…]` – oba adresáře obsahují `manifest.json`, `recording.json`, `results.json` jednoho běhu. Vypíše počet rozdílů v (a) zasažených bodech testů, (b) plánu (`MutationPlan::build` nad oběma, `decided` i testy vybrané pro každého mutanta; s `--precise` i bez), (c) stavech mutantů; u nejvýš 20 rozdílů každého druhu vypíše id. Kód 0 = totožné, 1 = rozdíl, 2 = chybí soubor. Sondy se porovnávají jen přes plán.
-- Produces: adresáře výchozího stavu (commit `main` před úkolem 2) v `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/baseline-main/automations/` a `…/baseline-main/unit-1/`, `…/unit-2/` (dva běhy celé sady, 9 procesů), každý se třemi soubory výše a s rozpadem časů z `bench/phases.php`.
+- Produces: adresáře výchozího stavu (commit `main` před úkolem 2) v `/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/baseline-main/automations/` a `…/baseline-main/unit-1/`, `…/unit-2/` (dva běhy celé sady, 9 procesů), každý se třemi soubory výše a s rozpadem časů z `bench/phases.php`.
 
 - [ ] **Step 1:** Test `SameRunTest`: nad dvěma malými ručně složenými adresáři ve `tests/fixtures/bench/` – totožné → kód 0; liší se stav jednoho mutanta → kód 1 a jeho id ve výpisu; s `--ignore=<to id>` → kód 0; jiné pořadí bodů a chybějící nepotřebná sonda → kód 0; chybí `results.json` → kód 2. Spustit, musí selhat.
 - [ ] **Step 2:** Napsat `bench/same-run.php`. Spustit test, musí projít.
@@ -97,7 +97,7 @@
 
 - [ ] **Step 1:** Test: soubor s příkazy bez mutantů i s mutanty – ve variantě jsou právě sondy odkazované mutanty; `MutantRecord::$probe` každého mutanta je stejné jako před změnou (hodnoty z dnešního výstupu); soubor bez mutantů nemá žádnou sondu. Musí selhat.
 - [ ] **Step 2:** Implementovat.
-- [ ] **Step 3:** Změřit kompilaci celého `src` kopie klivo-cms před změnou (commit úkolu 3) a po ní, 3 běhy každá, mediány do zprávy. Když změna přidá víc než 5 s, přepracovat bez druhého průchodu a změřit znovu.
+- [ ] **Step 3:** Změřit kompilaci celého `src` kopie acme-cms před změnou (commit úkolu 3) a po ní, 3 běhy každá, mediány do zprávy. Když změna přidá víc než 5 s, přepracovat bez druhého průchodu a změřit znovu.
 - [ ] **Step 4:** Celá sada, commit.
 
 ### Task 5: Zahřátí bez pomalých testů
@@ -144,7 +144,7 @@
 ### Task 7: Měření a dokumentace
 
 **Files:**
-- Modify: `docs/benchmarks/2026-12-klivo-cms.md`, `bench/README.md` pokud se změnil postup
+- Modify: `docs/benchmarks/2026-12-private-project.md`, `bench/README.md` pokud se změnil postup
 
 **Interfaces:**
 - Consumes: `bench/same-run.php`, výchozí stav a seznam `--ignore` z úkolu 1, `bench/run.sh`, `bench/phases.php`, `bench/compare.php`.

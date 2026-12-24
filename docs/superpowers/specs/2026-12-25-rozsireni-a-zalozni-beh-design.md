@@ -144,7 +144,7 @@ pro záložní běh stejně.
 - Mutant, který rozbije zaváděcí soubor nebo bootstrap v záložním běhu, vyjde jako `killed`/`error` podle
   stejných pravidel jako ve sdíleném procesu, ne jako chyba nástroje.
 - Matice PHPUnit 10.5–13 pro všechno výše.
-- Měření na klivo-cms (kopie): sdílený běh se nezpomalí (žádný test tam záložně nejde); „všechno záložně“
+- Měření na acme-cms (kopie): sdílený běh se nezpomalí (žádný test tam záložně nejde); „všechno záložně“
   na modulu Automations proti Infection na stejném modulu – očekávání: ne pomalejší než Infection.
 
 ## 6. Pořadí

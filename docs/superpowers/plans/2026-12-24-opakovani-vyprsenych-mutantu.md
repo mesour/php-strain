@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Všechno běží v Dockeru: `./dev vendor/bin/phpunit`. Celá sada testů projektu musí po každém úkolu projít bez výpisů navíc (teď 268 testů); kvůli testům s časováním ji před posledním commitem pusť dvakrát.
-- S `~/maya-projects/klivo-cms` se nepracuje vůbec. Měří se jen na kopii `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/` (`app/`), obraz `strain-bench-pcov-noxdebug`. Když kopie nebo obraz chybí: zastavit a nahlásit. Z kopie se nekopíruje zdrojový kód, jen odkazy soubor:řádek.
+- S `<původní projekt>` se nepracuje vůbec. Měří se jen na kopii `/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/` (`app/`), obraz `strain-bench-pcov-noxdebug`. Když kopie nebo obraz chybí: zastavit a nahlásit. Z kopie se nekopíruje zdrojový kód, jen odkazy soubor:řádek.
 - Commity přímo na `main`, anglické zprávy, jeden commit na logický krok. Nepushovat (pushuje řídící relace).
 - Nemění se: limity mutantů a strop, rozvrh kontrol (`max(1, jobs − 1)`), `WarmUpPlan`, záznam, číslování mutantů, formát `results.json` a reportu, stavy mutantů, kódy ukončení (0, 1, 2, 3). V `toRun` se stávající klíče (`id`, `timeout`, `classes`) nemění, jen přibude `recorded`.
 - Opakuje se nejvýš jednou. Během opakování nežije žádný jiný potomek. Každý mutant je ohlášen (`$onResult`, výsledky) právě jednou, konečným stavem.
@@ -67,13 +67,13 @@
 - [ ] **Step 4: Implementuj.** Stávající testy, které počítaly s jedním spuštěním vypršeného mutanta (`testInfiniteLoopMutantTimesOut`, `testHardDeadlineKillsAChildThatIgnoresTheAlarm` aj.), uprav jen tam, kde se jejich očekávání změnou opravdu mění, a v reportu vyjmenuj které a proč.
 - [ ] **Step 5:** `./dev vendor/bin/phpunit` dvakrát → OK, bez výpisů navíc. **Commit** (opakování a hláška zvlášť).
 
-### Task 2: Měření na klivo-cms a dokumentace
+### Task 2: Měření na acme-cms a dokumentace
 
 **Files:**
-- Modify: `README.md`, `docs/benchmarks/2026-12-klivo-cms.md`
+- Modify: `README.md`, `docs/benchmarks/2026-12-private-project.md`
 - Žádné změny v `src/`, `bin/`, `tests/`.
 
-- [ ] **Step 1: Ověřovací běh:** jen mutační krok s aktuálním kódem nad `baseline-main/unit-1/recording.json` (postup a skripty: `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task3-checks/drive-mut.sh`). `bench/same-run.php baseline-main/unit-1 <běh>`: body a plán totožné. Každý rozdíl stavu vypiš; očekávaný je jen `852415` (`killed` ve výchozím stavu, sám vyprší 3× ze 3). Rozdíl, kde se mění jiný stav než z/na `timeout`, nebo selhaná kontrola = zastavit a nahlásit.
+- [ ] **Step 1: Ověřovací běh:** jen mutační krok s aktuálním kódem nad `baseline-main/unit-1/recording.json` (postup a skripty: `/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/task3-checks/drive-mut.sh`). `bench/same-run.php baseline-main/unit-1 <běh>`: body a plán totožné. Každý rozdíl stavu vypiš; očekávaný je jen `852415` (`killed` ve výchozím stavu, sám vyprší 3× ze 3). Rozdíl, kde se mění jiný stav než z/na `timeout`, nebo selhaná kontrola = zastavit a nahlásit.
 - [ ] **Step 2: Dva měřené běhy** celé unit sady (9 procesů, `bench/phases.php`, postup jako `task3-checks/drive.sh`), bez vzorkovačů. U každého: kód ukončení, rozpad fází, počet opakovaných mutantů a kolik z nich změnilo stav (zjisti z výstupu nebo dopočítej z `results.json` a plánu; napiš, jak), čas od posledního prvního pokusu do konce (cena opakování; pokud nejde změřit přímo, uveď odhad a označ ho), stavy sledovaných mutantů `852415`, `46202915`, `76349472`, `6619163`, `6619171`, `85917746`. Rozdíly stavů mezi oběma běhy a proti výchozímu stavu vypiš a zařaď; skupina sousedních mutantů se stavem `timeout`, jejíž členové sami doběhnou, je po této změně nález = zastavit a nahlásit.
-- [ ] **Step 3: Dokumenty.** Benchmark dokument (česky): nová sekce s výsledky kroků 1–2 vedle běhů z 22. a 23. 12., každé číslo označené (jeden běh / spočteno / odhad); aktualizuj seznam sledovaných mutantů, doporučený `--ignore`, „Pro další plán“ (položka o opakování vyřešena; zůstává otázka mutantů s testy delšími než limit – 208 na klivo-cms, asi 230 s – jako nerozhodnutá). README (anglicky): krátce, že vypršený mutant se na konci pouští znovu sám, kdy ne (`--jobs=1`, testy delší než limit) a co to stojí.
+- [ ] **Step 3: Dokumenty.** Benchmark dokument (česky): nová sekce s výsledky kroků 1–2 vedle běhů z 22. a 23. 12., každé číslo označené (jeden běh / spočteno / odhad); aktualizuj seznam sledovaných mutantů, doporučený `--ignore`, „Pro další plán“ (položka o opakování vyřešena; zůstává otázka mutantů s testy delšími než limit – 208 na acme-cms, asi 230 s – jako nerozhodnutá). README (anglicky): krátce, že vypršený mutant se na konci pouští znovu sám, kdy ne (`--jobs=1`, testy delší než limit) a co to stojí.
 - [ ] **Step 4:** `./dev vendor/bin/phpunit` → OK. **Commit.**

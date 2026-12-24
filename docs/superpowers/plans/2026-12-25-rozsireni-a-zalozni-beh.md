@@ -158,7 +158,7 @@
 ### Task 7: Measurement
 
 **Files:**
-- Modify: `docs/benchmarks/2026-12-klivo-cms.md` (a new dated section), `bench/README.md`
+- Modify: `docs/benchmarks/2026-12-private-project.md` (a new dated section), `bench/README.md`
 - Data: under `docs/benchmarks/data/`
 
 - [ ] **Step 1:** On the scratchpad copy of the benchmark project (never the original; procedure in `bench/README.md`): the full unit suite with 9 jobs once, compared with the last measured totals — expectation: no test goes to the fallback run and the total does not grow beyond the spread of earlier runs (state the spread).

@@ -1,6 +1,6 @@
-# Benchmark: php-strain vs. Infection na klivo-cms (prosinec 2026)
+# Benchmark: php-strain vs. Infection na acme-cms (prosinec 2026)
 
-První běh php-strain na skutečném projektu. Měřeno na izolované kopii klivo-cms (bez `.env`),
+První běh php-strain na skutečném projektu. Projekt je soukromý; `acme-cms` je zástupné jméno. Měřeno na izolované kopii acme-cms (bez `.env`),
 nástroje skripty v `bench/` (`run.sh`, `compare.php`, `phases.php`).
 
 ## Podmínky
@@ -295,7 +295,7 @@ Výchozí stav pro práci podle `docs/superpowers/specs/2026-12-22-levnejsi-zazn
 kód `main` (2509129, v `src/` a `bin/` beze změny i v 8c9f5dd), obraz `strain-bench-pcov-noxdebug`,
 `bench/phases.php` s 9 procesy, každý běh v novém kontejneru, běhy po sobě. Uložené
 `manifest.json`, `recording.json`, `results.json` a `phases.txt` jsou v
-`/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/baseline-main/` (`automations/`,
+`/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/baseline-main/` (`automations/`,
 `unit-1/`, `unit-2/`). Na Dockeru běžely cizí kontejnery jako dřív.
 
 | fáze | Automations | celá sada, běh 1 | celá sada, běh 2 |
@@ -394,7 +394,7 @@ výchozího stavu: obraz `strain-bench-pcov-noxdebug`, `bench/phases.php` s 9 pr
 v novém kontejneru, běhy po sobě, nic dalšího z mé strany souběžně. Na Dockeru běžely cizí
 kontejnery jako dřív (nejvytíženější kolem 3–4 % jednoho jádra), load average na začátku a konci
 běhů 3,6–6,8 (většinu dělají samotné běhy s 9 procesy; u výchozího stavu zapsaný není). Uložené
-výstupy jsou v `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task7/`.
+výstupy jsou v `/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/task7/`.
 
 ### Co se změnilo a proč
 
@@ -415,7 +415,7 @@ výstupy jsou v `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/t
   skončil s exit 2). Pro testy, které zahřátí vynechá, je slabší: závisí-li takový test na jiném
   testu bez deklarace (`#[Depends]`/`@depends`), nulový mutant to nepozná a mutanti pokrytí jen
   tímto testem vyjdou `killed`, i když je nic nezabilo (zjištění závěrečné kontroly, viz
-  „Pro další plán“). Celé unit sady klivo-cms se to, pokud je změřeno, netýká: se stejnými limity
+  „Pro další plán“). Celé unit sady acme-cms se to, pokud je změřeno, netýká: se stejnými limity
   bylo všech 77 489 stavů totožných s výchozím stavem. *Stav 23. 12. 2026:* opraveno, každý vynechaný
   test se ověří zvlášť (oddíl „Kontrola vynechaných testů: výsledek“).
 
@@ -502,7 +502,7 @@ Ověřené přes `bench/same-run.php` proti výchozímu stavu (`baseline-main/au
   (`#[Depends]`/`@depends`) spoléhá na stav po jiném testu, v dítěti mutanta selže bez přičinění
   mutanta; mutanti pokrytí jen jím vyjdou `killed`, i když je nic nezabilo. Kontrolní průchod to
   nevidí, protože spouští všechny vybrané testy po sobě v jednom procesu, a `--check-warm` také ne,
-  protože teplý i studený běh teď dají totéž. Celé unit sady klivo-cms se to, pokud je změřeno,
+  protože teplý i studený běh teď dají totéž. Celé unit sady acme-cms se to, pokud je změřeno,
   netýká (se stejnými limity všechny stavy totožné). Kandidát na opravu, zatím nerozhodnutý:
   každý vynechaný test ověřit zvlášť ve vlastním procesu (s jeho deklarovanými závislostmi).
   *Stav 23. 12. 2026:* **opraveno** přesně takto (`d47585f`, oddíl „Kontrola vynechaných testů:
@@ -526,7 +526,7 @@ Stejný postup jako 22. 12. (obraz `strain-bench-pcov-noxdebug`, 9 procesů, ka�
 běhy po sobě). Navíc běžel vzorkovač procesů (`docker top` každých 5 s), v druhém měřeném běhu i vzorkovač
 paměti a tlaku VM (`/proc/meminfo`, `/proc/pressure/*`, load average, každých 5 s, v malém vlastním
 kontejneru); jejich režie změřená není. Výstupy:
-`/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task3-checks/`.
+`/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/task3-checks/`.
 
 **Kontroly začínají společně na začátku fáze mutací.** Všechny kontroly jsou ve frontě před mutanty a běží
 jich nanejvýš `jobs − 1` naráz, takže s 9 procesy jich na začátku fáze mutací naráz startuje až 8 a mutanti
@@ -551,7 +551,7 @@ Spočítáno funkcí `WarmUpPlan::checks` nad záznamem a plánem každého běh
 ### Ověření stejné práce: jen fáze mutací nad záznamem výchozího stavu
 
 Ověřovací běh se stejnými limity podle 22. 12. (nový záznam, pak `bench/patch-times.php`) tentokrát totožný
-nevyšel, protože **záznam sady klivo-cms závisí na denní době** (viz níže). Tato změna kód záznamu
+nevyšel, protože **záznam sady acme-cms závisí na denní době** (viz níže). Tato změna kód záznamu
 nemění, proto ověření běželo jen jako fáze mutací: kompilace kódem `d47585f`, porovnání manifestu s
 výchozím stavem (všech 77 489 záznamů mutantů ve všech polích totožných, 1642 souborů), pak
 `strain-worker mutate` s 9 procesy přímo nad `baseline-main/unit-1/recording.json`. Plán i limity jsou
@@ -561,7 +561,7 @@ tím totožné s výchozím stavem a měnit se může jen to, co tato změna dě
 i s ním 0 rozdílů; liší se stav jediného mutanta, `852415 killed→timeout` (viz sledovaní mutanti).
 S `--ignore=852415` „Identical.“ (exit 0).
 
-**Denní doba v sadě klivo-cms.** Modul otevírací doby bere skutečný čas v `Europe/Prague`
+**Denní doba v sadě acme-cms.** Modul otevírací doby bere skutečný čas v `Europe/Prague`
 (`src/Plugins/Business/Modules/OpeningHoursModule.php:465`) a bez vyplněné doby kreslí ukázku 9:00–17:00
 (`:469`). Druhá část podmínky v `src/Plugins/Business/OpeningHours/OpenStatusCalculator.php:55` se
 vyhodnotí, jen když úsek už začal; jinak vrátí `:65`–`:66` zavřeno. Záznam spuštěný před 9:00 pražského
@@ -651,7 +651,7 @@ mutantů: výsledek“).
 
 ### Náklady kontrol, které změřené nejsou
 
-Na klivo-cms se neprojevují (sedm vynechaných testů, žádné závislosti, zanedbatelná příprava tříd), jinde ano:
+Na acme-cms se neprojevují (sedm vynechaných testů, žádné závislosti, zanedbatelná příprava tříd), jinde ano:
 
 - **Mez z návrhu (kap. 5, „nanejvýš tolik co stejný počet mutantů“) neplatí, když je ve třídě s drahou přípravou
   víc testů než mutantů.** Třída s přípravou nad 1 s má vynechané všechny testy a každá kontrola platí přípravu
@@ -676,7 +676,7 @@ Na klivo-cms se neprojevují (sedm vynechaných testů, žádné závislosti, za
   „Opakování vypršených mutantů: výsledek“).
 
 Co změřené není: čas kontrol zvlášť, příčina skupinového zdržení, vliv obou vzorkovačů na časy, víc než
-dva měřené běhy (žádné mediány), Automations (nepřeměřené), náklady kontrol mimo klivo-cms (oddíl výše),
+dva měřené běhy (žádné mediány), Automations (nepřeměřené), náklady kontrol mimo acme-cms (oddíl výše),
 příčina posunu 852415 k `timeout`.
 
 ## Opakování vypršených mutantů: výsledek (23. 12. 2026)
@@ -691,7 +691,7 @@ měřených běhů ve 13:13–13:35 SEČ. Vedle běžel vzorkovač procesů (`do
 počet potomků workeru a jejich stáří), jediný zdroj ceny opakování; jeho režie změřená není. Plán počítal
 s během bez vzorkovačů; tento lehký vzorkovač po 2 s běžel přesto, kvůli měření ceny (jeho první verze byla
 restartována ještě před měřeným úsekem). Výstupy:
-`/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task-rerun/`.
+`/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/task-rerun/`.
 
 ### Ověření stejné práce: jen fáze mutací nad záznamem výchozího stavu
 
@@ -811,7 +811,7 @@ Pro ověření jen fáze mutací nad uloženým záznamem `--ignore` nepotřeba.
   takže tyto běhy neukazují přínos opakování ani jeho absenci. Jediný doklad je vzorkovaná dolní mez
   0 / aspoň 3–4 / 0 mutantů, jejichž stav opakování změnilo. Příčina zdržení neznámá dál.
 - **Nerozhodnuté:** mutanty, jejichž testy jsou samy delší než limit, rozhodnout předem bez spuštění. Na
-  klivo-cms jich je 208 (ve všech třech bězích), každý čeká 10 s do stropu, při 9 procesech asi 230 s fáze
+  acme-cms jich je 208 (ve všech třech bězích), každý čeká 10 s do stropu, při 9 procesech asi 230 s fáze
   mutací (spočteno v návrhu, neměřeno). Otevřené je, jak je hlásit (dnes `timeout`, tedy „zachycen“,
   ačkoli ho nic nezachytilo) – otázka pro uživatele.
 - Cena opakování asi 100 s na běh je z velké části 41 skutečných nekonečných smyček s alarmem 2 s, které
@@ -943,7 +943,7 @@ ladilo pět oprav popsaných výše, a veřejné projekty z kap. 8 specifikace z
 Kód `main` `176930f` (záložní běh: testy spouštěné vlastním `vendor/bin/phpunit` projektu v samostatných procesech,
 volby `--fallback=PATTERN`, `--fallback-all`, `--fallback-record=test|class`, `--show-fallback`). Obraz
 `strain-bench-pcov-noxdebug`, každý běh v novém kontejneru, běhy po sobě, nic dalšího z mé strany souběžně.
-Výstupy: `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task7-fallback/`; čísla všech běhů na
+Výstupy: `/private/tmp/claude-501/s/983026788199/scratchpad/bench-copy/task7-fallback/`; čísla všech běhů na
 Automations v `data/2026-12-24-fallback-automations-runs.csv`, celá sada v `data/2026-12-24-fallback-unit-phases.txt`.
 
 **Zátěž stroje byla vyšší než při dřívějších měřeních.** Load average (1 min) na začátku a konci běhů na Automations
