@@ -153,6 +153,30 @@ final class FallbackRunTest extends TestCase
         self::assertSame('failed', $run['result']['outcome'], $run['diagnostics']);
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function beforeClassTests(): iterable
+    {
+        yield 'RunTestsInSeparateProcesses' => ['Fixture\TestsIsolation\BeforeClassIsolatedTest'];
+        yield 'no isolation' => ['Fixture\TestsIsolation\BeforeClassTest'];
+    }
+
+    /**
+     * A mutant that makes setUpBeforeClass() throw kills the class's tests, which PHPUnit then never runs: the JUnit
+     * log has the class's <testsuite> and no <testcase> of it.
+     */
+    #[DataProvider('beforeClassTests')]
+    public function testAMutantThatMakesSetUpBeforeClassThrowFails(string $class): void
+    {
+        $config = 'phpunit.isolation-before-class.xml';
+        foreach ([[$class => ["$class::testAdd"]], [$class => null]] as $tests) {
+            $run = $this->fallback($this->job('mutate', 0, $config, $tests));
+            self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+
+            $run = $this->fallback($this->job('mutate', $this->mutantOn('if ($n > 9) {', 'GreaterThanNegotiation'), $config, $tests));
+            self::assertSame('failed', $run['result']['outcome'], $run['diagnostics']);
+        }
+    }
+
     /** Review focus 2: without the compiled sources the run decides nothing; PHPUnit does not even start. */
     public function testAnUnreadableMapFileIsAToolError(): void
     {
@@ -240,6 +264,38 @@ final class FallbackRunTest extends TestCase
         self::assertSame([$iniLimit], self::loggedMemoryLimits($log));
     }
 
+    /**
+     * PHPUnit passes no -d setting of its own process to the children it starts, so the ini directory turns opcache off
+     * for the CLI in every fallback process, over the worker's ini files; a process that has it on anyway (here by -d)
+     * is not set up, as opcache could serve the original sources.
+     */
+    public function testOpcacheIsOffInEveryFallbackProcess(): void
+    {
+        $existing = $this->tmp . '/project-ini';
+        mkdir($existing);
+        file_put_contents($existing . '/project.ini', "opcache.enable_cli=1\n");
+        $log = $this->tmp . '/ini.log';
+        $job = $this->job('mutate', 0, 'phpunit.isolation-method.xml', [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']]);
+
+        $run = $this->fallback(
+            $job,
+            workerEnv: ['PHP_INI_SCAN_DIR' => ':' . $existing],
+            editEnv: static fn (array $env): array => $env + ['STRAIN_FIXTURE_INI_LOG' => $log],
+        );
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        // The isolated test runs in the child.
+        self::assertSame(["'0'"], self::loggedOpcache($log));
+
+        $job = $this->job('mutate', 0, 'phpunit.isolation-method.xml', [self::METHOD => [self::METHOD . '::testAddInItsOwnProcess']]);
+        $run = $this->fallback(
+            $job,
+            editArgv: static fn (array $argv): array => array_map(static fn (string $arg): string => $arg === 'opcache.enable_cli=0' ? 'opcache.enable_cli=1' : $arg, $argv),
+        );
+        self::assertSame('tool-error', $run['result']['outcome'], $run['diagnostics']);
+        self::assertStringContainsString('opcache', $run['result']['message']);
+        self::assertSame([], glob($run['outDir'] . '/started.*'));
+    }
+
     /** Any PHP process that inherits the ini directory without a job loads the prepend file and is left alone. */
     public function testThePrependFileDoesNothingWithoutAJob(): void
     {
@@ -280,9 +336,10 @@ final class FallbackRunTest extends TestCase
 
     /**
      * What the run left besides the marker of the prepend file (file name => content), the wait status, the outcome,
-     * a part of the message and whether the marker is there, for what no real run above produces.
+     * a part of the message, whether the marker is there and the mutant (default 1), for what no real run above
+     * produces.
      *
-     * @return iterable<string, array{0: array<string, string>, 1: int, 2: string, 3: string, 4?: bool}>
+     * @return iterable<string, array{0: array<string, string>, 1: int, 2: string, 3: string, 4?: bool, 5?: int}>
      */
     public static function leftovers(): iterable
     {
@@ -302,19 +359,24 @@ final class FallbackRunTest extends TestCase
         yield 'exit 1 with every test passing (e.g. failOnWarning)' => [['junit.xml' => $log($passing)], 1 << 8, 'failed', 'every selected test passing'];
         yield 'exit 1 with no test run' => [['junit.xml' => $log()], 1 << 8, 'tool-error', 'selected tests did not run'];
         yield 'exit 255 without a log (a fatal error)' => [[], 255 << 8, 'failed', 'exited 255'];
-        yield 'malformed hit file' => [['junit.xml' => $log($passing), 'hits.5.json' => '{"a": 1}'], 0, 'tool-error', 'hits.5.json'];
+        // No mutant can have ended PHPUnit before its log.
+        yield 'exit 255 without a log and no mutant' => [[], 255 << 8, 'tool-error', 'no mutant active', true, 0];
+        $classOnly = '<testsuite name="T" file="/t.php" tests="0" assertions="0" errors="0" failures="0" skipped="0" time="0"/>';
+        yield 'exit 2 with only the suite of the selected class (setUpBeforeClass errored)' => [['junit.xml' => $log($classOnly)], 2 << 8, 'failed', 'before'];
+        yield 'exit 0 with only the suite of the selected class' => [['junit.xml' => $log($classOnly)], 0, 'tool-error', 'selected tests did not run'];
+        yield 'malformed hit file' => [['junit.xml' => $log($passing), 'hits.5.json' => '{"a": 1}'], 0, 'tool-error', 'hits.5.json', true, 0];
     }
 
     /** @param array<string, string> $files */
     #[DataProvider('leftovers')]
-    public function testTheResultIsReadFromWhatTheRunLeft(array $files, int $waitStatus, string $outcome, string $message, bool $marker = true): void
+    public function testTheResultIsReadFromWhatTheRunLeft(array $files, int $waitStatus, string $outcome, string $message, bool $marker = true, int $mutant = 1): void
     {
         $outDir = $this->tmp . '/left';
         mkdir($outDir);
         foreach (($marker ? ['started.1' => ''] : []) + $files as $name => $content) {
             file_put_contents("$outDir/$name", $content);
         }
-        $job = new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA']], '');
+        $job = new FallbackJob($mutant === 0 ? 'record' : 'mutate', $mutant, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA']], '');
 
         $result = FallbackResult::read($job, $waitStatus);
 
@@ -391,9 +453,10 @@ final class FallbackRunTest extends TestCase
      * @param array<string, string> $workerIni
      * @param array<string, string> $workerEnv
      * @param (callable(array<string, string>): array<string, string>)|null $editEnv changes the command's environment
+     * @param (callable(list<string>): list<string>)|null $editArgv changes the command's argv
      * @return array{result: array<string, mixed>, exit: int, outDir: string, prependFile: string, command: array{argv: list<string>, env: array<string, string>}, diagnostics: string}
      */
-    private function fallback(array $job, array $workerIni = [], array $workerEnv = [], ?callable $editEnv = null): array
+    private function fallback(array $job, array $workerIni = [], array $workerEnv = [], ?callable $editEnv = null, ?callable $editArgv = null): array
     {
         $jobFile = $job['outDir'] . '.job.json';
         $phpArgs = ['-d', 'opcache.enable_cli=0'];
@@ -408,10 +471,11 @@ final class FallbackRunTest extends TestCase
         self::assertSame(0, $code, "fallback-worker failed:\n$out\n$err");
         ['prependFile' => $prependFile, 'command' => $command] = json_decode($out, true, flags: JSON_THROW_ON_ERROR);
         $env = $editEnv === null ? $command['env'] : $editEnv($command['env']);
+        $argv = $editArgv === null ? $command['argv'] : $editArgv($command['argv']);
 
         $stdout = $job['outDir'] . '.stdout';
         $stderr = $job['outDir'] . '.stderr';
-        $process = proc_open($command['argv'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $stdout, 'w'], 2 => ['file', $stderr, 'w']], $pipes, self::project(), $env);
+        $process = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $stdout, 'w'], 2 => ['file', $stderr, 'w']], $pipes, self::project(), $env);
         self::assertIsResource($process);
         do {
             usleep(10_000);
@@ -467,6 +531,14 @@ final class FallbackRunTest extends TestCase
         self::assertFileExists($log);
 
         return array_map(static fn (string $line): string => explode(' ', $line)[1], file($log, FILE_IGNORE_NEW_LINES));
+    }
+
+    /** @return list<string> the opcache.enable_cli values (var_export()ed) STRAIN_FIXTURE_INI_LOG recorded */
+    private static function loggedOpcache(string $log): array
+    {
+        self::assertFileExists($log);
+
+        return array_map(static fn (string $line): string => explode(' ', $line)[2], file($log, FILE_IGNORE_NEW_LINES));
     }
 
     /**

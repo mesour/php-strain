@@ -32,6 +32,17 @@ final class Isolation
         return $b;
     }
 
+    // Called by setUpBeforeClass() of the tests-isolation/BeforeClass*Test classes with 1: negating the condition
+    // makes it throw.
+    public function prepare(int $n): int
+    {
+        if ($n > 9) {
+            throw new \LogicException('too large');
+        }
+
+        return $n;
+    }
+
     // No test reaches it.
     public function unused(int $a): int
     {

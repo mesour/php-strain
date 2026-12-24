@@ -10,12 +10,15 @@ namespace Strain\Runtime;
  * - `tool-error`: the run cannot say what the tests did with the job's sources and mutant: PHPUnit ended by a signal,
  *   a process could not be set up or loaded a source past the tool (error.<pid>), no process ran the prepend file
  *   (no started.<pid>: the original sources ran), the JUnit log is unreadable, or it does not show the selected tests
- *   run (one missing, or one not selected), unless a selected test failed; also a run exiting 0 with no JUnit log or
- *   with a failure in it.
+ *   run (one missing, or one not selected), unless a selected test failed or a class's before-class method did; also
+ *   a run exiting 0 with no JUnit log or with a failure in it, and one exiting non-zero with no JUnit log and no
+ *   mutant active.
  * - `passed`: PHPUnit exited 0 and the JUnit log has exactly the selected tests, none failed.
- * - `failed`: PHPUnit exited non-zero otherwise: a selected test failed, PHPUnit failed the run for other reasons
- *   (warnings, risky tests…), or it ended before writing the JUnit log (an exception in the bootstrap, exit() or a
- *   fatal error in the code under test).
+ * - `failed`: PHPUnit exited non-zero otherwise: a selected test failed, a before-class method of a selected class
+ *   failed (the class's suite is in the log without a test), PHPUnit failed the run for other reasons (warnings, risky
+ *   tests…), or, with a mutant active, it ended before writing the JUnit log (an exception in the bootstrap, exit() or
+ *   a fatal error in the code under test). Whether the mutant's code was reached is not known: the mutate variant
+ *   reads M::$id and leaves no trace, so a failure the mutant did not cause (out of memory, say) is `failed` too.
  */
 final class FallbackResult
 {
@@ -66,14 +69,19 @@ final class FallbackResult
 
         $log = $job->outDir . '/junit.xml';
         if (!is_file($log)) {
-            return $exit === 0
-                ? $toolError('PHPUnit exited 0 but wrote no JUnit log.')
+            if ($exit === 0) {
+                return $toolError('PHPUnit exited 0 but wrote no JUnit log.');
+            }
+            // Only an active mutant can be blamed for it; with none, nothing says a test failed.
+            return $job->mutant === 0
+                ? $toolError(sprintf('PHPUnit exited %d before writing its JUnit log, with no mutant active.', $exit))
                 : $result('failed', sprintf('PHPUnit exited %d before writing its JUnit log.', $exit), [], $hits);
         }
-        $cases = self::testCases($log);
-        if ($cases === null) {
+        $parsed = self::parseLog($log);
+        if ($parsed === null) {
             return $toolError("cannot read the JUnit log $log.");
         }
+        ['cases' => $cases, 'emptySuites' => $emptySuites] = $parsed;
 
         $tests = [];
         $failed = [];
@@ -110,6 +118,17 @@ final class FallbackResult
             return $result('failed', 'Failed: ' . implode(', ', $failed) . '.', $tests, $hits);
         }
         if ($missing !== []) {
+            // A before-class method (setUpBeforeClass(), #[BeforeClass]) that throws: PHPUnit runs none of the class's
+            // tests and logs the class's <testsuite> without a <testcase>. A class the filter left out has no suite.
+            $classes = array_keys($missing);
+            if (array_diff($classes, $emptySuites) === []) {
+                return $result('failed', sprintf(
+                    'PHPUnit exited %d and ran no test of %s (a before-class method failed).',
+                    $exit,
+                    implode(', ', $classes),
+                ), $tests, $hits);
+            }
+
             return $toolError($mismatch);
         }
 
@@ -120,11 +139,13 @@ final class FallbackResult
      * The test cases of a JUnit log as PHPUnit 10.5 to 13.5 write it: <testcase name="method[ with data set …]"
      * class="Class" time="seconds">, a failed one holding <failure> or <error>. A PHPT test case has no class: PHPT
      * tests are not run by fallback runs. PHPUnit's events of isolated tests
-     * reach the logger in PHPUnit's own process, so they are in the log as well.
+     * reach the logger in PHPUnit's own process, so they are in the log as well. A <testsuite> is named after its
+     * class (or "Class::method" for the data sets of a test); one that holds no <testcase> is listed in emptySuites.
      *
-     * @return list<array{id: string, seconds: float, failed: bool}>|null null = not a JUnit log
+     * @return array{cases: list<array{id: string, seconds: float, failed: bool}>, emptySuites: list<string>}|null
+     *         null = not a JUnit log
      */
-    private static function testCases(string $log): ?array
+    private static function parseLog(string $log): ?array
     {
         $xml = @file_get_contents($log);
         $document = new \DOMDocument();
@@ -146,8 +167,14 @@ final class FallbackResult
             $time = $case->getAttribute('time');
             $cases[] = ['id' => $class . '::' . $name, 'seconds' => is_numeric($time) ? (float) $time : 0.0, 'failed' => $failed];
         }
+        $emptySuites = [];
+        foreach ($document->getElementsByTagName('testsuite') as $suite) {
+            if ($suite->getElementsByTagName('testcase')->length === 0) {
+                $emptySuites[] = $suite->getAttribute('name');
+            }
+        }
 
-        return $cases;
+        return ['cases' => $cases, 'emptySuites' => $emptySuites];
     }
 
     /** @param array<string, list<string>|null> $selection */
@@ -177,7 +204,7 @@ final class FallbackResult
     /**
      * @param array<string, list<string>|null> $selection
      * @param list<string> $ran
-     * @return list<string> selected test ids, or classes, with no test of theirs in $ran
+     * @return array<string, list<string>> class => its selected test ids (or the class itself) with no test in $ran
      */
     private static function missing(array $selection, array $ran): array
     {
@@ -189,7 +216,7 @@ final class FallbackResult
                     $found = $found || ($ids === null ? str_starts_with($id, $class . '::') : self::matchesAny([$selected], $id));
                 }
                 if (!$found) {
-                    $missing[] = $selected;
+                    $missing[$class][] = $selected;
                 }
             }
         }

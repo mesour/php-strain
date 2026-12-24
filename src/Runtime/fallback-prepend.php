@@ -6,8 +6,8 @@ declare(strict_types=1);
 // anything of the project: PHPUnit's own and each child PHPUnit starts for an isolated test. With the job the
 // environment variable STRAIN_FALLBACK_JOB names, it makes PHP load the job's variant of the compiled sources and sets
 // the active mutant, then creates <outDir>/started.<pid>; at the end of the process, in record mode, it writes the
-// mutants the process reached to <outDir>/hits.<pid>.json. What keeps it from doing that (an unreadable job or map, a
-// source loaded past it) is written to <outDir>/error.<pid> when the job names outDir, and to stderr; a process it
+// mutants the process reached to <outDir>/hits.<pid>.json. What keeps it from doing that (an unreadable job or map,
+// opcache on for the CLI, a source loaded past it) is written to <outDir>/error.<pid> when the job names outDir, and to stderr; a process it
 // cannot set up ends with exit code 2 before the project runs. Then it requires the auto_prepend_file the job
 // recorded, which the tool's replaced. Without the variable (or with it empty) it does nothing at all: any PHP process
 // inheriting the ini directory loads it. Like the worker, it loads only the runtime, by path, never an autoloader of
@@ -27,10 +27,20 @@ if ((string) getenv('STRAIN_FALLBACK_JOB') !== '') {
 
         require_once __DIR__ . '/autoload.php';
 
+        // The ini directory turns it off; a -d setting given to a process of the run could still turn it on.
+        $opcache = \Strain\Runtime\RecordRun::opcacheEnabledForCli();
+
         try {
             $job = \Strain\Runtime\FallbackJob::fromFile((string) getenv('STRAIN_FALLBACK_JOB'));
         } catch (\RuntimeException $e) {
             $fail($e->getMessage(), null);
+        }
+
+        if ($opcache) {
+            $fail(
+                'opcache is enabled for the CLI and could serve the original sources; run with -d opcache.enable_cli=0.',
+                $job->outDir,
+            );
         }
 
         $json = @file_get_contents($job->mapFile);

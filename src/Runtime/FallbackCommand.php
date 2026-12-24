@@ -11,7 +11,8 @@ namespace Strain\Runtime;
  * auto_prepend_file. PHPT tests are not reached: PHPUnit starts their processes with -d auto_prepend_file=.
  *
  * PHP settings: a fallback process reads the same ini files as the worker (php.ini, PHPRC, PHP_INI_SCAN_DIR) and gets
- * the -d settings RunCommand starts every worker with (WORKER_SETTINGS). Other -d settings are not passed on: PHP
+ * the settings RunCommand starts every worker with (WORKER_SETTINGS), on the command line and, for the children
+ * PHPUnit starts, which get no -d setting of its process, in the ini directory. Other -d settings are not passed on: PHP
  * gives no list of the -d values a process was started with ($_SERVER['argv'] does not hold them, and ini_get_all()
  * does not tell them from ini-file values), and bin/strain passes none of its own to the worker either. So the -d
  * settings of `php -d … bin/strain` reach neither the workers nor the fallback processes; ini files and
@@ -60,9 +61,9 @@ final class FallbackCommand
     }
 
     /**
-     * Writes <workDir>/fallback-ini/strain.ini, which makes PHP load the tool's prepend file. The auto_prepend_file of
-     * the running PHP, which this one replaces, is recorded by each job (FallbackJob::$prependFile) and required by the
-     * prepend file after its own work.
+     * Writes <workDir>/fallback-ini/strain.ini, which makes PHP load the tool's prepend file and sets WORKER_SETTINGS.
+     * The auto_prepend_file of the running PHP, which this one replaces, is recorded by each job
+     * (FallbackJob::$prependFile) and required by the prepend file after its own work.
      *
      * @return string the directory to add to PHP_INI_SCAN_DIR
      */
@@ -72,7 +73,12 @@ final class FallbackCommand
         if (!is_dir($dir) && !@mkdir($dir, 0777, true) && !is_dir($dir)) {
             throw new \RuntimeException("Cannot create the directory $dir.");
         }
+        // The worker's settings as well: PHPUnit passes no -d setting of its own process to the children it starts, and
+        // this directory, the last one PHP scans, is read by them all.
         $ini = 'auto_prepend_file="' . __DIR__ . '/fallback-prepend.php"' . "\n";
+        foreach (self::WORKER_SETTINGS as $name => $value) {
+            $ini .= "$name=$value\n";
+        }
         if (@file_put_contents($dir . '/strain.ini', $ini) !== strlen($ini)) {
             throw new \RuntimeException("Cannot write $dir/strain.ini.");
         }
