@@ -110,6 +110,9 @@ final class PhpUnitAdapter
     /** @var array<string, string> see excludedTests() */
     private array $excludedTests = [];
 
+    /** The reason of every test the shared process would run, when all of them go to the fallback run (fallbackAll()). */
+    private ?string $fallbackAll = null;
+
     /** @var ?array{class: string, ids: array<string, string>, onStart: Closure, onEnd: Closure} state of the running runClass() */
     private ?array $run = null;
 
@@ -731,6 +734,11 @@ final class PhpUnitAdapter
             }
             $order = array_merge(...array_values(array_map(array_keys(...), $tests)));
             $this->fallbackTests = FallbackTests::withDependents($fallback, $order, $this->dependencies);
+            if ($this->fallbackAll !== null) {
+                $this->fallbackTests += array_fill_keys($order, $this->fallbackAll);
+                // In PHPUnit order.
+                $this->fallbackTests = array_replace(array_fill_keys($order, ''), $this->fallbackTests);
+            }
             $this->stoppedAtBuild = TestResultFacade::shouldStop();
 
             // Only the shared tests are left in the class suites; a class with none is dropped.
@@ -749,6 +757,15 @@ final class PhpUnitAdapter
 
             return $shared;
         });
+    }
+
+    /**
+     * Makes every later build() leave every test to the fallback run: a test the shared process would run gets $reason,
+     * one it cannot run keeps its own (see fallbackTests()).
+     */
+    public function fallbackAll(string $reason): void
+    {
+        $this->fallbackAll = $reason;
     }
 
     /**

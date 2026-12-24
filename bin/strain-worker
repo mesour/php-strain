@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-// Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class]
+// Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class] [--fallback-all]
 //        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]
 // record writes <cacheDir>/recording.json; mutate writes <cacheDir>/results.json with a state for every mutant.
 // record runs the tests the shared process cannot run (PhpUnitAdapter::fallbackTests()) through the project's own PHPUnit
@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 use Strain\Runtime\BaselineFailed;
 use Strain\Runtime\FallbackRecord;
+use Strain\Runtime\FallbackTests;
 use Strain\Runtime\ForkRunner;
 use Strain\Runtime\MutationPlan;
 use Strain\Runtime\PhpUnitAdapter;
@@ -47,7 +48,7 @@ foreach (array_slice($argv, 2) as $arg) {
 }
 
 // Options of each mode: true = needs a value (--name=value), false = a bare flag.
-$allowed = ['record' => ['jobs' => true, 'fallback-record' => true], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false, 'report-fd' => true]][$mode] ?? null;
+$allowed = ['record' => ['jobs' => true, 'fallback-record' => true, 'fallback-all' => false], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false, 'report-fd' => true]][$mode] ?? null;
 $optionsValid = $allowed !== null;
 foreach ($options as $name => $value) {
     $optionsValid = $optionsValid && isset($allowed[$name]) && $allowed[$name] === ($value !== null);
@@ -75,7 +76,7 @@ if (!$optionsValid || count($positional) !== 3 || $jobs === false || $timeout ==
     || !in_array($granularity, ['test', 'class'], true)
     || $warmMaxTest === false || ($warmMaxTest !== null && $warmMaxTest <= 0)
     || $nullTimeout === false || ($nullTimeout !== null && $nullTimeout <= 0)) {
-    fwrite($report, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class]\n"
+    fwrite($report, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class] [--fallback-all]\n"
         . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]\n");
     exit(2);
 }
@@ -209,7 +210,12 @@ $writeJson = static function (string $target, array $data, int $flags = 0) use (
 if ($mode === 'record') {
     try {
         $adapter = PhpUnitAdapter::boot($phpunitXml);
+        $fallbackAll = array_key_exists('fallback-all', $options);
+        if ($fallbackAll) {
+            $adapter->fallbackAll(FallbackTests::ALL);
+        }
         $recording = (new RecordRun($adapter))->run();
+        $randomSeed = $adapter->randomSeed();
         // What the shared run loaded is checked before the interceptor goes: proc_open() of the fallback runs needs PHP's
         // own file wrapper, and nothing of the project is loaded here any more.
         $bypassed = SourceInterceptor::bypassed();
@@ -220,12 +226,16 @@ if ($mode === 'record') {
             foreach ([...array_keys($fallbackTests), ...array_merge([], ...array_values($adapter->dependencies()))] as $id) {
                 $classOf[$id] = (string) strstr($id, '::', true);
             }
-            $fallback = (new FallbackRecord($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), $granularity, $jobs))
-                ->run($fallbackTests, $classOf, $adapter->dependencies());
+            $fallbackRecord = new FallbackRecord($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), $granularity, $jobs, $randomSeed);
+            $fallback = $fallbackRecord->run($fallbackTests, $classOf, $adapter->dependencies());
             $recording = RecordRun::merge($recording, $fallback, $adapter->excludedTests());
+            // With no test in the shared process, what a PHPUnit process reaches outside of tests comes from one that
+            // runs none, as a fallback run of any test does it too.
+            if ($fallbackAll) {
+                $recording['outsidePoints'] = $fallbackRecord->outsidePoints();
+            }
         }
         $finished = true;
-        $randomSeed = $adapter->randomSeed();
         if ($randomSeed !== null) {
             $recording['randomSeed'] = $randomSeed;
         }

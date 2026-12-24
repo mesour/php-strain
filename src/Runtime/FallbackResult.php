@@ -74,24 +74,13 @@ final class FallbackResult
             ));
         }
 
-        // A hit file lists what the record variant wrote into M::$r: mutant N as N, probe P as -P.
-        foreach ($job->mode === 'record' ? self::filesIn($job->outDir, 'hits.') : [] as $file) {
-            $ids = json_decode((string) @file_get_contents($file), true);
-            if (!is_array($ids) || !array_is_list($ids) || $ids !== array_filter($ids, 'is_int')) {
-                return $toolError("cannot read the hit file $file.");
+        if ($job->mode === 'record') {
+            $reached = self::reached($job->outDir);
+            if (is_string($reached)) {
+                return $toolError($reached);
             }
-            foreach ($ids as $id) {
-                if ($id > 0) {
-                    $hits[$id] = true;
-                } else {
-                    $probes[-$id] = true;
-                }
-            }
+            [$hits, $probes] = $reached;
         }
-        $hits = array_keys($hits);
-        sort($hits);
-        $probes = array_keys($probes);
-        sort($probes);
 
         $log = $job->outDir . '/junit.xml';
         if (!is_file($log)) {
@@ -171,6 +160,71 @@ final class FallbackResult
         }
 
         return $result('failed', sprintf('PHPUnit exited %d with every selected test passing in its JUnit log: an issue PHPUnit fails the run on (see its output).', $exit), $tests);
+    }
+
+    /**
+     * Reads what the run of FallbackCommand::forListing() left, in record mode: `passed` with the mutants and probes its
+     * processes reached (ascending) when PHPUnit exited 0, every process ran the prepend file and none left an error
+     * file; otherwise `tool-error`, as with no test run nothing can be blamed on a test.
+     *
+     * @param int $waitStatus the status of PHPUnit's process as pcntl_waitpid() gives it
+     * @return array{outcome: 'passed'|'tool-error', message: string, hits: list<int>, probes: list<int>}
+     */
+    public static function readListing(FallbackJob $job, int $waitStatus): array
+    {
+        $toolError = static fn (string $message): array => ['outcome' => 'tool-error', 'message' => "Listing the tests: $message", 'hits' => [], 'probes' => []];
+        if (!pcntl_wifexited($waitStatus) || pcntl_wexitstatus($waitStatus) !== 0) {
+            return $toolError(pcntl_wifexited($waitStatus)
+                ? sprintf('PHPUnit exited %d.', pcntl_wexitstatus($waitStatus))
+                : sprintf('PHPUnit did not exit (wait status %d).', $waitStatus));
+        }
+        $errors = [];
+        foreach (self::filesIn($job->outDir, 'error.') as $file) {
+            $errors[] = trim((string) @file_get_contents($file));
+        }
+        if ($errors !== []) {
+            return $toolError(implode(' ', array_unique($errors)));
+        }
+        if (self::filesIn($job->outDir, 'started.') === []) {
+            return $toolError('the prepend file did not run in PHPUnit\'s process; PHP_INI_SCAN_DIR or auto_prepend_file may be overridden.');
+        }
+        $reached = self::reached($job->outDir);
+        if (is_string($reached)) {
+            return $toolError($reached);
+        }
+
+        return ['outcome' => 'passed', 'message' => '', 'hits' => $reached[0], 'probes' => $reached[1]];
+    }
+
+    /**
+     * The union of the hit files in $dir, each listing what the record variant wrote into M::$r: mutant N as N, probe
+     * P as -P.
+     *
+     * @return array{list<int>, list<int>}|string the mutants and the probes, each ascending, or why a file is unreadable
+     */
+    private static function reached(string $dir): array|string
+    {
+        $hits = [];
+        $probes = [];
+        foreach (self::filesIn($dir, 'hits.') as $file) {
+            $ids = json_decode((string) @file_get_contents($file), true);
+            if (!is_array($ids) || !array_is_list($ids) || $ids !== array_filter($ids, 'is_int')) {
+                return "cannot read the hit file $file.";
+            }
+            foreach ($ids as $id) {
+                if ($id > 0) {
+                    $hits[$id] = true;
+                } else {
+                    $probes[-$id] = true;
+                }
+            }
+        }
+        $hits = array_keys($hits);
+        sort($hits);
+        $probes = array_keys($probes);
+        sort($probes);
+
+        return [$hits, $probes];
     }
 
     /**

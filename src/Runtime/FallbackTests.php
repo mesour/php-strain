@@ -33,6 +33,9 @@ final class FallbackTests
     /** In the shared process the test would be skipped, as the test it depends on does not run there. */
     public const DEPENDS = 'depends on a fallback test';
 
+    /** Every test runs in the fallback run, as the worker's --fallback-all asks (PhpUnitAdapter::fallbackAll()). */
+    public const ALL = '--fallback-all';
+
     /** PHPUnit starts the process of a PHPT test with -d auto_prepend_file=, so the fallback run's prepend file never runs there. */
     public const PHPT = 'PHPT: runs in a process that cannot see mutants';
 

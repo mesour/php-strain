@@ -22,7 +22,11 @@ namespace Strain\Runtime;
  */
 final class FallbackRecord
 {
-    /** @param 'test'|'class' $granularity */
+    /**
+     * @param 'test'|'class' $granularity
+     * @param int|null $randomSeed the seed of the shared process's random order (PhpUnitAdapter::randomSeed()), which
+     *                             every fallback run gets, see FallbackCommand::for()
+     */
     public function __construct(
         private readonly string $workDir,
         private readonly string $mapFile,
@@ -31,6 +35,7 @@ final class FallbackRecord
         private readonly int $major,
         private readonly string $granularity,
         private readonly int $jobs,
+        private readonly ?int $randomSeed = null,
     ) {
         if (!in_array($granularity, ['test', 'class'], true)) {
             throw new \InvalidArgumentException("Unknown granularity of the fallback recording: $granularity.");
@@ -179,12 +184,61 @@ final class FallbackRecord
         $job = new FallbackJob('record', 0, $this->mapFile, $outDir, $this->projectDir, $this->phpunitXml, $selected);
         $jobFile = "$dir/$n.job.json";
         $job->toFile($jobFile);
-        ['argv' => $argv, 'env' => $env] = FallbackCommand::for($job, $jobFile, $iniDir, $this->major);
+        ['argv' => $argv, 'env' => $env] = FallbackCommand::for($job, $jobFile, $iniDir, $this->major, $this->randomSeed);
 
         $started = hrtime(true);
+
+        return ['handle' => $this->open($argv, $env, "$dir/$n"), 'job' => $job, 'started' => $started];
+    }
+
+    /**
+     * What PHPUnit reaches outside of tests when it runs none, for a recording in which no test runs in the shared
+     * process (the worker's --fallback-all): one record-mode process that lists the tests (FallbackCommand::forListing())
+     * runs the bootstrap and every data provider, as the shared process does before its first test. Its output goes to
+     * <workDir>/fallback/list.stdout and .stderr.
+     *
+     * @return list<int> ascending
+     * @throws \RuntimeException when the process cannot say what it reached (FallbackResult::readListing())
+     */
+    public function outsidePoints(): array
+    {
+        $dir = $this->workDir . '/fallback';
+        $outDir = "$dir/list";
+        self::removeDir($outDir);
+        if (!@mkdir($outDir, 0777, true) && !is_dir($outDir)) {
+            throw new \RuntimeException("Cannot create the directory $outDir.");
+        }
+        $iniDir = FallbackCommand::prepareIniDir($this->workDir);
+        $job = new FallbackJob('record', 0, $this->mapFile, $outDir, $this->projectDir, $this->phpunitXml, []);
+        $job->toFile("$dir/list.job.json");
+        ['argv' => $argv, 'env' => $env] = FallbackCommand::forListing($job, "$dir/list.job.json", $iniDir, $this->major, $this->randomSeed);
+
+        $handle = $this->open($argv, $env, "$dir/list");
+        do {
+            usleep(2_000);
+            $status = proc_get_status($handle);
+        } while ($status['running']);
+        proc_close($handle);
+        $result = FallbackResult::readListing($job, $status['signaled'] ? $status['termsig'] : $status['exitcode'] << 8);
+        if ($result['outcome'] !== 'passed') {
+            throw new \RuntimeException(sprintf('%1$s (PHPUnit printed to %2$s.stdout and %2$s.stderr)', $result['message'], "$dir/list"));
+        }
+
+        return $result['hits'];
+    }
+
+    /**
+     * Starts a fallback process from the project directory, its output in <$output>.stdout and .stderr.
+     *
+     * @param list<string> $argv
+     * @param array<string, string> $env
+     * @return resource
+     */
+    private function open(array $argv, array $env, string $output)
+    {
         $handle = @proc_open(
             $argv,
-            [0 => ['file', '/dev/null', 'r'], 1 => ['file', "$dir/$n.stdout", 'w'], 2 => ['file', "$dir/$n.stderr", 'w']],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', "$output.stdout", 'w'], 2 => ['file', "$output.stderr", 'w']],
             $pipes,
             $this->projectDir,
             $env,
@@ -193,7 +247,7 @@ final class FallbackRecord
             throw new \RuntimeException('Cannot start PHPUnit for a fallback run: ' . implode(' ', $argv));
         }
 
-        return ['handle' => $handle, 'job' => $job, 'started' => $started];
+        return $handle;
     }
 
     /** Removes $dir and what it holds, never following a link. */

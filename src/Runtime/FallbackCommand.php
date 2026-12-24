@@ -32,10 +32,13 @@ final class FallbackCommand
     /**
      * @param string $jobFile where the job was written (FallbackJob::toFile())
      * @param string $iniDir from prepareIniDir()
-     * @param int $major the PHPUnit major of the project; the options and the filter are the same on every supported one
+     * @param int $major the PHPUnit major of the project; the filter is the same on every supported one, and so are the
+     *                   options but the random seed's
+     * @param int|null $randomSeed the seed of the recording's random order (PhpUnitAdapter::randomSeed()), which orders
+     *                             the run as the shared process is ordered; null = the configuration's order
      * @return array{argv: list<string>, env: array<string, string>} to be started from the project directory
      */
-    public static function for(FallbackJob $job, string $jobFile, string $iniDir, int $major): array
+    public static function for(FallbackJob $job, string $jobFile, string $iniDir, int $major, ?int $randomSeed = null): array
     {
         $argv = [PHP_BINARY];
         foreach (self::WORKER_SETTINGS as $name => $value) {
@@ -60,14 +63,67 @@ final class FallbackCommand
         foreach (PhpUnitAdapter::failOnSetByInfection($job->phpunitXml) as $name) {
             $argv[] = '--fail-on-' . strtolower($name);
         }
+        array_push($argv, ...self::seedOptions($major, $randomSeed));
 
+        return ['argv' => $argv, 'env' => self::environment($jobFile, $iniDir)];
+    }
+
+    /**
+     * The command of the run that lists the tests and runs none of them (--list-tests): PHPUnit runs the bootstrap and
+     * builds the suite, data providers included, as every fallback run does before its tests; in record mode it gives
+     * what the shared process reaches outside of tests when no test runs there (the worker's --fallback-all). The
+     * job's tests are not used.
+     *
+     * @return array{argv: list<string>, env: array<string, string>} to be started from the project directory
+     */
+    public static function forListing(FallbackJob $job, string $jobFile, string $iniDir, int $major, ?int $randomSeed = null): array
+    {
+        $argv = [PHP_BINARY];
+        foreach (self::WORKER_SETTINGS as $name => $value) {
+            array_push($argv, '-d', "$name=$value");
+        }
+        array_push(
+            $argv,
+            $job->projectDir . '/vendor/bin/phpunit',
+            '--configuration',
+            $job->phpunitXml,
+            '--list-tests',
+            '--do-not-cache-result',
+            '--no-coverage',
+            ...self::seedOptions($major, $randomSeed),
+        );
+
+        return ['argv' => $argv, 'env' => self::environment($jobFile, $iniDir)];
+    }
+
+    /** @return array<string, string> this process's environment with the job and the ini directory */
+    private static function environment(string $jobFile, string $iniDir): array
+    {
         $env = getenv();
         $env[self::JOB_ENV] = $jobFile;
         // Unset, PHP scans its compiled-in directory: a leading empty element keeps it. Set but empty, PHP scans none,
         // and adding an element must not turn the compiled-in one back on.
         $env['PHP_INI_SCAN_DIR'] = ($env['PHP_INI_SCAN_DIR'] ?? null) === '' ? $iniDir : ($env['PHP_INI_SCAN_DIR'] ?? '') . ':' . $iniDir;
 
-        return ['argv' => $argv, 'env' => $env];
+        return $env;
+    }
+
+    /**
+     * The options that give a run the random order of the seed, as the shared process gets it (PhpUnitAdapter::boot()):
+     * --random-seed on PHPUnit 13, which seeds the random numbers of each test too (its --random-order-seed is
+     * deprecated); --random-order-seed on 10.5 to 12.5, with --order-by=random, as 12.5 warns about the seed without
+     * an order given on the command line, and the warning fails the run. A seed exists only for a random order, so
+     * --order-by=random changes nothing else.
+     *
+     * @return list<string>
+     */
+    private static function seedOptions(int $major, ?int $randomSeed): array
+    {
+        return match (true) {
+            $randomSeed === null => [],
+            $major >= 13 => ['--random-seed=' . $randomSeed],
+            default => ['--order-by=random', '--random-order-seed=' . $randomSeed],
+        };
     }
 
     /**

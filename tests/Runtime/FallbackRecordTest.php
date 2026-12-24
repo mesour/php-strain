@@ -164,6 +164,38 @@ final class FallbackRecordTest extends TestCase
         }
     }
 
+    /**
+     * With --fallback-all every test is recorded in the fallback run, a shared one with that reason and a fallback one
+     * with its own, under the same ids. No test runs in the shared process, so the outside points come from one PHPUnit
+     * process that lists the tests (--list-tests): it runs the bootstrap and the data providers and no test, and reaches
+     * what the shared process reaches outside of tests.
+     */
+    public function testWithFallbackAllEveryTestIsRecordedInTheFallbackRun(): void
+    {
+        $recording = $this->record('phpunit.fallback-record.xml');
+        $all = $this->record('phpunit.fallback-record.xml', ['--fallback-all', '--jobs=3']);
+
+        $ids = array_keys($recording['tests']);
+        sort($ids);
+        $allIds = array_keys($all['tests']);
+        sort($allIds);
+        self::assertSame($ids, $allIds);
+        foreach ($all['tests'] as $id => $test) {
+            self::assertSame($recording['tests'][$id]['fallback'] ?? '--fallback-all', $test['fallback'] ?? null, $id);
+            self::assertSame($recording['tests'][$id]['depends'], $test['depends'], $id);
+        }
+        self::assertSame($recording['tests'][self::MIXED . '::testMax']['points'], $all['tests'][self::MIXED . '::testMax']['points']);
+        self::assertSame([], $all['outsidePoints']);
+        self::assertDirectoryExists($this->tmp . '/cache/fallback/list');
+
+        $boot = $this->idsOnLine('return $n - 1;');
+        $provide = $this->idsOnLine('return $n + 10;');
+        $outside = $this->record('phpunit.fallback-outside.xml', ['--fallback-all']);
+        self::assertSame(self::union($boot, $provide), $outside['outsidePoints']);
+        self::assertSame('--fallback-all', $outside['tests']['Fixture\TestsFallbackOutside\OutsideTest::testShared']['fallback'] ?? null);
+        self::assertSame('process isolation', $outside['tests']['Fixture\TestsFallbackOutside\OutsideTest::testIsolated with data set #0']['fallback'] ?? null);
+    }
+
     /** A fallback test that fails with no mutant fails the baseline (exit 2), named, as a shared one does. */
     public function testAFallbackTestThatFailsWithNoMutantFailsTheBaseline(): void
     {

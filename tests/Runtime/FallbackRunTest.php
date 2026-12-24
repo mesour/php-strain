@@ -531,6 +531,37 @@ final class FallbackRunTest extends TestCase
     }
 
     /**
+     * The recording's random seed orders a fallback run as it ordered the shared process: PHPUnit 13 gets it as
+     * --random-seed (which also seeds the random numbers, as in the shared process), 10.5 to 12.5 as --random-order-seed
+     * with --order-by=random (12.5 warns about the seed without it, and the warning fails the run). With seed 1234 every
+     * major runs RandomATest in the order phpunit.order-random.xml documents.
+     */
+    public function testTheRecordedSeedOrdersTheFallbackRun(): void
+    {
+        $class = 'Fixture\TestsOrderRandom\RandomATest';
+        $run = $this->fallback($this->job('mutate', 0, 'phpunit.order-random.xml', [$class => null]), seed: 1234);
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        $argv = implode(' ', $run['command']['argv']);
+        if (FixturePhpunit::major() >= 13) {
+            self::assertStringContainsString(' --random-seed=1234', $argv);
+            self::assertStringNotContainsString('--order-by', $argv);
+        } else {
+            self::assertStringContainsString(' --order-by=random --random-order-seed=1234', $argv);
+        }
+        self::assertSame(
+            array_map(static fn (string $test): string => "$class::$test", [
+                'testThird', 'testFourth', 'testWithData with data set "three"', 'testWithData with data set "two"',
+                'testWithData with data set "one"', 'testDependsOnTheFourth', 'testSixth', 'testFirst',
+            ]),
+            array_keys($run['result']['tests']),
+        );
+
+        $unseeded = $this->fallback($this->job('mutate', 0, 'phpunit.order-random.xml', [$class => null]));
+        self::assertStringNotContainsString('seed', implode(' ', $unseeded['command']['argv']));
+    }
+
+    /**
      * A process a test forks inherits the prepend file's shutdown function: what it writes is named by its own PID, so
      * it does not replace the file of the process it was forked from.
      */
@@ -695,9 +726,10 @@ final class FallbackRunTest extends TestCase
      * @param array<string, string> $workerEnv
      * @param (callable(array<string, string>): array<string, string>)|null $editEnv changes the command's environment
      * @param (callable(list<string>): list<string>)|null $editArgv changes the command's argv
+     * @param int|null $seed the random seed of the recording, if any
      * @return array{result: array<string, mixed>, exit: int, outDir: string, prependFile: string, command: array{argv: list<string>, env: array<string, string>}, diagnostics: string}
      */
-    private function fallback(array $job, array $workerIni = [], array $workerEnv = [], ?callable $editEnv = null, ?callable $editArgv = null): array
+    private function fallback(array $job, array $workerIni = [], array $workerEnv = [], ?callable $editEnv = null, ?callable $editArgv = null, ?int $seed = null): array
     {
         $jobFile = $job['outDir'] . '.job.json';
         $phpArgs = ['-d', 'opcache.enable_cli=0'];
@@ -705,7 +737,7 @@ final class FallbackRunTest extends TestCase
             array_push($phpArgs, '-d', "$name=$value");
         }
         [$code, $out, $err] = self::php(
-            [self::root() . '/tests/fixtures/fallback-worker.php', json_encode($job, JSON_THROW_ON_ERROR), $jobFile, $this->tmp . '/work', (string) FixturePhpunit::major()],
+            [self::root() . '/tests/fixtures/fallback-worker.php', json_encode($job, JSON_THROW_ON_ERROR), $jobFile, $this->tmp . '/work', (string) FixturePhpunit::major(), ...($seed === null ? [] : [(string) $seed])],
             $phpArgs,
             $workerEnv === [] ? null : $workerEnv + getenv(),
         );
