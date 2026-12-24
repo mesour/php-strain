@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- phpunit.fallback-mutate.xml with logs of its own: a fallback run (started with the option no-logging) writes neither; the
+     shared process writes no log of PHPUnit's either. tests/Cli/FallbackRunTest.php checks the files are never there. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/mutate/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fallback-mutate">
+            <directory>tests-fallback/mutate</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+    <logging>
+        <junit outputFile="fallback-logging.junit.xml"/>
+        <testdoxText outputFile="fallback-logging.testdox.txt"/>
+    </logging>
+</phpunit>

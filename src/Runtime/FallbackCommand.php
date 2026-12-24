@@ -59,9 +59,8 @@ final class FallbackCommand
             FallbackTests::filter($job->tests, $major),
             '--log-junit',
             $job->outDir . '/junit.xml',
-            // Nothing is written into the project: no result cache, no coverage report it may configure.
-            '--do-not-cache-result',
-            '--no-coverage',
+            // Nothing is written into the project: no test run history, no log or coverage report it may configure.
+            ...self::quietOptions($job, $major),
         );
         if ($coverage && (extension_loaded('pcov') || extension_loaded('xdebug'))) {
             $argv[] = '--coverage-php=' . $job->outDir . '/coverage.php';
@@ -97,8 +96,7 @@ final class FallbackCommand
             '--configuration',
             $job->phpunitXml,
             '--list-tests',
-            '--do-not-cache-result',
-            '--no-coverage',
+            ...self::quietOptions($job, $major),
             ...self::seedOptions($major, $randomSeed),
         );
 
@@ -115,6 +113,30 @@ final class FallbackCommand
         $env['PHP_INI_SCAN_DIR'] = ($env['PHP_INI_SCAN_DIR'] ?? null) === '' ? $iniDir : ($env['PHP_INI_SCAN_DIR'] ?? '') . ':' . $iniDir;
 
         return $env;
+    }
+
+    /**
+     * The options that keep a run from writing into the project, each accepted without a deprecation by its major:
+     * - no test run history (result cache) there: on PHPUnit 10.5 to 12.5 --do-not-cache-result; PHPUnit 13.5 deprecates
+     *   that option (a test runner deprecation, which fails the run under failOnPhpunitDeprecation) and warns, when
+     *   no history is recorded, about an order by defects or duration (executionOrder="defects", as in the
+     *   configuration it generates; a test runner warning, which fails the run under failOnPhpunitWarning), so it
+     *   records its history, empty at the start as the shared process has none, in a cache directory of the run's own
+     *   (--cache-directory, which also holds its test index and code coverage cache);
+     * - no code coverage report and no log the configuration may name (--no-coverage, --no-logging); both turn off the
+     *   configuration's reports and logs only, so --log-junit and --coverage-php of the command line are written, on
+     *   every supported major (PHPUnit's Merger takes a log or report given on the command line before it looks at
+     *   --no-logging or --no-coverage).
+     *
+     * @return list<string>
+     */
+    private static function quietOptions(FallbackJob $job, int $major): array
+    {
+        return [
+            $major >= 13 ? '--cache-directory=' . $job->outDir . '/phpunit-cache' : '--do-not-cache-result',
+            '--no-coverage',
+            '--no-logging',
+        ];
     }
 
     /**

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- phpunit.fallback-mutate.xml with the settings of the configuration PHPUnit 13 generates (its generate-configuration option)
+     that concern a fallback run: failOnPhpunitDeprecation="true" (a test runner deprecation, such as that of PHPUnit
+     13.5 for its option do-not-cache-result, fails the run) and executionOrder="defects" (on PHPUnit 13 a test runner
+     warning when the test run history is not recorded), and no cacheResult attribute (deprecated in PHPUnit 13). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/mutate/bootstrap.php"
+         executionOrder="defects"
+         failOnPhpunitDeprecation="true">
+    <testsuites>
+        <testsuite name="fallback-mutate">
+            <directory>tests-fallback/mutate</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>

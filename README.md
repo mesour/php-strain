@@ -603,7 +603,11 @@ These parts of the configuration are honoured as PHPUnit honours them:
 - the execution order and `diffContext`.
 
 Logging, code coverage and output settings (`<logging>`, `<coverage>`, colours, testdox, printers) have no effect.
-The adapter discards PHPUnit's output.
+The adapter discards PHPUnit's output. A fallback run writes none of the configuration's logs and coverage reports
+either, and no result cache or other test run history into the project: PHPUnit gets `--no-logging` and
+`--no-coverage`, and `--do-not-cache-result` (PHPUnit 10.5 to 12) or a cache directory inside php-strain's work
+directory (PHPUnit 13, which deprecates `--do-not-cache-result`). Its own JUnit log and, where an extension requires
+code coverage collection, its PHP coverage report go to the work directory.
 
 When PHPUnit's own run would fail because of the configuration or the suite, the recording run fails too, with
 exit code 2. Some cases where this matters:

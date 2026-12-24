@@ -671,6 +671,28 @@ final class FallbackRunTest extends TestCase
         ));
     }
 
+    /**
+     * A fallback run writes nothing into the project, with options its major accepts without a deprecation: PHPUnit 13.5
+     * deprecates --do-not-cache-result and gets a cache directory of the run's own instead; every major gets
+     * --no-coverage and --no-logging, in the run and in the listing alike.
+     */
+    public function testAFallbackRunGetsTheOptionsOfItsMajorThatKeepItOutOfTheProject(): void
+    {
+        $job = new FallbackJob('mutate', 1, '/m.json', $this->tmp, '/p', '/p/phpunit.xml', ['T' => null], '');
+        foreach ([10, 11, 12, 13] as $major) {
+            $history = $major >= 13 ? '--cache-directory=' . $this->tmp . '/phpunit-cache' : '--do-not-cache-result';
+            foreach ([FallbackCommand::for($job, '/job.json', '/ini', $major), FallbackCommand::forListing($job, '/job.json', '/ini', $major)] as $command) {
+                foreach (['--no-coverage', '--no-logging'] as $option) {
+                    self::assertContains($option, $command['argv'], "PHPUnit $major");
+                }
+                self::assertSame([$history], array_values(array_filter(
+                    $command['argv'],
+                    static fn (string $arg): bool => str_starts_with($arg, '--do-not-') || str_starts_with($arg, '--cache-'),
+                )), "PHPUnit $major");
+            }
+        }
+    }
+
     public function testTheHitsAreTheUnionOfTheHitFilesAndTheTimesComeFromTheLog(): void
     {
         $outDir = $this->tmp . '/left';

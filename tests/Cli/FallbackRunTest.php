@@ -310,6 +310,40 @@ final class FallbackRunTest extends TestCase
     }
 
     /**
+     * A configuration as PHPUnit 13 generates it (failOnPhpunitDeprecation="true", executionOrder="defects", see
+     * phpunit.fallback-mutate-generated.xml) records and mutates with fallback tests as the plain one does: no fallback
+     * run gets a command-line option its PHPUnit deprecates, nor one that makes it warn about the order.
+     */
+    public function testAConfigurationThatFailsOnPhpunitDeprecationsRecordsAndMutatesWithFallbackTests(): void
+    {
+        $config = 'phpunit.fallback-mutate-generated.xml';
+        foreach ([[], ['--fallback-all']] as $options) {
+            $this->record($options, $config);
+            self::assertSame($this->expected(), $this->mutate(['--jobs=3'], config: $config), implode(' ', $options));
+        }
+    }
+
+    /** The logs a configuration names (here junit and testdoxText) are written by no fallback run, in record and mutate. */
+    public function testAFallbackRunWritesNoLogOfTheConfiguration(): void
+    {
+        $config = 'phpunit.fallback-mutate-logging.xml';
+        $logs = [self::project() . '/fallback-logging.junit.xml', self::project() . '/fallback-logging.testdox.txt'];
+        array_map(static fn (string $log): bool => @unlink($log), $logs);
+        try {
+            $this->record([], $config);
+            foreach ($logs as $log) {
+                self::assertFileDoesNotExist($log, 'after record');
+            }
+            self::assertSame($this->expected(), $this->mutate(['--jobs=3'], config: $config));
+            foreach ($logs as $log) {
+                self::assertFileDoesNotExist($log, 'after mutate');
+            }
+        } finally {
+            array_map(static fn (string $log): bool => @unlink($log), $logs);
+        }
+    }
+
+    /**
      * (j) Every mutant has the state Infection gives it (see INFECTION_STATES), but those that only a data provider
      * reaches: Infection collects coverage only while a test runs, so it reports them as not covered; php-strain records
      * that the provider reached them and reports them out-of-reach, in the shared and the fallback run alike.

@@ -6,3 +6,6 @@ vendor/
 
 # Written and removed by PhpUnitAdapterTest::testExtensionsFromThePharDirectoryAreLoadedAsPhpunitLoadsThem
 /tests/fixtures/project/phpunit.extension-phar-*.xml
+
+# Would be written by a fallback run of phpunit.fallback-mutate-logging.xml (FallbackRunTest checks they never are)
+/tests/fixtures/project/fallback-logging.*
