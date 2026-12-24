@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- phpunit.fallback-mutate.xml with an attribute that fails schema validation, a test runner warning that does not
+     fail the run here (failOnPhpunitWarning="false"), in the shared process and in every fallback run alike. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/mutate/bootstrap.php"
+         cacheResult="false"
+         failOnPhpunitWarning="false"
+         strainUnknownAttribute="true">
+    <testsuites>
+        <testsuite name="fallback-mutate">
+            <directory>tests-fallback/mutate</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>

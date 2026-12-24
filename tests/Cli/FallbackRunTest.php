@@ -1,0 +1,461 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Strain\Tests\Cli;
+
+use PHPUnit\Framework\TestCase;
+use Strain\Tests\Support\FixturePhpunit;
+
+/**
+ * Deciding mutants with fallback tests: bin/strain-worker records and mutates phpunit.fallback-mutate.xml, a suite of
+ * shared tests (SharedTest, IsolatedMethodTest::testAddZero) and tests with process isolation (IsolatedClassTest, two
+ * tests of IsolatedMethodTest) over src-fallback/MixedSubject.php. What the tests do besides their assertions is in
+ * tests-fallback/mutate/Hooks.php.
+ */
+final class FallbackRunTest extends TestCase
+{
+    private const CONFIG = 'phpunit.fallback-mutate.xml';
+
+    /**
+     * The state of every mutant of MixedSubject.php (line, mutator => state), in the shared run and with every test in
+     * the fallback run alike.
+     */
+    private const STATES = [
+        'return $a + $b;|Plus' => 'killed',
+        'return $n < 0;|LessThan' => 'killed',
+        'return $n < 0;|LessThanNegotiation' => 'killed',
+        'return $n * 2;|DecrementInteger' => 'escaped',
+        'return $n * 2;|IncrementInteger' => 'escaped',
+        'while ($n > 0) {|GreaterThan' => 'killed',
+        'while ($n > 0) {|GreaterThanNegotiation' => 'killed',
+        'while ($n > 0) {|While_' => 'killed',
+        '$n--;|Decrement' => 'timeout',
+        'return $n - 1;|DecrementInteger' => 'killed',
+        'return $n - 1;|IncrementInteger' => 'killed',
+        'return $n - 1;|Minus' => 'killed',
+        'return $n + 100;|DecrementInteger' => 'out-of-reach',
+        'return $n + 100;|IncrementInteger' => 'out-of-reach',
+        'return $n + 100;|Plus' => 'out-of-reach',
+    ];
+
+    private string $tmp = '';
+
+    /** @var list<array<string, mixed>> */
+    private array $mutants = [];
+
+    protected function setUp(): void
+    {
+        $this->tmp = sys_get_temp_dir() . '/strain-fallback-mutate-' . bin2hex(random_bytes(4));
+        mkdir($this->tmp);
+        mkdir($this->tmp . '/hooks');
+        file_put_contents($this->tmp . '/sources.txt', self::project() . '/src-fallback/MixedSubject.php' . "\n");
+        file_put_contents($this->tmp . '/settings.json', '{"@default": true}');
+        [$code, $out, $err] = self::php([
+            self::root() . '/bin/strain-compile', $this->tmp . '/cache', $this->tmp . '/sources.txt', $this->tmp . '/settings.json',
+        ]);
+        self::assertSame(0, $code, "compile failed:\n$out\n$err");
+        $this->mutants = json_decode((string) file_get_contents($this->tmp . '/cache/manifest.json'), true)['mutants'];
+    }
+
+    protected function tearDown(): void
+    {
+        self::removeDir($this->tmp);
+    }
+
+    /**
+     * (a) A mutant a shared test kills starts no fallback run. (b) One only a fallback test kills is killed after its
+     * shared tests passed. (c) One nobody kills escapes after every fallback class ran, each in a run of its own. (e) One
+     * only fallback tests reach runs no shared child. A mutant of a data provider stays out-of-reach, although every
+     * fallback process runs the provider again.
+     */
+    public function testAMutantIsDecidedByItsSharedTestsFirstThenByItsFallbackClassesOneByOne(): void
+    {
+        $this->record();
+        $results = $this->mutate(['--jobs=2'], ['FIXTURE_FALLBACK_DIR' => $this->tmp . '/hooks']);
+
+        self::assertSame($this->expected(), $results);
+
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        self::assertSame(0, $this->fallbackRuns($plus));
+        self::assertNotSame([], $this->hooks("shared.$plus"));
+        self::assertSame([], glob($this->tmp . "/hooks/fallback.$plus.*"));
+
+        $lessThan = $this->mutantOn('return $n < 0;', 'LessThan');
+        self::assertCount(1, $this->hooks("shared.$lessThan"));
+        self::assertCount(1, $this->hooks("fallback.$lessThan.IsolatedMethodTest::testIsNegativeAtZero"));
+        self::assertGreaterThanOrEqual(1, $this->fallbackRuns($lessThan));
+
+        foreach (['DecrementInteger', 'IncrementInteger'] as $mutator) {
+            $twice = $this->mutantOn('return $n * 2;', $mutator);
+            self::assertSame(2, $this->fallbackRuns($twice), $mutator);
+            self::assertCount(1, $this->hooks("fallback.$twice.IsolatedClassTest::testTwice"), $mutator);
+            self::assertCount(1, $this->hooks("fallback.$twice.IsolatedMethodTest::testTwice"), $mutator);
+        }
+
+        foreach (['DecrementInteger', 'IncrementInteger', 'Minus'] as $mutator) {
+            $previous = $this->mutantOn('return $n - 1;', $mutator);
+            self::assertSame([], $this->hooks("shared.$previous"), $mutator);
+            self::assertSame(1, $this->fallbackRuns($previous), $mutator);
+        }
+
+        foreach (['DecrementInteger', 'IncrementInteger', 'Plus'] as $mutator) {
+            self::assertSame(0, $this->fallbackRuns($this->mutantOn('return $n + 100;', $mutator)), $mutator);
+        }
+    }
+
+    /** (d) A timeout or an error of the shared tests is final: no fallback run follows. */
+    public function testATimeoutOrAnErrorOfTheSharedTestsIsFinal(): void
+    {
+        $this->record();
+
+        $decrement = $this->mutantOn('$n--;', 'Decrement');
+        $results = $this->mutate(['--jobs=2']);
+        self::assertSame('timeout', $results[$decrement]);
+        self::assertSame(0, $this->fallbackRuns($decrement));
+
+        // SharedTest::testAdd ends its child with a SIGKILL the parent did not send.
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        $results = $this->mutate(['--jobs=2'], ['FIXTURE_FALLBACK_DIR' => $this->tmp . '/hooks', 'FIXTURE_FALLBACK_KILL' => '1']);
+        self::assertSame('error', $results[$plus]);
+        self::assertSame(0, $this->fallbackRuns($plus));
+    }
+
+    /**
+     * (f) Children and fallback runs share the job slots: with three jobs at most three of them are alive at a time,
+     * watched from outside and as the trace records it at each fork. Every fallback run has a line in the trace.
+     */
+    public function testChildrenAndFallbackRunsTogetherTakeNoMoreSlotsThanJobs(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to watch the children');
+        }
+        $this->record();
+        $trace = $this->tmp . '/trace.jsonl';
+
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'opcache.enable_cli=0', self::root() . '/bin/strain-worker', 'mutate', self::project(), self::CONFIG, $this->tmp . '/cache', '--jobs=3', '--no-progress'],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $this->tmp . '/out', 'w'], 2 => ['file', $this->tmp . '/err', 'w']],
+            $pipes,
+            null,
+            ['STRAIN_TRACE' => $trace] + getenv(),
+        );
+        self::assertIsResource($process);
+        $worker = proc_get_status($process)['pid'];
+        $most = 0;
+        while (proc_get_status($process)['running']) {
+            $most = max($most, count(self::childrenOf($worker)));
+            usleep(2_000);
+        }
+        self::assertSame(0, proc_close($process), (string) file_get_contents($this->tmp . '/err'));
+        self::assertLessThanOrEqual(3, $most);
+        self::assertGreaterThanOrEqual(2, $most);
+
+        $fallback = array_values(array_filter(self::traceOf($trace), static fn (array $line): bool => $line['kind'] === 'fallback'));
+        self::assertCount(count(glob($this->tmp . '/cache/fallback/mutant-*/*', GLOB_ONLYDIR) ?: []), $fallback);
+        foreach ($fallback as $line) {
+            self::assertLessThanOrEqual(2, $line['alive'], json_encode($line, JSON_THROW_ON_ERROR));
+            self::assertMatchesRegularExpression('/^Fixture\\\\TestsFallbackMutate\\\\Isolated(Class|Method)Test$/', $line['class']);
+        }
+        self::assertSame($this->expected(), $this->results());
+    }
+
+    /**
+     * (g) A fallback test that starts a background process and then sleeps past its limit times out, and nothing of its
+     * session is left alive afterwards: the parent kills the whole process group of the run (PHPUnit, its child for the
+     * isolated test, the background process).
+     */
+    public function testAFallbackRunPastItsLimitTimesOutAndItsWholeSessionIsKilled(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('needs /proc to find the processes of a session');
+        }
+        $this->record();
+        $minus = $this->mutantOn('return $n - 1;', 'Minus');
+
+        $started = hrtime(true);
+        // One job: nothing is re-run.
+        $results = $this->mutate(['--jobs=1', '--timeout=3'], [
+            'FIXTURE_FALLBACK_DIR' => $this->tmp . '/hooks',
+            'FIXTURE_FALLBACK_MODE' => 'hang',
+            'FIXTURE_FALLBACK_TEST' => 'IsolatedClassTest::testPrevious',
+            'FIXTURE_FALLBACK_IDS' => (string) $minus,
+        ]);
+
+        self::assertSame('timeout', $results[$minus]);
+        self::assertLessThan(100.0, (hrtime(true) - $started) / 1e9, 'the run waited for the test to end');
+        $sessions = glob($this->tmp . '/hooks/session.*') ?: [];
+        self::assertCount(1, $sessions);
+        $session = json_decode((string) file_get_contents($sessions[0]), true, flags: JSON_THROW_ON_ERROR);
+        self::assertGreaterThan(0, $session['background']);
+        self::assertNotSame($session['pid'], $session['sid'], 'the test runs in a child of the run\'s PHPUnit');
+        // SIGKILL ends a process at once; wait a little for the system to finish it rather than for anything to happen.
+        $deadline = hrtime(true) + 5_000_000_000;
+        while (self::aliveInSession($session['sid']) !== [] && hrtime(true) < $deadline) {
+            usleep(10_000);
+        }
+        self::assertSame([], self::aliveInSession($session['sid']));
+        self::assertFalse(self::alive($session['pid']));
+        self::assertFalse(self::alive($session['background']));
+        // The other mutants of the line were decided as usual.
+        self::assertSame('killed', $results[$this->mutantOn('return $n - 1;', 'IncrementInteger')]);
+    }
+
+    /**
+     * (h) A fallback class that timed out while other children ran is run once more, alone, at the end, when its tests fit
+     * in its limit as recorded (here they do); the re-run repeats the fallback stage only, not the shared tests.
+     */
+    public function testAFallbackClassThatTimedOutIsRunAgainAloneWithoutItsSharedTests(): void
+    {
+        $this->record();
+        $lessThan = $this->mutantOn('return $n < 0;', 'LessThan');
+        $trace = $this->tmp . '/trace.jsonl';
+
+        $results = $this->mutate(['--jobs=2', '--timeout=4'], [
+            'FIXTURE_FALLBACK_DIR' => $this->tmp . '/hooks',
+            'FIXTURE_FALLBACK_MODE' => 'once',
+            'FIXTURE_FALLBACK_TEST' => 'IsolatedMethodTest::testIsNegativeAtZero',
+            'FIXTURE_FALLBACK_IDS' => (string) $lessThan,
+            'STRAIN_TRACE' => $trace,
+        ]);
+
+        self::assertSame($this->expected(), $results);
+        self::assertCount(1, $this->hooks("shared.$lessThan"));
+        self::assertCount(2, $this->hooks("fallback.$lessThan.IsolatedMethodTest::testIsNegativeAtZero"));
+        self::assertLessThanOrEqual(1, count($this->hooks("fallback.$lessThan.IsolatedClassTest::testIsNegative")));
+
+        $lines = array_values(array_filter(self::traceOf($trace), static fn (array $line): bool => $line['id'] === $lessThan && ($line['class'] ?? '') === 'Fixture\TestsFallbackMutate\IsolatedMethodTest'));
+        self::assertCount(2, $lines);
+        [$first, $second] = $lines;
+        self::assertSame([1, 'timeout', 'deadline', true], [$first['attempt'], $first['state'], $first['endedBy'], $first['queued']]);
+        self::assertLessThan($first['limit'], $first['recorded']);
+        self::assertSame([2, 'killed', false, 0], [$second['attempt'], $second['state'], $second['queued'], $second['alive']]);
+    }
+
+    /**
+     * (i) The same suite mutated once with the shared process and once with every test in the fallback run (record
+     * --fallback-all) gives every mutant the same state. Also with a test runner warning about the configuration that
+     * does not fail PHPUnit's run (failOnPhpunitWarning="false"): it fails neither the shared process nor a fallback
+     * run, which get --fail-on-warning (that option concerns the warnings of tests, not PHPUnit's own).
+     */
+    public function testEveryTestInTheFallbackRunGivesTheStatesOfTheSharedRun(): void
+    {
+        foreach ([self::CONFIG, 'phpunit.fallback-mutate-warnings-off.xml'] as $config) {
+            $this->record([], $config);
+            $shared = $this->mutate(['--jobs=3'], config: $config);
+            $this->record(['--fallback-all'], $config);
+            self::assertSame([], array_keys(array_filter($this->recording()['tests'], static fn (array $test): bool => !isset($test['fallback']))));
+            $all = $this->mutate(['--jobs=3'], config: $config);
+
+            self::assertSame($this->expected(), $shared, $config);
+            self::assertSame($shared, $all, $config);
+        }
+    }
+
+    /** A tool error of a fallback run ends the mutation run with exit 2 and says why; nothing is written. */
+    public function testAToolErrorOfAFallbackRunEndsTheRun(): void
+    {
+        $this->record();
+        // The test the recording names is gone from the suite PHPUnit builds: no run can say what the mutant does.
+        $recording = $this->recording();
+        $test = 'Fixture\TestsFallbackMutate\IsolatedClassTest::testPrevious';
+        $recording['tests']["$test (renamed)"] = $recording['tests'][$test];
+        unset($recording['tests'][$test]);
+        file_put_contents($this->tmp . '/cache/recording.json', json_encode($recording, JSON_THROW_ON_ERROR));
+
+        [$code, $out, $err] = $this->worker(['mutate', '--jobs=2', '--no-progress']);
+
+        self::assertSame(2, $code, "$out\n$err");
+        self::assertStringContainsString('Mutation run failed', $err);
+        self::assertStringContainsString('selected tests did not run', $err);
+        self::assertFileDoesNotExist($this->tmp . '/cache/results.json');
+    }
+
+    /** @return array<int, string> mutant id => state, the unsupported ones included */
+    private function expected(): array
+    {
+        $expected = [];
+        foreach (self::STATES as $key => $state) {
+            [$needle, $mutator] = explode('|', $key);
+            $expected[$this->mutantOn($needle, $mutator)] = $state;
+        }
+        foreach ($this->mutants as $mutant) {
+            if ($mutant['state'] === 'unsupported') {
+                $expected[$mutant['id']] = 'unsupported';
+            }
+        }
+        ksort($expected);
+
+        return $expected;
+    }
+
+    /** @param list<string> $options */
+    private function record(array $options = [], string $config = self::CONFIG): void
+    {
+        [$code, $out, $err] = $this->worker(['record', '--jobs=3', ...$options], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        self::assertSame('', $out . $err);
+    }
+
+    /**
+     * @param list<string> $options
+     * @param array<string, string> $env
+     * @return array<int, string> results.json
+     */
+    private function mutate(array $options = [], array $env = [], string $config = self::CONFIG): array
+    {
+        @unlink($this->tmp . '/cache/results.json');
+        [$code, $out, $err] = $this->worker(['mutate', '--no-progress', ...$options], $env, $config);
+        self::assertSame(0, $code, "mutate failed:\n$out\n$err");
+        self::assertSame('', $out . $err);
+
+        return $this->results();
+    }
+
+    /** @return array<int, string> */
+    private function results(): array
+    {
+        $results = json_decode((string) file_get_contents($this->tmp . '/cache/results.json'), true, flags: JSON_THROW_ON_ERROR);
+        ksort($results);
+
+        return $results;
+    }
+
+    /** @return array<string, mixed> */
+    private function recording(): array
+    {
+        return json_decode((string) file_get_contents($this->tmp . '/cache/recording.json'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param list<string> $args the mode and its options
+     * @param array<string, string> $env added to this process's environment
+     * @return array{int, string, string}
+     */
+    private function worker(array $args, array $env = [], string $config = self::CONFIG): array
+    {
+        [$mode, $options] = [$args[0], array_slice($args, 1)];
+
+        return self::php(
+            [self::root() . '/bin/strain-worker', $mode, self::project(), $config, $this->tmp . '/cache', ...$options],
+            ['-d', 'opcache.enable_cli=0'],
+            $env === [] ? null : $env + getenv(),
+        );
+    }
+
+    /** How many fallback runs the last mutation run started for the mutant. */
+    private function fallbackRuns(int $id): int
+    {
+        return count(glob($this->tmp . "/cache/fallback/mutant-$id/*", GLOB_ONLYDIR) ?: []);
+    }
+
+    /** @return list<string> the lines of a file of Hooks, none when it is missing */
+    private function hooks(string $name): array
+    {
+        return @file($this->tmp . '/hooks/' . $name, FILE_IGNORE_NEW_LINES) ?: [];
+    }
+
+    private function mutantOn(string $needle, string $mutator): int
+    {
+        $line = null;
+        foreach (file(self::project() . '/src-fallback/MixedSubject.php') ?: [] as $i => $text) {
+            if (str_contains($text, $needle)) {
+                $line = $i + 1;
+            }
+        }
+        foreach ($this->mutants as $mutant) {
+            if ($mutant['line'] === $line && $mutant['mutator'] === $mutator) {
+                return $mutant['id'];
+            }
+        }
+        self::fail("no $mutator mutant on the line containing $needle");
+    }
+
+    /** @return list<array<string, mixed>> the lines of a STRAIN_TRACE file */
+    private static function traceOf(string $file): array
+    {
+        self::assertFileExists($file);
+
+        return array_map(
+            static fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR),
+            file($file, FILE_IGNORE_NEW_LINES) ?: [],
+        );
+    }
+
+    /** @return list<int> pids whose parent is $pid */
+    private static function childrenOf(int $pid): array
+    {
+        $children = [];
+        foreach (glob('/proc/[0-9]*/stat') ?: [] as $file) {
+            $stat = @file_get_contents($file);
+            // The command name in parentheses may contain spaces, so parse after its closing one.
+            if ($stat !== false && preg_match('/\) \S (\d+)/', $stat, $m) === 1 && (int) $m[1] === $pid) {
+                $children[] = (int) basename(dirname($file));
+            }
+        }
+
+        return $children;
+    }
+
+    /** @return list<int> pids of the processes of session $sid that are not zombies */
+    private static function aliveInSession(int $sid): array
+    {
+        $pids = [];
+        foreach (glob('/proc/[0-9]*/stat') ?: [] as $file) {
+            $stat = @file_get_contents($file);
+            // After the command name: state, ppid, pgrp, session.
+            if ($stat !== false && preg_match('/\) (\S) \d+ \d+ (\d+)/', $stat, $m) === 1 && (int) $m[2] === $sid && $m[1] !== 'Z') {
+                $pids[] = (int) basename(dirname($file));
+            }
+        }
+
+        return $pids;
+    }
+
+    /** Whether a process runs (a zombie, ended but not yet reaped by its new parent, does not). */
+    private static function alive(int $pid): bool
+    {
+        $stat = @file_get_contents("/proc/$pid/stat");
+
+        return $stat !== false && preg_match('/\) (\S)/', $stat, $m) === 1 && $m[1] !== 'Z';
+    }
+
+    private static function project(): string
+    {
+        return self::root() . '/tests/fixtures/project';
+    }
+
+    private static function root(): string
+    {
+        return dirname(__DIR__, 2);
+    }
+
+    /**
+     * @param list<string> $args script and its arguments
+     * @param list<string> $phpArgs
+     * @param array<string, string>|null $env null = inherit
+     * @return array{int, string, string} exit code, stdout, stderr
+     */
+    private static function php(array $args, array $phpArgs = [], ?array $env = null): array
+    {
+        $process = proc_open([PHP_BINARY, ...$phpArgs, ...$args], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        self::assertIsResource($process);
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return [proc_close($process), (string) $out, (string) $err];
+    }
+
+    private static function removeDir(string $dir): void
+    {
+        foreach (new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        ) as $entry) {
+            $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+        }
+        rmdir($dir);
+    }
+}

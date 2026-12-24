@@ -9,7 +9,8 @@ declare(strict_types=1);
 // record runs the tests the shared process cannot run (PhpUnitAdapter::fallbackTests()) through the project's own PHPUnit
 // after the others, --jobs processes at a time, one per test or, with --fallback-record=class, one per class (see
 // FallbackRecord); their entries in the recording carry the reason (`fallback`), and the tests that take no part (PHPT)
-// are listed with theirs (`excluded`). mutate does not run fallback tests yet: it refuses a recording that has any.
+// are listed with theirs (`excluded`); with --fallback-all every test is recorded that way. mutate decides a mutant by its
+// shared tests first, then by its fallback tests, one PHPUnit process per class (see ForkRunner, FallbackRunner).
 // What the worker itself has to say (its messages and, in mutate, the progress) goes to stderr, or in mutate with
 // --report-fd=N to the open file descriptor N. bin/strain starts mutate with its standard streams on /dev/null and its
 // report on descriptor 3: whatever the project prints there (PHP's display and log of errors, error_log(), writes to
@@ -22,6 +23,7 @@ declare(strict_types=1);
 
 use Strain\Runtime\BaselineFailed;
 use Strain\Runtime\FallbackRecord;
+use Strain\Runtime\FallbackRunner;
 use Strain\Runtime\FallbackTests;
 use Strain\Runtime\ForkRunner;
 use Strain\Runtime\MutationPlan;
@@ -117,29 +119,6 @@ $recording = $mode === 'mutate' ? $readJson($cacheDir . '/recording.json') : nul
 if ($mode === 'mutate' && $recording === null) {
     fwrite($report, "Cannot read <cacheDir>/recording.json; run the record mode first.\n");
     exit(2);
-}
-// Until the mutation phase runs fallback tests, their mutants cannot be decided: deciding them without those tests
-// would give wrong states.
-$fallbackReasons = [];
-foreach ($mode === 'mutate' && is_array($recording['tests'] ?? null) ? $recording['tests'] : [] as $test) {
-    if (is_array($test) && is_string($test['fallback'] ?? null)) {
-        $fallbackReasons[$test['fallback']] = ($fallbackReasons[$test['fallback']] ?? 0) + 1;
-    }
-}
-if ($fallbackReasons !== []) {
-    $counts = [];
-    foreach ($fallbackReasons as $reason => $count) {
-        $counts[] = "$reason: $count";
-    }
-    fwrite($report, sprintf(
-        "The recording has %d %s that run%s in a separate PHPUnit process (%s): fallback tests are recorded but not yet"
-        . " run in the mutation phase, so their mutants cannot be decided yet.\n",
-        array_sum($fallbackReasons),
-        array_sum($fallbackReasons) === 1 ? 'test' : 'tests',
-        array_sum($fallbackReasons) === 1 ? 's' : '',
-        implode(', ', $counts),
-    ));
-    exit(3);
 }
 $randomSeed = $recording['randomSeed'] ?? null;
 if ($randomSeed !== null && (!is_int($randomSeed) || $randomSeed < 1)) {
@@ -278,7 +257,9 @@ try {
         }
     }
     $adapter = PhpUnitAdapter::boot($phpunitXml, $randomSeed);
-    $runner = new ForkRunner($adapter, $jobs, $warm, $warmUpTests, $checks);
+    // The fallback runs of the mutants (MutationPlan's `fallback`) go through the project's own PHPUnit.
+    $fallbackRunner = new FallbackRunner($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), $randomSeed);
+    $runner = new ForkRunner($adapter, $jobs, $warm, $warmUpTests, $checks, $fallbackRunner);
     $ran = $runner->run($plan['toRun'], static function (int $id, string $state) use ($progress, $marks, &$midLine, $report): void {
         if ($progress) {
             fwrite($report, $marks[$state]);

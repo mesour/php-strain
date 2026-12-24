@@ -1813,9 +1813,11 @@ $err");
         $lines = [];
         foreach (file($file, FILE_IGNORE_NEW_LINES) ?: [] as $text) {
             $line = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
-            $keys = ['id', 'attempt', 'state', 'limit', 'recorded', 'wall', 'cpu', 'maxrss', 'endedBy', 'queued', 'alive'];
+            $keys = ['id', 'kind', 'attempt', 'state', 'limit', 'recorded', 'wall', 'cpu', 'maxrss', 'endedBy', 'queued', 'alive'];
             self::assertSame(array_key_exists('recorded', $line) ? $keys : array_values(array_diff($keys, ['recorded'])), array_keys($line), $text);
             self::assertIsInt($line['id']);
+            // No fallback tests here.
+            self::assertSame('shared', $line['kind'], $text);
             self::assertContains($line['attempt'], [1, 2]);
             self::assertContains($line['state'], ['killed', 'escaped', 'timeout', 'error']);
             foreach (['limit', 'wall', 'cpu'] as $seconds) {

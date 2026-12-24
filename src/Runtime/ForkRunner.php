@@ -43,6 +43,18 @@ use RuntimeException;
  * (which has no sigtimedwait): only the child holds the other end, so its socket turns readable
  * when it writes the verdict or ends for any reason. The wait is capped, because a process the
  * code under test started can inherit the socket and keep it open after the child is gone.
+ *
+ * Fallback tests (MutationPlan's `fallback`, given a FallbackRunner): a mutant's shared tests run first, in a child as
+ * above, and killed, timeout and error are final. Only when they let it escape do its fallback classes run, one fallback
+ * run (the project's own PHPUnit, in a session of its own) per class, one after another, until one fails (killed) or all
+ * passed (escaped); a mutant only fallback tests reach starts with them. Each fallback run takes a job slot as a child
+ * does, and runs after the checks queued and before the mutants not started yet. Its end is read from its wait status and
+ * what it left (FallbackRunner::finish()), never from a socket; a tool error there aborts the run. Its limit is the
+ * class's timeout (`fallbackTimeouts`, rounded up to whole seconds as the alarm of a child is); then the parent kills its
+ * whole process group with SIGKILL and the class times out. Every fallback run that ended has its process group killed,
+ * so nothing it started outlives it. The re-run rule applies to a fallback class as to the shared tests, by the class's
+ * recorded time (`fallbackRecorded`): the re-run starts the mutant again at the stage that timed out, alone, and the
+ * classes after it run alone too. The checks run the shared tests only.
  */
 final class ForkRunner
 {
@@ -55,6 +67,9 @@ final class ForkRunner
 
     /** Longest single wait, so a child whose socket a process it started keeps open is still polled. */
     private const MAX_WAIT_SECONDS = 0.1;
+
+    /** Longest single wait while a fallback run is alive: its end is seen only by polling its wait status. */
+    private const FALLBACK_WAIT_SECONDS = 0.01;
 
     /** Wait while a child has closed its socket but cannot be reaped yet (it is still exiting). */
     private const EXITING_WAIT_SECONDS = 0.002;
@@ -73,11 +88,12 @@ final class ForkRunner
     private const RESET_SIGNALS = [SIGCHLD, SIGALRM, SIGINT, SIGTERM];
 
     /**
-     * pid => live child; `heard` is what it wrote (its verdict byte first), `closed` tells the socket
-     * reached EOF, `deadlineKill` that the parent killed it at its hard deadline, `started` when it was forked
-     * and `alive` how many other children were alive then
+     * pid => live child; `kind` is shared (a forked child, a check included) or fallback (a fallback run, `stage` the
+     * index of its class in the mutant's `fallback`, `job` its job, no socket); `heard` is what a shared child wrote (its
+     * verdict byte first), `closed` tells its socket reached EOF, `deadlineKill` that the parent killed it at its hard
+     * deadline, `started` when it was forked and `alive` how many other children were alive then
      *
-     * @var array<int, array{id: int, deadline: float, verdict: resource, heard: string, closed: bool, deadlineKill: bool, started: float, alive: int}>
+     * @var array<int, array{id: int, kind: 'shared'|'fallback', stage: ?int, job: ?FallbackJob, deadline: float, verdict: resource|null, heard: string, closed: bool, deadlineKill: bool, started: float, alive: int}>
      */
     private array $live = [];
 
@@ -103,6 +119,7 @@ final class ForkRunner
      * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string}>|null $checks
      *        the runs with no mutant active, in the order they start (see WarmUpPlan::checks); ids are 0 or negative.
      *        null = one check 0 of every test the plan selects, limited to five times the warm-up plus one second
+     * @param FallbackRunner|null $fallback starts the fallback runs; needed when a mutant of the plan has fallback classes
      */
     public function __construct(
         private readonly PhpUnitAdapter $adapter,
@@ -110,6 +127,7 @@ final class ForkRunner
         private readonly bool $warm,
         private readonly ?array $warmUpTests = null,
         private readonly ?array $checks = null,
+        private readonly ?FallbackRunner $fallback = null,
     ) {
         if ($jobs < 1) {
             throw new \InvalidArgumentException('At least one job is needed.');
@@ -117,17 +135,25 @@ final class ForkRunner
     }
 
     /**
-     * @param list<array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>}> $toRun from
+     * @param list<array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>, fallback?: list<array{class: string, tests: list<string>}>, fallbackTimeouts?: list<float>, fallbackRecorded?: list<float>}> $toRun from
      *        MutationPlan; `recorded` (seconds) lets a timed-out mutant run once more alone, see the class
      * @param callable(int $id, string $state): void $onResult called in the parent once per mutant, with its final state
      * @return array<int, string> id => killed|escaped|timeout|error
      * @throws RuntimeException when the planned tests are not in this process's suite, the tool failed in a child
-     *                          or a check did not pass
+     *                          or a fallback run, or a check did not pass
      */
     public function run(array $toRun, callable $onResult): array
     {
         if ($toRun === []) {
             return [];
+        }
+        foreach ($toRun as $mutant) {
+            if (($mutant['fallback'] ?? []) !== [] && $this->fallback === null) {
+                throw new \LogicException(sprintf('Mutant #%d has fallback tests, but the runner has no FallbackRunner.', $mutant['id']));
+            }
+            if ($mutant['classes'] === [] && ($mutant['fallback'] ?? []) === []) {
+                throw new \LogicException(sprintf('Mutant #%d has no test to run.', $mutant['id']));
+            }
         }
 
         // Read before the warm-up, which could change the working directory a relative path is resolved against.
@@ -143,6 +169,7 @@ final class ForkRunner
         if ($bypassed !== []) {
             throw new RuntimeException(SourceInterceptor::bypassMessage($bypassed));
         }
+        $this->fallback?->prepare();
 
         // The warm-up ran the target's tests here, and the invoking process may have left dispositions
         // behind too: SIGCHLD ignored would make the kernel reap children before the parent can.
@@ -179,37 +206,53 @@ final class ForkRunner
             $next = 0;
             $count = count($toRun);
             $planned = array_column($toRun, null, 'id');
-            $reruns = []; // timed-out mutants waiting to run again alone, in the order they timed out
+            // A stage of a mutant: null = its shared tests, n = its fallback class n.
+            $stages = []; // [mutant id, fallback class] waiting for a slot, after the shared tests let the mutant escape
+            $reruns = []; // [mutant id, stage] timed out, waiting to run again alone, in the order they timed out
             $rerun = []; // mutant id => true once its re-run started
-            while ($queued !== [] || $next < $count || $this->live !== [] || $reruns !== []) {
+            while ($queued !== [] || $next < $count || $stages !== [] || $this->live !== [] || $reruns !== []) {
                 while ($queued !== [] && count($this->live) < $this->jobs && $this->liveChecks() < $checkJobs) {
                     $this->spawn(array_shift($queued));
                 }
+                while ($stages !== [] && count($this->live) < $this->jobs) {
+                    [$id, $stage] = array_shift($stages);
+                    $this->spawnFallback($planned[$id], $stage);
+                }
                 while ($next < $count && count($this->live) < $this->jobs) {
-                    $this->spawn($toRun[$next++]);
+                    $mutant = $toRun[$next++];
+                    $mutant['classes'] === [] ? $this->spawnFallback($mutant, 0) : $this->spawn($mutant);
                 }
                 // Alone: nothing is left to start before it and no child is alive beside it.
-                if ($reruns !== [] && $queued === [] && $next === $count && $this->live === []) {
-                    $mutant = array_shift($reruns);
-                    $rerun[$mutant['id']] = true;
-                    $this->spawn($mutant);
+                if ($reruns !== [] && $queued === [] && $next === $count && $stages === [] && $this->live === []) {
+                    [$id, $stage] = array_shift($reruns);
+                    $rerun[$id] = true;
+                    $stage === null ? $this->spawn($planned[$id]) : $this->spawnFallback($planned[$id], $stage);
                 }
 
                 $finished = $this->reap();
-                foreach ($finished as $id => $state) {
+                foreach ($finished as $id => ['state' => $state]) {
                     if ($id <= 0) {
                         $this->checkPassed($state, $this->messages[$id] ?? '', $open[$id]);
                         unset($open[$id]);
                     }
                 }
-                foreach ($finished as $id => $state) {
+                foreach ($finished as $id => ['state' => $state, 'stage' => $stage]) {
                     if ($id > 0) {
-                        $queue = !isset($rerun[$id]) && $this->rerunsAlone($planned[$id], $state);
+                        $mutant = $planned[$id];
+                        $queue = !isset($rerun[$id]) && $this->rerunsAlone($mutant, $stage, $state);
+                        // Escaped by this stage: the next fallback class, if any, decides.
+                        $then = $state === 'escaped' ? ($stage === null ? 0 : $stage + 1) : null;
+                        $then = $then !== null && isset($mutant['fallback'][$then]) ? $then : null;
                         if ($this->trace !== null) {
-                            $this->trace($planned[$id], isset($rerun[$id]) ? 2 : 1, $state, $queue);
+                            $this->trace($mutant, $stage, isset($rerun[$id]) ? 2 : 1, $state, $queue);
                         }
                         if ($queue) {
-                            $reruns[] = $planned[$id];
+                            $reruns[] = [$id, $stage];
+                            continue;
+                        }
+                        if ($then !== null) {
+                            // A re-run goes on alone, before the other re-runs.
+                            isset($rerun[$id]) ? array_unshift($reruns, [$id, $then]) : $stages[] = [$id, $then];
                             continue;
                         }
                         $results[$id] = $state;
@@ -314,43 +357,57 @@ final class ForkRunner
     }
 
     /**
-     * Whether a mutant that ended in $state on its first run runs once more alone: it timed out, other children could
-     * have run beside it, and its tests fit in its timeout as recorded.
+     * Whether a mutant whose stage (null: its shared tests, n: its fallback class n) ended in $state on its first run runs
+     * that stage once more alone: it timed out, other children could have run beside it, and the stage's tests fit in its
+     * timeout as recorded.
      *
-     * @param array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>} $mutant
+     * @param array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>, fallbackTimeouts?: list<float>, fallbackRecorded?: list<float>} $mutant
      */
-    private function rerunsAlone(array $mutant, string $state): bool
+    private function rerunsAlone(array $mutant, ?int $stage, string $state): bool
     {
-        return $state === 'timeout' && $this->jobs >= 2 && isset($mutant['recorded']) && $mutant['recorded'] < $mutant['timeout'];
+        [$recorded, $timeout] = $stage === null
+            ? [$mutant['recorded'] ?? null, $mutant['timeout']]
+            : [$mutant['fallbackRecorded'][$stage] ?? null, $mutant['fallbackTimeouts'][$stage]];
+
+        return $state === 'timeout' && $this->jobs >= 2 && $recorded !== null && $recorded < $timeout;
     }
 
     /**
-     * Appends one JSON line to the STRAIN_TRACE file for a mutant's child that was just reaped, when it is a re-run
-     * (attempt 2), a first attempt that timed out, or a first attempt that ended otherwise but took longer than its
-     * timeout (one an exact limit would turn into a timeout). Fields: id, attempt, state, limit (the plan's timeout),
-     * recorded (when the plan has it), wall (seconds from fork to reap), cpu (user + system seconds of the child),
+     * Appends one JSON line to the STRAIN_TRACE file for a mutant's child that was just reaped, when it is a fallback run,
+     * a re-run (attempt 2), a first attempt that timed out, or a first attempt that ended otherwise but took longer than
+     * its timeout (one an exact limit would turn into a timeout). Fields: id, kind (shared: a forked child; fallback: a
+     * fallback run, followed by class, the class of its fallback tests), attempt, state (of the stage), limit (the plan's
+     * timeout of the stage), recorded (when the plan has it), wall (seconds from fork to reap), cpu (user + system seconds
+     * of the child; of a fallback run, PHPUnit's process with the children it waited for),
      * maxrss (its ru_maxrss, KiB on Linux), endedBy (alarm: its own SIGALRM; deadline: the parent's SIGKILL at the
      * hard deadline; exit: a normal exit; signal:<n> any other signal, signal:9 also for a child that sent its
      * verdict and killed itself; unknown: gone without a status), queued (whether it waits for a re-run now) and
      * alive (other children alive at its fork).
      * Runs only in the parent; a failure to write is ignored, so the trace cannot change a result.
      *
-     * @param array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>} $mutant
+     * @param array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>, fallback?: list<array{class: string, tests: list<string>}>, fallbackTimeouts?: list<float>, fallbackRecorded?: list<float>} $mutant
      */
-    private function trace(array $mutant, int $attempt, string $state, bool $queued): void
+    private function trace(array $mutant, ?int $stage, int $attempt, string $state, bool $queued): void
     {
         $ended = $this->ended[$mutant['id']] ?? null;
         unset($this->ended[$mutant['id']]);
         if ($ended === null || $this->trace === null) {
             return;
         }
-        if ($attempt === 1 && $state !== 'timeout' && $ended['wall'] <= $mutant['timeout']) {
+        [$limit, $recorded] = $stage === null
+            ? [$mutant['timeout'], $mutant['recorded'] ?? null]
+            : [$mutant['fallbackTimeouts'][$stage], $mutant['fallbackRecorded'][$stage] ?? null];
+        if ($stage === null && $attempt === 1 && $state !== 'timeout' && $ended['wall'] <= $limit) {
             return;
         }
 
-        $line = ['id' => $mutant['id'], 'attempt' => $attempt, 'state' => $state, 'limit' => $mutant['timeout']];
-        if (isset($mutant['recorded'])) {
-            $line['recorded'] = $mutant['recorded'];
+        $line = ['id' => $mutant['id'], 'kind' => $stage === null ? 'shared' : 'fallback'];
+        if ($stage !== null) {
+            $line['class'] = $mutant['fallback'][$stage]['class'];
+        }
+        $line += ['attempt' => $attempt, 'state' => $state, 'limit' => $limit];
+        if ($recorded !== null) {
+            $line['recorded'] = $recorded;
         }
         $line += [
             'wall' => round($ended['wall'], 6),
@@ -371,6 +428,33 @@ final class ForkRunner
     private function liveChecks(): int
     {
         return count(array_filter($this->live, static fn (array $child): bool => $child['id'] <= 0));
+    }
+
+    /**
+     * Starts the fallback run of the mutant's fallback class $stage (FallbackRunner::start()), limited to the class's
+     * timeout rounded up to whole seconds, as the alarm of a child is.
+     *
+     * @param array{id: int, fallback?: list<array{class: string, tests: list<string>}>, fallbackTimeouts?: list<float>} $mutant
+     */
+    private function spawnFallback(array $mutant, int $stage): void
+    {
+        $alive = count($this->live);
+        ['pid' => $pid, 'job' => $job] = $this->fallback?->start($mutant['id'], $mutant['fallback'][$stage])
+            ?? throw new \LogicException('No FallbackRunner.');
+        $now = self::now();
+        $this->live[$pid] = [
+            'id' => $mutant['id'],
+            'kind' => 'fallback',
+            'stage' => $stage,
+            'job' => $job,
+            'deadline' => $now + max(1, (int) ceil($mutant['fallbackTimeouts'][$stage])),
+            'verdict' => null,
+            'heard' => '',
+            'closed' => true,
+            'deadlineKill' => false,
+            'started' => $now,
+            'alive' => $alive,
+        ];
     }
 
     /**
@@ -547,6 +631,9 @@ final class ForkRunner
         $now = self::now();
         $this->live[$pid] = [
             'id' => $mutant['id'],
+            'kind' => 'shared',
+            'stage' => null,
+            'job' => null,
             'deadline' => $now + $mutant['timeout'] + self::GRACE_SECONDS,
             'verdict' => $pair[0],
             'heard' => '',
@@ -579,7 +666,9 @@ final class ForkRunner
 
         try {
             foreach ($this->live as $other) {
-                fclose($other['verdict']);
+                if ($other['verdict'] !== null) {
+                    fclose($other['verdict']);
+                }
             }
             $this->live = [];
 
@@ -638,7 +727,10 @@ final class ForkRunner
         }
     }
 
-    /** @return array<int, string> id => state of the children that have ended */
+    /**
+     * @return array<int, array{state: string, stage: ?int}> id => state of the children that have ended and the stage
+     *         they ran (null: the shared tests, n: fallback class n)
+     */
     private function reap(): array
     {
         $finished = [];
@@ -648,6 +740,21 @@ final class ForkRunner
             // The resource usage only while tracing: wait4() in place of waitpid(), no extra system call either way.
             $waited = $this->trace === null ? pcntl_waitpid($pid, $status, WNOHANG) : pcntl_waitpid($pid, $status, WNOHANG, $usage);
             if ($waited === 0) {
+                continue;
+            }
+            if ($child['kind'] === 'fallback') {
+                unset($this->live[$pid]);
+                // Whatever the run started and left behind in its process group goes with it.
+                posix_kill(-$pid, SIGKILL);
+                $this->traceEnd($child, $waited === $pid, $status, $usage);
+                if ($waited !== $pid) {
+                    throw new RuntimeException(sprintf('The fallback run of mutant #%d is gone without a status.', $child['id']));
+                }
+                $killed = $child['deadlineKill'] && pcntl_wifsignaled($status) && pcntl_wtermsig($status) === SIGKILL;
+                $finished[$child['id']] = [
+                    'state' => $killed ? 'timeout' : (string) $this->fallback?->finish($child['job'], $status),
+                    'stage' => $child['stage'],
+                ];
                 continue;
             }
 
@@ -667,24 +774,10 @@ final class ForkRunner
                 ));
             }
             $signal = $waited === $pid && pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : null;
-            if ($this->trace !== null && $child['id'] > 0) {
-                $this->ended[$child['id']] = [
-                    'wall' => self::now() - $child['started'],
-                    'cpu' => ($usage['ru_utime.tv_sec'] ?? 0) + ($usage['ru_utime.tv_usec'] ?? 0) / 1e6
-                        + ($usage['ru_stime.tv_sec'] ?? 0) + ($usage['ru_stime.tv_usec'] ?? 0) / 1e6,
-                    'maxrss' => (int) ($usage['ru_maxrss'] ?? 0),
-                    'endedBy' => match (true) {
-                        $waited !== $pid => 'unknown',
-                        $signal === SIGALRM => 'alarm',
-                        $signal === SIGKILL && $deadlineKill => 'deadline',
-                        $signal !== null => 'signal:' . $signal,
-                        default => 'exit',
-                    },
-                    'alive' => $child['alive'],
-                ];
-            }
+            $this->traceEnd($child, $waited === $pid, $status, $usage);
 
-            $finished[$child['id']] = match (true) {
+            $finished[$child['id']]['stage'] = null;
+            $finished[$child['id']]['state'] = match (true) {
                 $byte === self::KILLED => 'killed',
                 $byte === self::ESCAPED => 'escaped',
                 // -1: the child is gone without a status (already reaped elsewhere), so nothing more is known.
@@ -699,20 +792,55 @@ final class ForkRunner
         return $finished;
     }
 
+    /**
+     * Keeps how a mutant's child (or fallback run) ended for trace(), while tracing.
+     *
+     * @param array{id: int, deadlineKill: bool, started: float, alive: int} $child
+     * @param array<string, int> $usage
+     */
+    private function traceEnd(array $child, bool $waited, int $status, array $usage): void
+    {
+        if ($this->trace === null || $child['id'] <= 0) {
+            return;
+        }
+        $signal = $waited && pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : null;
+        $this->ended[$child['id']] = [
+            'wall' => self::now() - $child['started'],
+            'cpu' => ($usage['ru_utime.tv_sec'] ?? 0) + ($usage['ru_utime.tv_usec'] ?? 0) / 1e6
+                + ($usage['ru_stime.tv_sec'] ?? 0) + ($usage['ru_stime.tv_usec'] ?? 0) / 1e6,
+            'maxrss' => (int) ($usage['ru_maxrss'] ?? 0),
+            'endedBy' => match (true) {
+                !$waited => 'unknown',
+                $signal === SIGALRM => 'alarm',
+                $signal === SIGKILL && $child['deadlineKill'] => 'deadline',
+                $signal !== null => 'signal:' . $signal,
+                default => 'exit',
+            },
+            'alive' => $child['alive'],
+        ];
+    }
+
     /** Sleeps until a child has news or the nearest hard deadline passes, then enforces deadlines. */
     private function waitForChildOrDeadline(): void
     {
         $read = [];
         $exiting = false;
+        $fallback = false;
         foreach ($this->live as $pid => $child) {
-            if ($child['closed']) {
+            if ($child['kind'] === 'fallback') {
+                $fallback = true;
+            } elseif ($child['closed']) {
                 $exiting = true;
             } else {
                 $read[$pid] = $child['verdict'];
             }
         }
 
-        $cap = $exiting ? self::EXITING_WAIT_SECONDS : self::MAX_WAIT_SECONDS;
+        $cap = match (true) {
+            $exiting => self::EXITING_WAIT_SECONDS,
+            $fallback => self::FALLBACK_WAIT_SECONDS,
+            default => self::MAX_WAIT_SECONDS,
+        };
         // A child killed at its deadline is only waited for: its past deadline must not make the wait zero.
         $deadlines = array_column(array_filter($this->live, static fn (array $child): bool => !$child['deadlineKill']), 'deadline');
         $wait = $deadlines === [] ? $cap : min($cap, max(0.0, min($deadlines) - self::now()));
@@ -735,17 +863,31 @@ final class ForkRunner
         $now = self::now();
         foreach ($this->live as $pid => $child) {
             if ($child['deadline'] <= $now && !$child['deadlineKill']) {
-                posix_kill($pid, SIGKILL);
+                $this->kill($pid, $child);
                 $this->live[$pid]['deadlineKill'] = true;
             }
         }
+    }
+
+    /**
+     * SIGKILL to a child; to a fallback run's whole process group (its session), and to the run itself in case it has
+     * not made the group yet.
+     *
+     * @param array{kind: 'shared'|'fallback'} $child
+     */
+    private function kill(int $pid, array $child): void
+    {
+        if ($child['kind'] === 'fallback') {
+            posix_kill(-$pid, SIGKILL);
+        }
+        posix_kill($pid, SIGKILL);
     }
 
     /** Takes whatever the socket of a live child holds: its verdict byte and/or its end. */
     private function listen(int $pid): void
     {
         $child = &$this->live[$pid];
-        if ($child['closed']) {
+        if ($child['closed'] || $child['verdict'] === null) {
             return;
         }
 
@@ -761,13 +903,15 @@ final class ForkRunner
     private function killAll(): void
     {
         foreach ($this->live as $pid => $child) {
-            posix_kill($pid, SIGKILL);
+            $this->kill($pid, $child);
         }
         foreach ($this->live as $pid => $child) {
             $status = 0;
             // -1 means it is gone already; there is nothing left to wait for.
             pcntl_waitpid($pid, $status);
-            fclose($child['verdict']);
+            if ($child['verdict'] !== null) {
+                fclose($child['verdict']);
+            }
         }
         $this->live = [];
     }

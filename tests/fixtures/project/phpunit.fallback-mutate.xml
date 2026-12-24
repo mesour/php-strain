@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shared tests and tests with process isolation that reach the same source, for deciding mutants with fallback runs
+     (tests/Cli/FallbackRunTest.php). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/mutate/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fallback-mutate">
+            <directory>tests-fallback/mutate</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>

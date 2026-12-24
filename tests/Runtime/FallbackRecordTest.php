@@ -232,23 +232,6 @@ final class FallbackRecordTest extends TestCase
     }
 
     /**
-     * Until the mutation phase runs fallback tests, a recording with any refuses to be mutated (exit 3) rather than
-     * deciding their mutants without them.
-     */
-    public function testTheMutationPhaseRefusesARecordingWithFallbackTests(): void
-    {
-        $this->record('phpunit.fallback-record.xml');
-
-        [$code, $out, $err] = $this->worker('phpunit.fallback-record.xml', ['--jobs=2'], 'mutate');
-
-        self::assertSame(3, $code, "$out\n$err");
-        self::assertSame('', $out);
-        self::assertStringContainsString('fallback tests are recorded but not yet run', $err);
-        self::assertStringContainsString('7 tests', $err);
-        self::assertFileDoesNotExist($this->tmp . '/cache/results.json');
-    }
-
-    /**
      * A PHPT test takes no part in mutation testing: PHPUnit starts its process with -d auto_prepend_file= (see
      * FallbackRunTest), so it cannot see a mutant. The recording names it with the reason, and a mutant only it reaches
      * is uncovered; the PHPUnit test next to it is recorded and mutated as usual.
