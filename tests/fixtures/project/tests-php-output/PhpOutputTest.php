@@ -25,6 +25,9 @@ final class PhpOutputTest extends TestCase
     {
         self::printOnTheirOwn('in a test');
         $ends = ($_SERVER['argv'][1] ?? null) === (getenv('FIXTURE_PHP_OUTPUT_END_IN') ?: 'mutate');
+        if ($ends && getenv('FIXTURE_PHP_OUTPUT_END_PARTIAL') !== false) {
+            fwrite(STDERR, (string) getenv('FIXTURE_PHP_OUTPUT_END_PARTIAL'));
+        }
         if ($ends && getenv('FIXTURE_PHP_OUTPUT_END') === 'fatal') {
             ini_set('memory_limit', '32M');
             str_repeat('x', 64 * 1024 * 1024);

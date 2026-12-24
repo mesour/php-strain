@@ -7,7 +7,8 @@
      FIXTURE_PHP_OUTPUT_END makes testAdd act in the worker FIXTURE_PHP_OUTPUT_END_IN names (its first argument: mutate,
      the default, where testAdd first runs in the parent's warm-up; or record): =fatal ends the process with a fatal error
      (memory exhausted), =exit with exit(3), =kill with SIGKILL to itself; =exhaust ends nothing itself but lowers the
-     limit of open files to 64 and opens /dev/null until no descriptor is left, so that the run cannot go on.
+     limit of open files to 64 and opens /dev/null until no descriptor is left, so that the run cannot go on. Before
+     that, FIXTURE_PHP_OUTPUT_END_PARTIAL is written to STDERR as it is (a line left unfinished, without a newline).
      FIXTURE_PHP_OUTPUT_SHUTDOWN and the variables that go with it: see bootstrap-error-handler.php. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"

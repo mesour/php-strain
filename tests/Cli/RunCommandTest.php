@@ -597,7 +597,9 @@ final class RunCommandTest extends TestCase
     /**
      * An early end of a worker (exit() in a test) is named with exit code 2, and the project's own shutdown functions
      * still run; also when one of them ends the process with exit code 0, or with 3, which a worker otherwise uses for
-     * an unsupported environment or suite.
+     * an unsupported environment or suite, and when the project left a line unfinished where the worker reports (in
+     * record its stderr, which bin/strain shows as it is; in mutate the report descriptor, which the project does not
+     * reach).
      */
     public function testAnEarlyEndLetsTheProjectsShutdownFunctionsRun(): void
     {
@@ -616,6 +618,9 @@ final class RunCommandTest extends TestCase
             'record, the project exits 0' => [['FIXTURE_PHP_OUTPUT_END_IN' => 'record', 'FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '0'], "$record\nThe recording run wrote no recording.\n"],
             'mutate, the project exits 3' => [['FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '3'], "$mutate\n"],
             'record, the project exits 3' => [['FIXTURE_PHP_OUTPUT_END_IN' => 'record', 'FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '3'], "$record\n"],
+            // The record worker reports on its stderr, where the project may have left a line unfinished.
+            'record, a partial line, the project exits 3' => [['FIXTURE_PHP_OUTPUT_END_IN' => 'record', 'FIXTURE_PHP_OUTPUT_END_PARTIAL' => 'fixture: unfinished', 'FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '3'], "fixture: unfinished$record\n"],
+            'mutate, a partial line, the project exits 3' => [['FIXTURE_PHP_OUTPUT_END_PARTIAL' => 'fixture: unfinished', 'FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '3'], "$mutate\n"],
         ];
         foreach ($cases as $name => [$env, $expected]) {
             @unlink($shutdown);

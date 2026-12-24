@@ -455,10 +455,13 @@ final class RunCommand
             . ' [--fallback=PATTERN]... [--fallback-all] [--fallback-record=test|class] [--show-fallback]' . "\n";
     }
 
-    /** Whether a worker's report has the line that names an early end of it, starting with $line. */
+    /**
+     * Whether a worker's report names an early end of it ($line). Anywhere, not only at the start of a line: in record
+     * the report is the worker's stderr, where the project may have left a line unfinished before the worker wrote it.
+     */
     private static function endedEarly(string $report, string $line): bool
     {
-        return preg_match('/^' . preg_quote($line, '/') . '/m', $report) === 1;
+        return str_contains($report, $line);
     }
 
     /**
