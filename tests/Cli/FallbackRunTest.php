@@ -366,7 +366,9 @@ final class FallbackRunTest extends TestCase
      * A probe that only the bootstrap or a data provider hits counts for no test, also when a test runs in a fallback run:
      * its process runs both again, but what they reach is left out of what the run's tests reached, probes as points. So
      * a mutant on such a line that no test reaches is uncovered, as in the same suite without process isolation, not
-     * escaped. phpunit.fallback-probe.xml, with --fallback-all too, against phpunit.fallback-probe-twin.xml.
+     * escaped. phpunit.fallback-probe.xml, with --fallback-all too, against phpunit.fallback-probe-twin.xml. A mutant
+     * that only the data provider of a class whose tests all run in fallback runs reaches stays out-of-reach too: the
+     * shared process builds the whole suite, so it runs that provider as well.
      */
     public function testAProbeOnlyTheBootstrapOrADataProviderHitsCountsForNoFallbackTest(): void
     {
@@ -380,6 +382,9 @@ final class FallbackRunTest extends TestCase
             }
         }
         self::assertSame('killed', $twin[$this->mutantOn('return $a + $b;', 'Plus', $source)]);
+        foreach (['DecrementInteger', 'IncrementInteger', 'Plus'] as $mutator) {
+            self::assertSame('out-of-reach', $twin[$this->mutantOn('return $n + 7;', $mutator, $source)], $mutator);
+        }
 
         foreach ([[], ['--fallback-all']] as $options) {
             $this->record($options, 'phpunit.fallback-probe.xml');
