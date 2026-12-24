@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The bootstrap and a data provider run lines of the source whose comparisons nothing reaches; one test runs in a
+     process of its own (tests/Cli/FallbackRunTest.php). -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/probe/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fallback-probe">
+            <directory>tests-fallback/probe</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>

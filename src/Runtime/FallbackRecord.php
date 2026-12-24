@@ -192,15 +192,17 @@ final class FallbackRecord
     }
 
     /**
-     * What PHPUnit reaches outside of tests when it runs none, for a recording in which no test runs in the shared
-     * process (the worker's --fallback-all): one record-mode process that lists the tests (FallbackCommand::forListing())
-     * runs the bootstrap and every data provider, as the shared process does before its first test. Its output goes to
+     * What PHPUnit reaches outside of tests when it runs none: one record-mode process that lists the tests
+     * (FallbackCommand::forListing()) runs the bootstrap and every data provider, as the shared process does before its
+     * first test and every fallback run does again before its own. Its points are the outside points of a recording in
+     * which no test runs in the shared process (the worker's --fallback-all); its probes, which the shared process does
+     * not keep, are left out of what a fallback test reached (MutationPlan). Its output goes to
      * <workDir>/fallback/list.stdout and .stderr.
      *
-     * @return list<int> ascending
+     * @return array{points: list<int>, probes: list<int>} each ascending
      * @throws \RuntimeException when the process cannot say what it reached (FallbackResult::readListing())
      */
-    public function outsidePoints(): array
+    public function outside(): array
     {
         $dir = $this->workDir . '/fallback';
         $outDir = "$dir/list";
@@ -224,7 +226,7 @@ final class FallbackRecord
             throw new \RuntimeException(sprintf('%1$s (PHPUnit printed to %2$s.stdout and %2$s.stderr)', $result['message'], "$dir/list"));
         }
 
-        return $result['hits'];
+        return ['points' => $result['hits'], 'probes' => $result['probes']];
     }
 
     /**

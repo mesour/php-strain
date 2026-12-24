@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- phpunit.fallback-probe.xml without process isolation. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/probe/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fallback-probe-twin">
+            <directory>tests-fallback/probe-twin</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>

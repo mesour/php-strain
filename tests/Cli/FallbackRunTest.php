@@ -322,13 +322,7 @@ final class FallbackRunTest extends TestCase
             'return $n + 10;|Plus' => 'uncovered',
         ];
         $source = self::project() . '/src-fallback/Subject.php';
-        file_put_contents($this->tmp . '/sources.txt', $source . "\n");
-        self::removeDir($this->tmp . '/cache');
-        [$code, $out, $err] = self::php([
-            self::root() . '/bin/strain-compile', $this->tmp . '/cache', $this->tmp . '/sources.txt', $this->tmp . '/settings.json',
-        ]);
-        self::assertSame(0, $code, "compile failed:\n$out\n$err");
-        $this->mutants = json_decode((string) file_get_contents($this->tmp . '/cache/manifest.json'), true)['mutants'];
+        $this->compile($source);
         $expected = [];
         foreach ($infection as $key => $state) {
             [$needle, $mutator] = explode('|', $key);
@@ -340,6 +334,33 @@ final class FallbackRunTest extends TestCase
             $this->record($options, 'phpunit.fallback-record.xml');
             $results = array_filter($this->mutate(['--jobs=3'], config: 'phpunit.fallback-record.xml'), static fn (string $state): bool => $state !== 'unsupported');
             self::assertSame($expected, $results, implode(' ', $options));
+        }
+    }
+
+    /**
+     * A probe that only the bootstrap or a data provider hits counts for no test, also when a test runs in a fallback run:
+     * its process runs both again, but what they reach is left out of what the run's tests reached, probes as points. So
+     * a mutant on such a line that no test reaches is uncovered, as in the same suite without process isolation, not
+     * escaped. phpunit.fallback-probe.xml, with --fallback-all too, against phpunit.fallback-probe-twin.xml.
+     */
+    public function testAProbeOnlyTheBootstrapOrADataProviderHitsCountsForNoFallbackTest(): void
+    {
+        $source = self::project() . '/src-fallback/ProbeSubject.php';
+        $this->compile($source);
+        $this->record([], 'phpunit.fallback-probe-twin.xml');
+        $twin = $this->mutate(['--jobs=2'], config: 'phpunit.fallback-probe-twin.xml');
+        foreach (['return $first || $n > 1;', 'return $first && $n > 2;'] as $needle) {
+            foreach (['GreaterThan', 'GreaterThanNegotiation'] as $mutator) {
+                self::assertSame('uncovered', $twin[$this->mutantOn($needle, $mutator, $source)], "$needle $mutator");
+            }
+        }
+        self::assertSame('killed', $twin[$this->mutantOn('return $a + $b;', 'Plus', $source)]);
+
+        foreach ([[], ['--fallback-all']] as $options) {
+            $this->record($options, 'phpunit.fallback-probe.xml');
+            $isolated = $this->recording()['tests']['Fixture\TestsFallbackProbe\ProbeTest::testIsolated with data set #0'];
+            self::assertSame('process isolation', $isolated['fallback'] ?? null);
+            self::assertSame($twin, $this->mutate(['--jobs=2'], config: 'phpunit.fallback-probe.xml'), implode(' ', $options));
         }
     }
 
@@ -360,6 +381,18 @@ final class FallbackRunTest extends TestCase
         self::assertStringContainsString('Mutation run failed', $err);
         self::assertStringContainsString('selected tests did not run', $err);
         self::assertFileDoesNotExist($this->tmp . '/cache/results.json');
+    }
+
+    /** Compiles $source alone into the cache, in place of MixedSubject.php. */
+    private function compile(string $source): void
+    {
+        file_put_contents($this->tmp . '/sources.txt', $source . "\n");
+        self::removeDir($this->tmp . '/cache');
+        [$code, $out, $err] = self::php([
+            self::root() . '/bin/strain-compile', $this->tmp . '/cache', $this->tmp . '/sources.txt', $this->tmp . '/settings.json',
+        ]);
+        self::assertSame(0, $code, "compile failed:\n$out\n$err");
+        $this->mutants = json_decode((string) file_get_contents($this->tmp . '/cache/manifest.json'), true)['mutants'];
     }
 
     /** @return array<int, string> mutant id => state, the unsupported ones included */

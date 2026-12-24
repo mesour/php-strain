@@ -359,6 +359,24 @@ final class MutationPlanTest extends TestCase
         self::assertSame([['class' => 'F', 'tests' => ['F::a']]], $toRun[3]['fallback']);
     }
 
+    /**
+     * The recording's outside probes (what a PHPUnit process that runs no test hits) do not count as hit by a fallback
+     * test, whose process hits them again: a mutant whose probe only they hit is uncovered, in the non-precise mode too.
+     * A shared test that hits such a probe still counts.
+     */
+    public function testOutsideProbesDoNotCountForFallbackTests(): void
+    {
+        $recording = ['tests' => [
+            'S::a' => self::test('S', 10.0, [], [20]),
+            'F::a' => ['probes' => [10, 20, 30]] + self::fallbackTest('F', 400.0, []),
+        ], 'outsidePoints' => [], 'outsideProbes' => [10, 20]];
+        $mutants = [self::mutant(1, 10), self::mutant(2, 20), self::mutant(3, 30)];
+
+        self::assertSame([1 => 'uncovered', 2 => 'escaped', 3 => 'escaped'], MutationPlan::build($mutants, $recording, false, 10.0)['decided']);
+        unset($recording['outsideProbes']);
+        self::assertSame([1 => 'escaped', 2 => 'escaped', 3 => 'escaped'], MutationPlan::build($mutants, $recording, false, 10.0)['decided']);
+    }
+
     /** An excluded test (PHPT) is not a test of the recording: a mutant only it reaches is uncovered. */
     public function testExcludedTestsReachNothing(): void
     {

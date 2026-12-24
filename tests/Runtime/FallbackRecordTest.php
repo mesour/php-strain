@@ -85,6 +85,8 @@ final class FallbackRecordTest extends TestCase
         self::assertArrayHasKey(self::MIXED, $recording['classes']);
         self::assertArrayHasKey(self::RECORD, $recording['classes']);
         self::assertArrayNotHasKey('excluded', $recording);
+        self::assertArrayNotHasKey('outsideProbes', $twin, 'a recording without fallback tests lists no process');
+        self::assertArrayHasKey('outsideProbes', $recording);
     }
 
     /**
@@ -155,6 +157,10 @@ final class FallbackRecordTest extends TestCase
             $recording = $this->record('phpunit.fallback-outside.xml', $options);
 
             self::assertSame(self::union($boot, $provide), $recording['outsidePoints']);
+            // The probes a PHPUnit process that runs no test hits, left out of what fallback tests hit (MutationPlan).
+            $probes = $this->probesOf(self::union($boot, $provide));
+            self::assertSame($probes, array_values(array_intersect($recording['outsideProbes'] ?? [], $probes)));
+            self::assertNotContains($this->probesOf($add)[0], $recording['outsideProbes']);
             $isolated = $recording['tests']['Fixture\TestsFallbackOutside\OutsideTest::testIsolated with data set #0'];
             self::assertSame('process isolation', $isolated['fallback'] ?? null);
             self::assertSame(self::union($boot, $provide, $add), $isolated['points']);
@@ -326,6 +332,24 @@ final class FallbackRecordTest extends TestCase
     }
 
     /** @return list<int> the mutants (state ok) on the line of src-fallback/Subject.php containing $needle */
+    /**
+     * @param list<int> $ids mutants
+     * @return list<int> their probes, ascending, each once
+     */
+    private function probesOf(array $ids): array
+    {
+        $probes = [];
+        foreach ($this->mutants as $mutant) {
+            if (in_array($mutant['id'], $ids, true) && $mutant['probe'] !== 0) {
+                $probes[$mutant['probe']] = true;
+            }
+        }
+        $probes = array_keys($probes);
+        sort($probes);
+
+        return $probes;
+    }
+
     private function idsOnLine(string $needle): array
     {
         $line = null;

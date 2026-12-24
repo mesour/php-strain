@@ -208,10 +208,15 @@ if ($mode === 'record') {
             $fallbackRecord = new FallbackRecord($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), $granularity, $jobs, $randomSeed);
             $fallback = $fallbackRecord->run($fallbackTests, $classOf, $adapter->dependencies());
             $recording = RecordRun::merge($recording, $fallback, $adapter->excludedTests());
-            // With no test in the shared process, what a PHPUnit process reaches outside of tests comes from one that
-            // runs none, as a fallback run of any test does it too.
-            if ($fallbackAll) {
-                $recording['outsidePoints'] = $fallbackRecord->outsidePoints();
+            // Every fallback run reaches again what a PHPUnit process reaches outside of tests; one that runs none says
+            // what that is. With no test in the shared process, its points are the outside points; with one, the shared
+            // process ran the same bootstrap and built the same suite, every data provider included, and its own stay.
+            if ($fallbackAll || $fallbackTests !== []) {
+                $outside = $fallbackRecord->outside();
+                if ($fallbackAll) {
+                    $recording['outsidePoints'] = $outside['points'];
+                }
+                $recording['outsideProbes'] = $outside['probes'];
             }
         }
         $finished = true;

@@ -22,7 +22,9 @@ final class MutationPlan
      * `fallbackRecorded` hold, per entry of `fallback`, its timeout by the same rule and its recorded time (a fallback
      * test's time is that of its whole process). The recording's outside points do not count as reached by a fallback
      * test: every PHPUnit process runs the bootstrap and the data providers again, which the shared process ran outside
-     * of any test, so a mutant there that no shared test reaches stays out-of-reach in both.
+     * of any test, so a mutant there that no shared test reaches stays out-of-reach in both. For the same reason the
+     * recording's outside probes (`outsideProbes`, what a PHPUnit process that runs no test hits) do not count as hit
+     * by a fallback test, so a mutant whose probe only they hit is uncovered, not escaped, in the non-precise mode too.
      *
      * @param list<array<string, mixed>> $mutants manifest['mutants']
      * @param array<string, mixed> $recording recording.json
@@ -35,6 +37,7 @@ final class MutationPlan
     {
         $index = self::index($recording);
         $outside = array_fill_keys($recording['outsidePoints'] ?? [], true);
+        $outsideProbes = array_fill_keys($recording['outsideProbes'] ?? [], true);
         $byPoint = []; // mutant id => list<testId> of the shared tests
         $byPointFallback = []; // mutant id => list<testId> of the fallback tests
         $probeHit = []; // probe id => true
@@ -50,7 +53,9 @@ final class MutationPlan
                 }
             }
             foreach ($test['probes'] ?? [] as $probe) {
-                $probeHit[$probe] = true;
+                if (!$fallback || !isset($outsideProbes[$probe])) {
+                    $probeHit[$probe] = true;
+                }
             }
         }
 
