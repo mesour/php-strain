@@ -286,7 +286,18 @@ final class ForkRunner
                 }
 
                 if ($moving !== [] && $this->reassignment !== null) {
+                    // Synchronous: the recording of the moved tests (FallbackRecord) has no time limit of its own, and the
+                    // live children are not reaped meanwhile. An interrupt during it ends the run with exit 2, but not
+                    // at once: a signal sent to the whole process group (Ctrl-C) ends its PHPUnit processes too, which
+                    // then cannot say what their tests did (a RuntimeException of FallbackRecord, "Fallback run: ...");
+                    // one sent to this process only is noted by $onInterrupt and ends the run once the recording is done.
                     ['tests' => $moved, 'mutants' => $changed] = $this->reassignment->move($moving, max(1, $this->jobs - count($this->live)));
+                    // The recording ran with PHP's own file wrapper (SourceInterceptor::natively()): a source file loaded
+                    // meanwhile would have no mutation variant, as checked before the loop.
+                    $bypassed = SourceInterceptor::bypassed();
+                    if ($bypassed !== []) {
+                        throw new RuntimeException(SourceInterceptor::bypassMessage($bypassed));
+                    }
                     // Each mutant whose plan changed starts again, from its new plan.
                     foreach ($changed as $id => $mutant) {
                         $this->cancel($id);

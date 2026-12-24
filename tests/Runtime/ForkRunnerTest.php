@@ -875,6 +875,44 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
+     * The tests of a class whose class-level hook errors when it runs again in a process all move to the fallback run.
+     * The mutants the hook alone reaches stay out-of-reach, as the shared recording counted its points as reached outside
+     * any test (outsidePoints), while the twin with process isolation decides them in its fallback runs; the mutants of
+     * the tests themselves get the twin's states, and the run ends normally. A known limitation, pinned here.
+     */
+    public function testMutantsOnlyTheHookOfAMovedClassReachesStayOutOfReach(): void
+    {
+        $doubled = array_values(array_filter(
+            $this->mutants,
+            fn (array $mutant): bool => $mutant['line'] === $this->lineOf('return $a * 2;') && $mutant['state'] !== 'unsupported',
+        ));
+        self::assertNotSame([], $doubled);
+        $hook = array_column($doubled, 'id');
+
+        [$code, $out, $err] = $this->worker(['record'], config: 'phpunit.moved-hook-twin.xml');
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        $twin = $this->mutate(['--jobs=3', '--timeout=10'], config: 'phpunit.moved-hook-twin.xml');
+
+        $config = 'phpunit.moved-hook.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        [$code, , $err] = $this->worker(['mutate', '--jobs=3', '--no-progress', '--timeout=10'], config: $config);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame(
+            "Moved to the fallback run: Fixture\\TestsMovedHook\\HookOnceTest::testAdd (fails when run again in the same process)\n"
+            . "Moved to the fallback run: Fixture\\TestsMovedHook\\HookOnceTest::testMax (fails when run again in the same process)\n",
+            $err,
+        );
+        self::assertSame(array_fill_keys($hook, 'killed'), array_intersect_key($twin, array_flip($hook)));
+        $results = $this->results();
+        self::assertSame(array_fill_keys($hook, 'out-of-reach'), array_intersect_key($results, array_flip($hook)));
+        self::assertSame(array_diff_key($twin, array_flip($hook)), array_diff_key($results, array_flip($hook)));
+        self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+        self::assertSame('escaped', $results[$this->mutantOn('if ($a > $b) {', 'GreaterThan')]);
+    }
+
+    /**
      * --no-warm runs no checks, so nothing moves to the fallback run: every child builds its tests and runs them cold,
      * once, and here the states are those of the twin with process isolation anyway.
      */
@@ -916,6 +954,29 @@ final class ForkRunnerTest extends TestCase
         $results = $this->mutate(['--no-warm', '--timeout=10'], config: $config);
         self::assertSame('escaped', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
         self::assertSame($results, $moved);
+    }
+
+    /**
+     * A run on the recording a move rewrote finds the test in the fallback run already: no test moves again, and the
+     * mutants get the same states.
+     */
+    public function testARunOnTheRewrittenRecordingMovesNothingAndGivesTheSameStates(): void
+    {
+        $config = 'phpunit.warm.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--timeout=10'], config: $config);
+        self::assertSame(0, $code, $err);
+        self::assertStringContainsString('Moved to the fallback run: ', $err);
+        $first = $this->results();
+        $recording = $this->recording();
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--timeout=10'], config: $config);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('', $err);
+        self::assertSame($first, $this->results());
+        self::assertSame($recording, $this->recording());
     }
 
     /**
@@ -1360,6 +1421,43 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(1, self::runsOf($dir, $plus));
         self::assertSame([], glob($dir . '/rerun.*'));
         self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /**
+     * A mutant waiting for its re-run when the checks of its tests fail is decided again: the tests pass in their own
+     * PHPUnit processes, so they move, the waiting re-run is dropped, and the mutant is decided by its fallback run
+     * (where it runs normally, as on a re-run) instead.
+     */
+    public function testAMutantWaitingForItsRerunIsDecidedAgainWhenItsTestsMove(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        $trace = $this->cache . '/trace.jsonl';
+        // The checks wait for the looping mutant, so they get a limit well past its own (5 times its recorded time plus 1 s).
+        [$code, $err, $dir] = $this->runRerun(
+            'check-fail-shared',
+            [$plus],
+            ['--jobs=3', '--no-progress', '--timeout=10', '--null-timeout=20', self::LEAVE_ALL_OUT],
+            env: ['STRAIN_TRACE' => $trace],
+        );
+
+        self::assertSame(0, $code, $err);
+        self::assertSame(3, substr_count($err, 'Moved to the fallback run: '), $err);
+        self::assertStringContainsString('Moved to the fallback run: Fixture\\TestsRerun\\RerunTest::testAdd (fails its check without a mutant)', $err);
+        // Fallback lines carry a class too, so not through traceOf().
+        $lines = array_values(array_filter(
+            array_map(static fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), file($trace, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []),
+            static fn (array $line): bool => $line['id'] === $plus,
+        ));
+        // Its first run timed out in a child of the warm process and waited for its re-run, which never ran there.
+        self::assertSame([[1, 'timeout', true]], array_map(
+            static fn (array $line): array => [$line['attempt'], $line['state'], $line['queued']],
+            array_values(array_filter($lines, static fn (array $line): bool => $line['kind'] === 'shared')),
+        ));
+        $fallback = array_values(array_filter($lines, static fn (array $line): bool => $line['kind'] === 'fallback'));
+        // (Its fallback run may time out once beside its siblings and run again alone.)
+        self::assertNotSame([], $fallback);
+        self::assertSame('killed', end($fallback)['state']);
+        self::assertSame('killed', $this->results()[$plus]);
     }
 
     public function testInterruptDuringARerunLeavesNoChildrenBehind(): void

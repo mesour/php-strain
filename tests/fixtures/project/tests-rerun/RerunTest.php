@@ -20,6 +20,8 @@ use PHPUnit\Framework\TestCase;
  * - fail-rerun: loop on their first run; a re-run reports a failure of the tool itself over the verdict socket;
  * - check-fail: loop on their first run. Each run with no mutant active waits (at most 20 s, then passes) until
  *   FIXTURE_RERUN_MUTANTS mutants have counted a run and been reaped by the worker, then fails.
+ * - check-fail-shared: as check-fail, but a run with no mutant active fails only in the worker's own children, not in a
+ *   fallback run (STRAIN_FALLBACK_JOB set), where it passes.
  */
 final class RerunTest extends TestCase
 {
@@ -96,7 +98,7 @@ final class RerunTest extends TestCase
     private static function check(string $dir, string $mode): void
     {
         self::watchReruns($dir);
-        if ($mode !== 'check-fail') {
+        if ($mode !== 'check-fail' && ($mode !== 'check-fail-shared' || getenv('STRAIN_FALLBACK_JOB') !== false)) {
             return;
         }
         $expected = (int) getenv('FIXTURE_RERUN_MUTANTS');

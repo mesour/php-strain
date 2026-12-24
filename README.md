@@ -571,7 +571,10 @@ exit code 2. Some cases where this matters:
   fallback test. Every mutant whose tests change that way is decided again from the start, and no mutant's state is
   reported before every check has ended. A moved test that fails or is skipped in its own PHPUnit process too ends
   the run with exit code 2, writes no results and names the test. Most likely it depends on another test without
-  declaring it: declare the dependency (`#[Depends]` / `@depends`) and run again. A check that ends without naming
+  declaring it: declare the dependency (`#[Depends]` / `@depends`) and run again. When every test of a class moves
+  this way, a mutant that only its class-level hooks reach stays `out-of-reach`, as the recording saw the hooks run
+  outside of tests in php-strain's process, where the same class with process isolation would run and decide it in
+  its fallback runs. A check that ends without naming
   its tests (it runs out of its time, or its process ends) or in which PHPUnit reports a test runner issue still ends
   the run with exit code 2.
 - **When the checks run.** The checks start at the beginning of the mutation phase, at most threads − 1 at a time:
