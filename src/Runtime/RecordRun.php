@@ -101,6 +101,8 @@ final class RecordRun
             }
         }
 
+        // The run's end events, after the last class as in PHPUnit's run; what the extensions raise there counts too.
+        $this->adapter->finish();
         // Test runner issues PHPUnit emitted while the tests ran fail its whole run.
         $failures = [...$failures, ...$this->adapter->runnerIssues()];
         if ($failures !== []) {

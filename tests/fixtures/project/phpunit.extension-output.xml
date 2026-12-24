@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- phpunit.extension-gate.xml with a second PHPUnit extension, Fixture\Extension\ReplacesOutput, which replaces PHPUnit's
+     output with what it prints itself. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-extension/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="extension-output">
+            <directory>tests-extension</directory>
+        </testsuite>
+    </testsuites>
+    <extensions>
+        <bootstrap class="Fixture\Extension\StartedGate">
+            <parameter name="log" value="STRAIN_EXTENSION_LOG"/>
+            <parameter name="mark" value="output"/>
+        </bootstrap>
+        <bootstrap class="Fixture\Extension\ReplacesOutput">
+            <parameter name="log" value="STRAIN_EXTENSION_LOG"/>
+        </bootstrap>
+    </extensions>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

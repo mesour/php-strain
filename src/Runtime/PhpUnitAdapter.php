@@ -73,8 +73,13 @@ use PHPUnit\TextUI\Configuration\SourceFilter;
  * callbacks.
  *
  * This and the SuiteFactory implementations are the only files that touch PHPUnit's internal API. It prints
- * nothing: output of tests, hooks, data providers and the bootstrap is discarded. It holds no open resources, so a
- * process forked after build() can call runClass() on its own copy.
+ * nothing: output of tests, hooks, data providers, the bootstrap and the extensions is discarded. It holds no open
+ * resources, so a process forked after build() can call runClass() on its own copy.
+ *
+ * The configuration's PHPUnit extensions are bootstrapped as PHPUnit bootstraps them and see the run's events: the
+ * start events TextUI\TestRunner::run() emits before the first test come with the first build() of the process, the
+ * end events with finish(). What they ask of PHPUnit's output (replaceOutput() and the like) changes nothing, as the
+ * adapter prints no output of PHPUnit's; code coverage collection it cannot provide, see wholeSuiteFallbackReasons().
  */
 final class PhpUnitAdapter
 {
@@ -134,6 +139,18 @@ final class PhpUnitAdapter
 
     /** @var array<string, int> by getter: how many events of that list of PHPUnit's result runnerIssues() has seen */
     private array $seenEvents = [];
+
+    /** @var list<string> see wholeSuiteFallbackReasons() */
+    private array $wholeSuiteFallbackReasons = [];
+
+    /** Whether a build() emitted the run's start events (TestRunner\Started ... TestRunner\ExecutionStarted). */
+    private bool $runStarted = false;
+
+    /** Whether finish() emitted the run's end events. */
+    private bool $runFinished = false;
+
+    /** The suite boot() loaded on PHPUnit 10.5 before the extensions, or what loading it threw; the first build()'s. */
+    private TestSuite|\Throwable|null $loaded = null;
 
     /**
      * @param array<string, bool> $failsOn issue kind => whether it makes PHPUnit's run fail, see failingIssues()
@@ -213,6 +230,24 @@ final class PhpUnitAdapter
             $adapter->suiteFactory->applyPhpSettings($configuration);
 
             self::loadBootstraps($configuration);
+
+            // As PHPUnit's Application does: after the bootstrap scripts, before anything else of the run is set up and
+            // the event facade is sealed (the extensions register their subscribers). PHPUnit 10.5's Application builds
+            // the test suite in between (11 and later once the facade is sealed, as build() does), so on 10.5 a suite
+            // with extensions is loaded here, and the first build() takes it.
+            if (!$configuration->noExtensions()) {
+                if ($adapter->major === 10 && ($configuration->extensionBootstrappers() !== [] || $configuration->hasPharExtensionDirectory())) {
+                    try {
+                        $adapter->loaded = $adapter->suiteFactory->load($configuration);
+                    } catch (\Throwable $e) {
+                        // Thrown by build(), where a refusal of the suite wins over it.
+                        $adapter->loaded = $e;
+                    }
+                }
+                foreach ($adapter->suiteFactory->bootstrapExtensions($configuration) as $extension) {
+                    $adapter->wholeSuiteFallbackReasons[] = "the PHPUnit extension $extension, which requires code coverage collection";
+                }
+            }
         });
 
         if ($major >= 13) {
@@ -564,6 +599,40 @@ final class PhpUnitAdapter
     }
 
     /**
+     * Why the suite cannot run in this process at all, one reason each; empty when it can: an extension that requires
+     * code coverage collection, which the shared process does not provide. Extensions in the configuration's
+     * extensionsDirectory are loaded as PHPUnit loads them on every supported major, so they are no reason; one that
+     * cannot be loaded is a test runner warning, as in PHPUnit's run. For now build() refuses a suite with a reason
+     * (UnsupportedSuite).
+     *
+     * @return list<string>
+     */
+    public function wholeSuiteFallbackReasons(): array
+    {
+        return $this->wholeSuiteFallbackReasons;
+    }
+
+    /**
+     * Ends the run as TextUI\TestRunner::run() ends it after the last test: emits TestRunner\ExecutionFinished and
+     * TestRunner\Finished, silently, once per process and only after a build() started the run (otherwise nothing).
+     * The process that built the suite calls it when all its tests ran (the record run; the mutation parent at its
+     * end), never a forked child, which ends with its verdict. Test runner issues the extensions raise there are left
+     * for runnerIssues().
+     */
+    public function finish(): void
+    {
+        if (!$this->runStarted || $this->runFinished) {
+            return;
+        }
+        $this->runFinished = true;
+
+        self::silently(static function (): void {
+            EventFacade::emitter()->testRunnerExecutionFinished();
+            EventFacade::emitter()->testRunnerFinished();
+        });
+    }
+
+    /**
      * The seed of the random order of this process's builds (on PHPUnit 13 also of the random numbers PHPUnit seeds per
      * test), null when the configured order is not random; pass it to boot() of another process to get the same order.
      */
@@ -573,12 +642,14 @@ final class PhpUnitAdapter
     }
 
     /**
-     * Builds fresh test objects from the configuration, ordered and filtered as PHPUnit would.
+     * Builds fresh test objects from the configuration, ordered and filtered as PHPUnit would. The first build() of
+     * the process also starts the run: it emits the events TextUI\TestRunner::run() emits before the first test
+     * (TestRunner\Started, TestSuite\Sorted where it sorts, TestRunner\ExecutionStarted), see SuiteFactory::order().
      *
      * @return array<class-string, list<string>> class => test ids in PHPUnit order
-     * @throws UnsupportedSuite when the suite needs process isolation, runs PHPT tests or configures
-     *                          extensions, which only PHPUnit's own runner provides; also when building the suite
-     *                          fails while such a configuration-level refusal is already known
+     * @throws UnsupportedSuite when the suite needs process isolation, runs PHPT tests or has a reason in
+     *                          wholeSuiteFallbackReasons(), which only PHPUnit's own runner provides; also when building
+     *                          the suite fails while such a configuration-level refusal is already known
      * @throws BaselineFailed when PHPUnit warns about the configuration or the suite (an unreadable baseline, an
      *                        undeclared deprecation trigger, any test runner warning or deprecation emitted since the
      *                        last look, see runnerIssues()) and so fails every run; a refusal (UnsupportedSuite) wins
@@ -589,32 +660,35 @@ final class PhpUnitAdapter
         if ($this->configuration->processIsolation()) {
             $unsupported[] = 'processIsolation="true" in the PHPUnit configuration';
         }
-        if (!$this->configuration->noExtensions()) {
-            foreach ($this->configuration->extensionBootstrappers() as $extension) {
-                $unsupported[] = 'the PHPUnit extension ' . $extension['className'];
-            }
-            if ($this->configuration->hasPharExtensionDirectory()) {
-                $unsupported[] = 'PHPUnit extensions loaded from ' . $this->configuration->pharExtensionDirectory();
-            }
-        }
+        array_push($unsupported, ...$this->wholeSuiteFallbackReasons);
 
         return self::silently(function () use ($unsupported): array {
             $configuration = $this->configuration;
+            $loaded = $this->loaded;
+            $this->loaded = null;
             try {
-                $suite = $this->suiteFactory->build($configuration);
+                if ($loaded instanceof \Throwable) {
+                    throw $loaded;
+                }
+                $suite = $loaded ?? $this->suiteFactory->load($configuration);
+
+                // As the Application of PHPUnit 11 and 12 does once the suite is built, before TestRunner::run().
+                // Deprecation triggers are new in PHPUnit 11; PHPUnit 10's configuration has none.
+                if (!$this->triggersConfigured && method_exists($configuration->source(), 'deprecationTriggers')) {
+                    $this->triggersConfigured = true;
+                    $this->configureDeprecationTriggers();
+                }
+
+                $startRun = !$this->runStarted;
+                $this->runStarted = true;
+                $this->suiteFactory->order($configuration, $suite, $startRun);
             } catch (\Throwable $e) {
-                // A suite can need what a refused feature provides (an extension's bootstrap declaring a class its
-                // tests extend) to be built at all; then the refusal is the answer, not the error it ends with.
+                // A suite can need what a refused feature provides to be built at all; then the refusal is the
+                // answer, not the error it ends with.
                 if ($unsupported !== []) {
                     throw new UnsupportedSuite($unsupported);
                 }
                 throw $e;
-            }
-
-            // Deprecation triggers are new in PHPUnit 11; PHPUnit 10's configuration has none.
-            if (!$this->triggersConfigured && method_exists($configuration->source(), 'deprecationTriggers')) {
-                $this->triggersConfigured = true;
-                $this->configureDeprecationTriggers();
             }
 
             $this->classSuites = [];

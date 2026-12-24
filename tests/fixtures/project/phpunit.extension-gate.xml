@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A suite whose tests pass only when the PHPUnit extension Fixture\Extension\StartedGate saw TestRunner\Started. The
+     extension appends the events it sees to the file the environment variable STRAIN_EXTENSION_LOG names, if set. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-extension/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="extension-gate">
+            <directory>tests-extension</directory>
+        </testsuite>
+    </testsuites>
+    <extensions>
+        <bootstrap class="Fixture\Extension\StartedGate">
+            <parameter name="log" value="STRAIN_EXTENSION_LOG"/>
+            <parameter name="mark" value="gate"/>
+        </bootstrap>
+    </extensions>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

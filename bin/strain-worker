@@ -225,13 +225,16 @@ try {
             $checks[$i]['timeout'] = (float) $nullTimeout;
         }
     }
-    $runner = new ForkRunner(PhpUnitAdapter::boot($phpunitXml, $randomSeed), $jobs, $warm, $warmUpTests, $checks);
+    $adapter = PhpUnitAdapter::boot($phpunitXml, $randomSeed);
+    $runner = new ForkRunner($adapter, $jobs, $warm, $warmUpTests, $checks);
     $ran = $runner->run($plan['toRun'], static function (int $id, string $state) use ($progress, $marks, &$midLine, $report): void {
         if ($progress) {
             fwrite($report, $marks[$state]);
             $midLine = true;
         }
     });
+    // The run's end events, here only: every child ended with its verdict.
+    $adapter->finish();
     $finished = true;
 } catch (UnsupportedSuite $e) {
     $finished = true;

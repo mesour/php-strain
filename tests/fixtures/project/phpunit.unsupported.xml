@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- PHPUnit features the in-process runner does not support: process isolation, PHPT tests, extensions. -->
+<!-- PHPUnit features the in-process runner does not support: process isolation, PHPT tests. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap.php"
@@ -11,9 +11,6 @@
             <directory suffix=".phpt">tests-unsupported</directory>
         </testsuite>
     </testsuites>
-    <extensions>
-        <bootstrap class="Fixture\NotRunExtension"/>
-    </extensions>
     <source>
         <include>
             <directory>src</directory>

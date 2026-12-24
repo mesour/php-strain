@@ -112,6 +112,62 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
+     * With a PHPUnit extension (phpunit.extension-gate.xml, whose tests pass only after the extension saw
+     * TestRunner\Started) the suite records with every test passing and mutates, warm and cold, to the true states.
+     * The run's start events reach the extension once, in the process that builds the suite (the record run, the
+     * mutation parent before its warm-up or, cold, before its children are forked), and the end events once, at the
+     * end of that process: never in a child. Each child runs its tests with the extension it inherited.
+     */
+    public function testExtensionsRunInTheProcessThatBuildsTheSuiteAndEndTheRunOnce(): void
+    {
+        $config = 'phpunit.extension-gate.xml';
+        $log = $this->cache . '/extension.log';
+        $env = ['STRAIN_EXTENSION_LOG' => $log];
+
+        [$code, $out, $err] = $this->worker(['record'], $env, $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        self::assertSame('', $out . $err);
+        $g = 'Fixture\TestsExtension\GateTest';
+        self::assertSame(["$g::testTheRunHasStarted", "$g::testAdd", "$g::testMax"], array_keys($this->recording()['tests']));
+        $record = self::extensionLog($log);
+        $pid = $record[0][1];
+        self::assertSame(
+            ['bootstrap mark=gate', 'TestRunner\Started', 'TestRunner\ExecutionStarted', 'TestSuite\Started',
+                'Test\PreparationStarted', 'Test\PreparationStarted', 'Test\PreparationStarted',
+                'TestRunner\ExecutionFinished', 'TestRunner\Finished'],
+            array_column($record, 0),
+        );
+        self::assertSame([$pid], array_values(array_unique(array_column($record, 1))));
+
+        foreach (['warm' => [], 'cold' => ['--no-warm']] as $mode => $options) {
+            unlink($log);
+            $results = $this->mutate(['--jobs=2', '--timeout=5', ...$options], $env, $config);
+
+            self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')], $mode);
+            self::assertSame('escaped', $results[$this->mutantOn('if ($a > $b) {', 'GreaterThan')], $mode);
+            $lines = self::extensionLog($log);
+            [$first, $parent] = $lines[0];
+            self::assertSame('bootstrap mark=gate', $first, $mode);
+            $inParent = array_values(array_filter($lines, static fn (array $line): bool => $line[1] === $parent));
+            $inChildren = array_values(array_filter($lines, static fn (array $line): bool => $line[1] !== $parent));
+            $runEvents = static fn (array $lines): array => array_values(array_filter(
+                array_column($lines, 0),
+                static fn (string $event): bool => str_starts_with($event, 'TestRunner\\') || str_starts_with($event, 'bootstrap'),
+            ));
+            self::assertSame(
+                ['bootstrap mark=gate', 'TestRunner\Started', 'TestRunner\ExecutionStarted', 'TestRunner\ExecutionFinished', 'TestRunner\Finished'],
+                $runEvents($inParent),
+                $mode,
+            );
+            self::assertSame('TestRunner\Finished', $lines[count($lines) - 1][0], $mode);
+            // The warm-up runs the tests in the parent; cold, only the children run them.
+            self::assertSame($mode === 'warm', in_array('Test\PreparationStarted', array_column($inParent, 0), true), $mode);
+            self::assertContains('Test\PreparationStarted', array_column($inChildren, 0), $mode);
+            self::assertSame([], $runEvents($inChildren), $mode);
+        }
+    }
+
+    /**
      * executionOrder="random" with no seed given: PHPUnit takes the clock's second as the seed in every process, so
      * two recordings started in different seconds order the tests differently. The mutation run, warm and cold, runs
      * them in the order of the recording, as every run of the class (the warm-up, each check and mutant) shows; on
@@ -1818,6 +1874,25 @@ $err");
         }
 
         return $runs;
+    }
+
+    /**
+     * The lines the fixture extension Fixture\Extension\StartedGate appended to $log, each as [what, pid].
+     *
+     * @return list<array{string, int}>
+     */
+    private static function extensionLog(string $log): array
+    {
+        self::assertFileExists($log);
+        $lines = [];
+        foreach (file($log, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+            self::assertMatchesRegularExpression('/^.+ \d+$/', $line);
+            $at = (int) strrpos($line, ' ');
+            $lines[] = [substr($line, 0, $at), (int) substr($line, $at + 1)];
+        }
+        self::assertNotSame([], $lines);
+
+        return $lines;
     }
 
     private static function waitForTheNextSecond(): void

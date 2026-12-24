@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- A suite that cannot even be built without its PHPUnit extension: the test class extends a class the extension's
-     bootstrap declares (Fixture\TestsExtensionBuild\Extension, which php-strain never runs), so loading the test file
-     throws. PHPUnit's own run passes (exit 0); php-strain refuses the extension (exit 3). -->
+     bootstrap declares (Fixture\TestsExtensionBuild\Extension), so loading the test file throws unless the extension
+     was bootstrapped first. PHPUnit 11 and later bootstrap it first and pass (exit 0), as php-strain's recording does
+     then; PHPUnit 10.5 builds the suite first and fails, and so does the recording on 10.5. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="tests-extension-build/Extension.php"

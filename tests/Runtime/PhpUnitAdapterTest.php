@@ -86,6 +86,20 @@ final class PhpUnitAdapterTest extends TestCase
         }
         PHP;
 
+    /** Scenario code: builds and runs every class, $outcomes holds test id => outcome. */
+    private const RUN_ALL_OUTCOMES = <<<'PHP'
+        $outcomes = [];
+        foreach (array_keys($adapter->build()) as $class) {
+            $adapter->runClass(
+                $class,
+                null,
+                static function (): void {},
+                static function (string $id, \Strain\Runtime\Outcome $o) use (&$outcomes): void { $outcomes[$id] = $o->value; },
+            );
+        }
+
+        PHP;
+
     /** Scenario body: builds and returns the class and message of what build() threw, or 'built'. */
     private const BUILD_FAILURE = <<<'PHP'
         try {
@@ -1151,6 +1165,277 @@ final class PhpUnitAdapterTest extends TestCase
 
         self::assertSame([['start', "$c::testEchoingTest"], ['end', "$c::testEchoingTest", 'pass']], $calc);
         self::assertSame('done', $outcomes);
+    }
+
+    /**
+     * The extensions of the configuration are bootstrapped as PHPUnit bootstraps them, with their parameters, and see
+     * the run's events in PHPUnit's order: up to TestRunner\ExecutionStarted as in PHPUnit's own run of the same
+     * configuration, once, on the first build(); then the events of the tests the adapter runs; and the end events,
+     * which finish() emits once, as PHPUnit's last ones. GateTest passes only when the extension saw TestRunner\Started.
+     * The adapter runs each class suite on its own, so the TestSuite\Started of the suites above the classes (the
+     * configuration's and each <testsuite>, which PHPUnit's log has after ExecutionStarted) are not emitted.
+     */
+    public function testExtensionsSeeTheRunEventsInPhpunitsOrder(): void
+    {
+        $log = sys_get_temp_dir() . '/strain-extension-' . bin2hex(random_bytes(4)) . '.log';
+        putenv("STRAIN_EXTENSION_LOG=$log");
+        try {
+            [$outcomes, $issues] = $this->scenario('phpunit.extension-gate.xml', self::RUN_ALL_OUTCOMES . <<<'PHP'
+                $adapter->finish();
+                $adapter->finish();
+                return [$outcomes, $adapter->runnerIssues()];
+                PHP);
+            $ours = self::eventsLogged($log);
+            unlink($log);
+
+            self::assertSame(0, self::runPhpunit('phpunit.extension-gate.xml', []), 'PHPUnit itself fails the fixture');
+            $phpunits = self::eventsLogged($log);
+            unlink($log);
+        } finally {
+            putenv('STRAIN_EXTENSION_LOG');
+        }
+
+        $g = 'Fixture\TestsExtension\GateTest';
+        self::assertSame(["$g::testTheRunHasStarted" => 'pass', "$g::testAdd" => 'pass', "$g::testMax" => 'pass'], $outcomes);
+        self::assertSame([], $issues);
+
+        $start = ['bootstrap mark=gate', 'TestRunner\Started', 'TestRunner\ExecutionStarted'];
+        $end = ['TestRunner\ExecutionFinished', 'TestRunner\Finished'];
+        self::assertSame($start, array_slice($phpunits, 0, 3), implode("\n", $phpunits));
+        self::assertSame($end, array_slice($phpunits, -2), implode("\n", $phpunits));
+        self::assertSame(
+            [...$start, 'TestSuite\Started', 'Test\PreparationStarted', 'Test\PreparationStarted', 'Test\PreparationStarted', ...$end],
+            $ours,
+        );
+    }
+
+    /**
+     * An extension PHPUnit cannot bootstrap (its class does not exist) is the test runner warning PHPUnit reports for
+     * it, which fails PHPUnit's run and so the baseline.
+     */
+    public function testExtensionThatCannotBeBootstrappedFailsAsPhpunitsRunDoes(): void
+    {
+        self::assertNotSame(0, self::runPhpunit('phpunit.extension-missing.xml', []), 'PHPUnit itself passes the fixture');
+        self::assertSame(
+            'BaselineFailed: Baseline tests failed: PHPUnit test runner warning: Cannot bootstrap extension because class'
+                . ' Fixture\Extension\Missing does not exist',
+            $this->scenario('phpunit.extension-missing.xml', self::BUILD_FAILURE),
+        );
+    }
+
+    /**
+     * PHPUnit 10.5's Application builds the test suite before it bootstraps the extensions, 11 and later after; the
+     * adapter follows each. The test of phpunit.extension-build.xml extends a class only its extension's bootstrap
+     * declares: PHPUnit 10.5 fails to load it and so does the adapter, later majors build and pass it.
+     */
+    public function testTheSuiteIsBuiltBeforeOrAfterTheExtensionsAsPhpunitBuildsIt(): void
+    {
+        $phpunit = self::runPhpunit('phpunit.extension-build.xml', []);
+        $built = $this->scenario('phpunit.extension-build.xml', <<<'PHP'
+            try {
+                return array_keys($adapter->build());
+            } catch (\Throwable $e) {
+                return get_class($e) . ': ' . $e->getMessage();
+            }
+            PHP);
+
+        if (FixturePhpunit::major() === 10) {
+            self::assertNotSame(0, $phpunit);
+            self::assertSame('Error: Class "Fixture\TestsExtensionBuild\ProvidedTestCase" not found', $built);
+        } else {
+            self::assertSame(0, $phpunit);
+            self::assertSame(['Fixture\TestsExtensionBuild\NeedsExtensionTest'], $built);
+        }
+    }
+
+    /** finish() before any build() emits nothing: no run was started. */
+    public function testFinishBeforeABuildEmitsNothing(): void
+    {
+        $log = sys_get_temp_dir() . '/strain-extension-' . bin2hex(random_bytes(4)) . '.log';
+        putenv("STRAIN_EXTENSION_LOG=$log");
+        try {
+            $this->scenario('phpunit.extension-gate.xml', '$adapter->finish(); return null;');
+            $ours = self::eventsLogged($log);
+            unlink($log);
+        } finally {
+            putenv('STRAIN_EXTENSION_LOG');
+        }
+
+        self::assertSame(['bootstrap mark=gate'], $ours);
+    }
+
+    /**
+     * The shared process collects no code coverage, so an extension that requires its collection is a reason to run
+     * the whole suite elsewhere, and for now the suite is refused for it (exit 3), naming the extension.
+     */
+    public function testExtensionThatRequiresCodeCoverageCollectionIsRefused(): void
+    {
+        [$reasons, $failure] = $this->scenario('phpunit.extension-coverage.xml', <<<'PHP'
+            $reasons = $adapter->wholeSuiteFallbackReasons();
+            try {
+                $adapter->build();
+            } catch (\Strain\Runtime\UnsupportedSuite $e) {
+                return [$reasons, 'UnsupportedSuite: ' . $e->getMessage()];
+            }
+            return [$reasons, 'built'];
+            PHP);
+
+        $reason = 'the PHPUnit extension Fixture\Extension\RequiresCoverage, which requires code coverage collection';
+        self::assertSame([$reason], $reasons);
+        self::assertSame(self::unsupported($reason), $failure);
+        self::assertSame([], $this->scenario('phpunit.extension-gate.xml', 'return $adapter->wholeSuiteFallbackReasons();'));
+    }
+
+    /**
+     * An extension that replaces PHPUnit's output (replaceOutput(), replaceProgressOutput(), replaceResultOutput()) and
+     * prints its own runs, but nothing it prints gets out: the tool prints no output of PHPUnit to replace.
+     */
+    public function testExtensionReplacingTheOutputRunsAndPrintsNothing(): void
+    {
+        $log = sys_get_temp_dir() . '/strain-extension-' . bin2hex(random_bytes(4)) . '.log';
+        putenv("STRAIN_EXTENSION_LOG=$log");
+        try {
+            // scenario() itself fails when the process prints anything.
+            [$outcomes, $issues] = $this->scenario('phpunit.extension-output.xml', self::RUN_ALL_OUTCOMES . <<<'PHP'
+                $adapter->finish();
+                return [$outcomes, $adapter->runnerIssues()];
+                PHP);
+            $ours = self::eventsLogged($log);
+            unlink($log);
+        } finally {
+            putenv('STRAIN_EXTENSION_LOG');
+        }
+
+        self::assertSame(['pass', 'pass', 'pass'], array_values($outcomes));
+        self::assertSame([], $issues);
+        self::assertSame(['bootstrap mark=output', 'replaces-output', 'TestRunner\Started'], array_slice($ours, 0, 3));
+        self::assertSame('TestRunner\Finished', $ours[count($ours) - 1]);
+    }
+
+    /**
+     * Extensions in the configuration's extensionsDirectory (PHARs with a phar.io manifest) are loaded as PHPUnit loads
+     * them, before the configured extensions are bootstrapped; one of them is bootstrapped from its PHAR, in PHPUnit's
+     * own run and in the adapter.
+     */
+    public function testExtensionsFromThePharDirectoryAreLoadedAsPhpunitLoadsThem(): void
+    {
+        $project = dirname(__DIR__) . '/fixtures/project';
+        $dir = sys_get_temp_dir() . '/strain-phar-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $config = 'phpunit.extension-phar-' . basename($dir) . '.xml';
+        $log = $dir . '/events.log';
+        putenv("STRAIN_EXTENSION_LOG=$log");
+        try {
+            self::buildPharExtension($dir . '/extension.phar');
+            file_put_contents($project . '/' . $config, str_replace(
+                ['<phpunit ', '<bootstrap class="Fixture\Extension\StartedGate">'],
+                ['<phpunit extensionsDirectory="' . $dir . '" ', '<bootstrap class="Fixture\PharExtension\LoggedFromPhar"/><bootstrap class="Fixture\Extension\StartedGate">'],
+                (string) file_get_contents($project . '/phpunit.extension-gate.xml'),
+            ));
+
+            [$outcomes, $issues] = $this->scenario($config, self::RUN_ALL_OUTCOMES . 'return [$outcomes, $adapter->runnerIssues()];');
+            $ours = self::eventsLogged($log);
+            unlink($log);
+            self::assertSame(0, self::runPhpunit($config, []), 'PHPUnit itself fails the fixture');
+            $phpunits = self::eventsLogged($log);
+            unlink($log);
+        } finally {
+            putenv('STRAIN_EXTENSION_LOG');
+            @unlink($project . '/' . $config);
+            @unlink($dir . '/extension.phar');
+            @rmdir($dir);
+        }
+
+        self::assertSame(['pass', 'pass', 'pass'], array_values($outcomes));
+        self::assertSame([], $issues);
+        self::assertSame(['phar-extension', 'bootstrap mark=gate'], array_slice($phpunits, 0, 2));
+        self::assertSame(['phar-extension', 'bootstrap mark=gate'], array_slice($ours, 0, 2));
+    }
+
+    /**
+     * Writes a PHAR holding the PHPUnit extension Fixture\PharExtension\LoggedFromPhar (its bootstrap appends
+     * "phar-extension <pid>" to the STRAIN_EXTENSION_LOG file) and the phar.io manifest PHPUnit's PharLoader reads.
+     */
+    private static function buildPharExtension(string $file): void
+    {
+        $manifest = <<<'XML'
+            <?xml version="1.0" encoding="UTF-8"?>
+            <phar xmlns="https://phar.io/xml/manifest/1.0">
+                <contains name="strain/fixture-phar-extension" version="1.0.0" type="extension">
+                    <extension for="phpunit/phpunit" compatible="^10.5 || ^11.5 || ^12.0 || ^13.5"/>
+                </contains>
+                <copyright>
+                    <author name="php-strain" email="noreply@example.com"/>
+                    <license type="BSD-3-Clause" url="https://opensource.org/licenses/BSD-3-Clause"/>
+                </copyright>
+                <requires>
+                    <php version="^8.3"/>
+                </requires>
+            </phar>
+            XML;
+        $extension = <<<'PHP'
+            <?php
+            namespace Fixture\PharExtension;
+            final class LoggedFromPhar implements \PHPUnit\Runner\Extension\Extension
+            {
+                public function bootstrap(\PHPUnit\TextUI\Configuration\Configuration $configuration, \PHPUnit\Runner\Extension\Facade $facade, \PHPUnit\Runner\Extension\ParameterCollection $parameters): void
+                {
+                    file_put_contents((string) getenv('STRAIN_EXTENSION_LOG'), 'phar-extension ' . getmypid() . "\n", FILE_APPEND | LOCK_EX);
+                }
+            }
+            PHP;
+        $build = sprintf(
+            '$phar = new Phar(%s, 0, "extension.phar"); $phar->addFromString("manifest.xml", %s); $phar->addFromString("LoggedFromPhar.php", %s);'
+            . ' $phar->setStub(%s);',
+            var_export($file, true),
+            var_export($manifest, true),
+            var_export($extension, true),
+            var_export('<?php Phar::mapPhar("extension.phar"); require "phar://extension.phar/LoggedFromPhar.php"; __HALT_COMPILER();', true),
+        );
+        $process = proc_open([PHP_BINARY, '-d', 'phar.readonly=0', '-r', $build], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes);
+        self::assertIsResource($process);
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        self::assertSame(0, proc_close($process), "building the PHAR failed:\n$output");
+    }
+
+    /**
+     * The lines the fixture extensions appended to a log (see Fixture\Extension\StartedGate), without their pids.
+     *
+     * @return list<string>
+     */
+    private static function eventsLogged(string $log): array
+    {
+        self::assertFileExists($log);
+
+        return array_map(
+            static fn (string $line): string => (string) preg_replace('/ \d+$/', '', $line),
+            file($log, FILE_IGNORE_NEW_LINES) ?: [],
+        );
+    }
+
+    /**
+     * Runs the fixture project's own PHPUnit on $config with its output discarded, recording no result cache or test
+     * run history.
+     *
+     * @param list<string> $arguments
+     * @return int its exit code
+     */
+    private static function runPhpunit(string $config, array $arguments): int
+    {
+        $project = dirname(__DIR__) . '/fixtures/project';
+        $process = proc_open(
+            [
+                PHP_BINARY, '-d', 'memory_limit=128M', $project . '/vendor/bin/phpunit', '-c', $config,
+                FixturePhpunit::major() >= 13 ? '--do-not-record-test-run-history' : '--do-not-cache-result', ...$arguments,
+            ],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+            $project,
+        );
+        self::assertIsResource($process);
+
+        return proc_close($process);
     }
 
     /** What build() reports for a suite it refuses for $features (see BUILD_FAILURE). */

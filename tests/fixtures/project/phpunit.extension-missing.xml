@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- phpunit.extension-gate.xml with a second PHPUnit extension whose class does not exist: PHPUnit cannot bootstrap it
+     and reports a test runner warning, which fails its run. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-extension/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="extension-missing">
+            <directory>tests-extension</directory>
+        </testsuite>
+    </testsuites>
+    <extensions>
+        <bootstrap class="Fixture\Extension\StartedGate"/>
+        <bootstrap class="Fixture\Extension\Missing"/>
+    </extensions>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

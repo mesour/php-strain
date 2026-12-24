@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Strain\Runtime;
 
+use PHPUnit\Event\Facade as EventFacade;
+use PHPUnit\Event\TestSuite\TestSuiteBuilder as EventTestSuiteBuilder;
 use PHPUnit\Framework\TestSuite;
 use PHPUnit\Runner\ErrorHandler;
+use PHPUnit\Runner\Extension\ExtensionBootstrapper;
+use PHPUnit\Runner\Extension\Facade as ExtensionFacade;
+use PHPUnit\Runner\Extension\PharLoader;
 use PHPUnit\Runner\ResultCache\NullResultCache;
 use PHPUnit\Runner\TestSuiteSorter;
 use PHPUnit\TextUI\Configuration\Configuration;
@@ -37,7 +42,31 @@ final class SuiteFactory10 implements SuiteFactory
         (new PhpHandler())->handle($configuration->php());
     }
 
-    public function build(Configuration $configuration): TestSuite
+    public function bootstrapExtensions(Configuration $configuration): array
+    {
+        if ($configuration->hasPharExtensionDirectory()) {
+            (new PharLoader())->loadPharExtensionsInDirectory($configuration->pharExtensionDirectory());
+        }
+
+        $facade = new ExtensionFacade();
+        $bootstrapper = new ExtensionBootstrapper($configuration, $facade);
+        $requiringCoverage = [];
+        foreach ($configuration->extensionBootstrappers() as $extension) {
+            $required = $facade->requiresCodeCoverageCollection();
+            $bootstrapper->bootstrap($extension['className'], $extension['parameters']);
+            if (!$required && $facade->requiresCodeCoverageCollection()) {
+                $requiringCoverage[] = $extension['className'];
+            }
+        }
+        // PHPUnit 10.5 only: an extension can ask for the objects in the events' test data to be exported.
+        if (method_exists($facade, 'requiresExportOfObjects') && $facade->requiresExportOfObjects()) {
+            EventFacade::emitter()->exportObjects();
+        }
+
+        return $requiringCoverage;
+    }
+
+    public function load(Configuration $configuration): TestSuite
     {
         // As PHPUnit 12's Application does: deprecations raised while the suite is built (loading test files,
         // data providers) are kept and then count for the tests they belong to, see ErrorHandler::enable().
@@ -47,17 +76,26 @@ final class SuiteFactory10 implements SuiteFactory
             $errorHandler->registerDeprecationHandler();
         }
         try {
-            $suite = (new TestSuiteBuilder())->build($configuration);
+            return (new TestSuiteBuilder())->build($configuration);
         } finally {
             if ($collectDeprecations) {
                 $errorHandler->restoreDeprecationHandler();
             }
+        }
+    }
+
+    public function order(Configuration $configuration, TestSuite $suite, bool $startRun): void
+    {
+        $emitter = EventFacade::emitter();
+        if ($startRun) {
+            $emitter->testRunnerStarted();
         }
 
         if ($configuration->executionOrder() === TestSuiteSorter::ORDER_RANDOMIZED) {
             mt_srand((int) $this->randomSeed($configuration));
         }
 
+        // Without a result cache, ordering defects first changes nothing, so only the order and the dependencies sort.
         if ($configuration->executionOrder() !== TestSuiteSorter::ORDER_DEFAULT
             || $configuration->resolveDependencies()) {
             (new TestSuiteSorter(new NullResultCache()))->reorderTestsInSuite(
@@ -67,9 +105,21 @@ final class SuiteFactory10 implements SuiteFactory
                 TestSuiteSorter::ORDER_DEFAULT,
             );
         }
+        // TestRunner::run() emits it whenever it sorts, which a defects-first order alone also makes it do.
+        if ($startRun && ($configuration->executionOrder() !== TestSuiteSorter::ORDER_DEFAULT
+            || $configuration->executionOrderDefects() !== TestSuiteSorter::ORDER_DEFAULT
+            || $configuration->resolveDependencies())) {
+            $emitter->testSuiteSorted(
+                $configuration->executionOrder(),
+                $configuration->executionOrderDefects(),
+                $configuration->resolveDependencies(),
+            );
+        }
 
         (new TestSuiteFilterProcessor())->process($configuration, $suite);
 
-        return $suite;
+        if ($startRun) {
+            $emitter->testRunnerExecutionStarted(EventTestSuiteBuilder::from($suite));
+        }
     }
 }

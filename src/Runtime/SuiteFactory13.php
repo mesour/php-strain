@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Strain\Runtime;
 
 use PHPUnit\Event\Facade as EventFacade;
+use PHPUnit\Event\TestSuite\TestSuiteBuilder as EventTestSuiteBuilder;
 use PHPUnit\Framework\TestSuite;
 use PHPUnit\Runner\ErrorHandler;
 use PHPUnit\Runner\ExecutionOrder\ReorderPipeline;
+use PHPUnit\Runner\Extension\ExtensionBootstrapper;
+use PHPUnit\Runner\Extension\ExtensionFacade;
+use PHPUnit\Runner\Extension\PharLoader;
 use PHPUnit\Runner\RandomNumberGeneratorSeeder;
 use PHPUnit\Runner\TestRunHistory\NullTestRunHistory;
 use PHPUnit\Runner\TestSuiteSorter;
@@ -27,25 +31,52 @@ final class SuiteFactory13 implements SuiteFactory
         DifferBuilder::configureComparatorFactory();
     }
 
+    public function bootstrapExtensions(Configuration $configuration): array
+    {
+        $emitter = EventFacade::emitter();
+        if ($configuration->hasPharExtensionDirectory()) {
+            (new PharLoader($emitter))->loadPharExtensionsInDirectory($configuration->pharExtensionDirectory());
+        }
+
+        $facade = new ExtensionFacade();
+        $bootstrapper = new ExtensionBootstrapper($configuration, $facade, $emitter);
+        $requiringCoverage = [];
+        foreach ($configuration->extensionBootstrappers() as $extension) {
+            $required = $facade->requiresCodeCoverageCollection();
+            $bootstrapper->bootstrap($extension['className'], $extension['parameters']);
+            if (!$required && $facade->requiresCodeCoverageCollection()) {
+                $requiringCoverage[] = $extension['className'];
+            }
+        }
+
+        return $requiringCoverage;
+    }
+
     /** The seed is the configuration's: a given one comes to the configuration as --random-seed, see PhpUnitAdapter::boot(). */
     public function randomSeed(Configuration $configuration): ?int
     {
         return $configuration->seedRandomNumberGenerators() ? $configuration->randomSeed() : null;
     }
 
-    public function build(Configuration $configuration): TestSuite
+    public function load(Configuration $configuration): TestSuite
     {
-        $emitter = EventFacade::emitter();
-
         // As the Application: an issue raised while the suite is built outside of a test case's context (loading a
         // test file) is an issue of the test run, one raised in a data provider is replayed for its test.
         $errorHandler = ErrorHandler::instance();
         $errorHandler->registerForNonTestCaseContext();
         try {
             // No test index (cacheTestIndex): it only spares loading files that hold no selected test.
-            $suite = (new TestSuiteBuilder($emitter))->build($configuration);
+            return (new TestSuiteBuilder(EventFacade::emitter()))->build($configuration);
         } finally {
             $errorHandler->restoreForNonTestCaseContext();
+        }
+    }
+
+    public function order(Configuration $configuration, TestSuite $suite, bool $startRun): void
+    {
+        $emitter = EventFacade::emitter();
+        if ($startRun) {
+            $emitter->testRunnerStarted();
         }
 
         // As TextUI\TestRunner::run(), without a test run history: the adapter records none, so orders that need
@@ -59,10 +90,20 @@ final class SuiteFactory13 implements SuiteFactory
         );
         if (!$pipeline->isEmpty()) {
             (new TestSuiteSorter(new NullTestRunHistory()))->apply($suite, $pipeline);
+            if ($startRun) {
+                $emitter->testSuiteSorted(
+                    $configuration->executionOrder(),
+                    $configuration->executionOrderDefects(),
+                    $configuration->resolveDependencies(),
+                    $pipeline->describe(),
+                );
+            }
         }
 
         (new TestSuiteFilterProcessor($emitter))->process($configuration, $suite);
 
-        return $suite;
+        if ($startRun) {
+            $emitter->testRunnerExecutionStarted(EventTestSuiteBuilder::from($suite));
+        }
     }
 }

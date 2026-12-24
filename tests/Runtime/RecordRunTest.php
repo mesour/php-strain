@@ -293,9 +293,8 @@ final class RecordRunTest extends TestCase
     }
 
     /**
-     * Tests in their own process, PHPT tests and PHPUnit extensions are not run the way PHPUnit runs
-     * them in the tool's process; they are named before anything runs instead of failing the baseline
-     * for no visible reason or being dropped.
+     * Tests in their own process and PHPT tests are not run the way PHPUnit runs them in the tool's process; they are
+     * named before anything runs instead of failing the baseline for no visible reason or being dropped.
      */
     public function testUnsupportedPhpunitFeaturesAreNamed(): void
     {
@@ -304,7 +303,6 @@ final class RecordRunTest extends TestCase
         self::assertSame(3, $code, $err);
         foreach ([
             'processIsolation',
-            'Fixture\NotRunExtension',
             'Fixture\TestsUnsupported\IsolatedTest::testAddInItsOwnProcess',
             'tests-unsupported/add.phpt',
         ] as $named) {
@@ -321,16 +319,47 @@ final class RecordRunTest extends TestCase
     }
 
     /**
-     * A suite that cannot even be built without its PHPUnit extension (phpunit.extension-build.xml) is refused for the
-     * extension, as any suite with one is, not failed for the error its build ends with.
+     * A suite that cannot even be built without its PHPUnit extension (phpunit.extension-build.xml: the extension's
+     * bootstrap declares the class the test extends) records from PHPUnit 11 on, which bootstraps the extensions before
+     * it builds the suite, as php-strain does then. PHPUnit 10.5 builds the suite first and fails to load the test
+     * file; so does php-strain on 10.5, and the recording run fails (exit 2) naming the class that is missing.
      */
-    public function testASuiteThatCannotBeBuiltWithoutItsExtensionIsRefusedForIt(): void
+    public function testASuiteThatCannotBeBuiltWithoutItsExtensionRecordsWherePhpunitBootstrapsItFirst(): void
     {
         [$code, $out, $err] = $this->worker('phpunit.extension-build.xml');
 
+        if (FixturePhpunit::major() === 10) {
+            self::assertSame(2, $code, "$out\n$err");
+            self::assertStringStartsWith('Recording run failed: ', $err);
+            self::assertStringContainsString('Fixture\TestsExtensionBuild\ProvidedTestCase', $err);
+            self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+
+            return;
+        }
+        self::assertSame(0, $code, "$out\n$err");
+        self::assertSame('', $out . $err);
+        self::assertSame(
+            ['Fixture\TestsExtensionBuild\NeedsExtensionTest::testAdd'],
+            array_keys(json_decode((string) file_get_contents($this->cache . '/cache/recording.json'), true)['tests']),
+        );
+    }
+
+    /**
+     * An extension that requires code coverage collection, which the shared process does not do, refuses the suite
+     * (exit 3), naming the extension and why.
+     */
+    public function testAnExtensionThatRequiresCodeCoverageCollectionExitsWithCode3(): void
+    {
+        [$code, $out, $err] = $this->worker('phpunit.extension-coverage.xml');
+
         self::assertSame(3, $code, "$out\n$err");
-        self::assertStringContainsString('the PHPUnit extension Fixture\TestsExtensionBuild\Extension', $err);
-        self::assertStringNotContainsString('ProvidedTestCase', $err);
+        self::assertSame('', $out);
+        self::assertSame(
+            'The test suite uses PHPUnit features php-strain does not support: the PHPUnit extension'
+                . ' Fixture\Extension\RequiresCoverage, which requires code coverage collection. Leave them out of the'
+                . " PHPUnit configuration used for mutation testing.\n",
+            $err,
+        );
         self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
     }
 
