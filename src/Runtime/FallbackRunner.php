@@ -40,6 +40,7 @@ final class FallbackRunner
      * @param string $mapFile the manifest of the compiled sources (<cacheDir>/manifest.json)
      * @param int $major the PHPUnit major of the project
      * @param int|null $randomSeed the recording's random seed, see FallbackCommand::for()
+     * @param bool $coverage an extension requires code coverage collection, see FallbackCommand::for()
      */
     public function __construct(
         private readonly string $workDir,
@@ -48,6 +49,7 @@ final class FallbackRunner
         private readonly string $phpunitXml,
         private readonly int $major,
         private readonly ?int $randomSeed = null,
+        private readonly bool $coverage = false,
     ) {
     }
 
@@ -103,7 +105,7 @@ final class FallbackRunner
         $job = new FallbackJob('mutate', $mutant, $this->mapFile, $outDir, $this->projectDir, $this->phpunitXml, $tests, alarm: $limit + self::ALARM_MARGIN_SECONDS);
         $jobFile = "$dir/$n.job.json";
         $job->toFile($jobFile);
-        ['argv' => $argv, 'env' => $env] = FallbackCommand::for($job, $jobFile, (string) $this->iniDir, $this->major, $this->randomSeed);
+        ['argv' => $argv, 'env' => $env] = FallbackCommand::for($job, $jobFile, (string) $this->iniDir, $this->major, $this->randomSeed, $this->coverage);
 
         $pid = pcntl_fork();
         if ($pid === -1) {

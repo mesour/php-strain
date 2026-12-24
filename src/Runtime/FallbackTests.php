@@ -36,6 +36,21 @@ final class FallbackTests
     /** Every test runs in the fallback run, as the worker's --fallback-all asks (PhpUnitAdapter::fallbackAll()). */
     public const ALL = '--fallback-all';
 
+    /** The worker's --fallback=PATTERN matches the test's Class::method (PhpUnitAdapter::fallbackMatching()). */
+    public const SELECTED = 'selected by --fallback';
+
+    /** Followed by why: the shared process cannot run the suite at all (PhpUnitAdapter::wholeSuiteFallbackReasons()). */
+    public const SHARED_UNUSABLE = 'shared process not usable: ';
+
+    /** The mutation phase's check after the warm-up (check 0) failed on the test: it ran again in the warm process. */
+    public const FAILS_AGAIN = 'fails when run again in the same process';
+
+    /** The mutation phase's check after the warm-up skipped the test, which ran in the recording run. */
+    public const SKIPPED_AGAIN = 'skipped when run again after the warm-up';
+
+    /** The test, left out of the warm-up, did not pass its own check in the mutation phase. */
+    public const FAILS_CHECK = 'fails its check without a mutant';
+
     /** PHPUnit starts the process of a PHPT test with -d auto_prepend_file=, so the fallback run's prepend file never runs there. */
     public const PHPT = 'PHPT: runs in a process that cannot see mutants';
 

@@ -62,16 +62,36 @@ final class RunCommandTest extends TestCase
         self::assertStringContainsString('OutcomesTest', $this->stderr);
     }
 
-    /** A failed check after the warm-up leaves no summary and no report behind. */
-    public function testFailingCheckAfterTheWarmUpExitsWith2WithoutSummaryOrReport(): void
+    /**
+     * A test that fails its check after the warm-up moves to the fallback run: the output names it with its reason, and
+     * the run ends with its summary.
+     */
+    public function testATestFailingItsCheckAfterTheWarmUpMovesToTheFallbackRun(): void
     {
         $dir = $this->tmp . '/project';
         $this->linkProject($dir, 'phpunit.warm.xml');
 
         $code = $this->runCli(['--no-progress', '--log-json=' . $this->tmp . '/report.json'], $dir);
 
+        self::assertSame(0, $code, $this->stderr);
+        self::assertStringContainsString(
+            "Moved to the fallback run: Fixture\\TestsWarm\\WarmTest::testAddRegistersOnce (fails when run again in the same process)\n",
+            $this->stderr,
+        );
+        self::assertStringContainsString('Mutation Score Indicator', $this->stdout);
+        self::assertFileExists($this->tmp . '/report.json');
+    }
+
+    /** A warm-up that fails with no mutant active leaves no summary and no report behind. */
+    public function testFailingWarmUpExitsWith2WithoutSummaryOrReport(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.warmup-fails.xml');
+
+        $code = $this->runCli(['--no-progress', '--log-json=' . $this->tmp . '/report.json'], $dir);
+
         self::assertSame(2, $code, $this->stderr);
-        self::assertStringContainsString('Fixture\TestsWarm\WarmTest::testAddRegistersOnce', $this->stderr);
+        self::assertStringContainsString('Fixture\\TestsWarmupFails\\FailsWhenMutatingTest::testAdd', $this->stderr);
         self::assertStringNotContainsString('Mutation Score Indicator', $this->stdout);
         self::assertSame('', $this->stdout);
         self::assertFileDoesNotExist($this->tmp . '/report.json');

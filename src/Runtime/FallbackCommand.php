@@ -36,9 +36,15 @@ final class FallbackCommand
      *                   options but the random seed's
      * @param int|null $randomSeed the seed of the recording's random order (PhpUnitAdapter::randomSeed()), which orders
      *                             the run as the shared process is ordered; null = the configuration's order
+     * @param bool $coverage an extension of the configuration requires code coverage collection
+     *                       (PhpUnitAdapter::requiresCodeCoverage()): PHPUnit 10.5 to 12 then end a run with --no-coverage
+     *                       and no coverage report with an error of their own, so where PHP has a coverage driver (PCOV,
+     *                       Xdebug) the run writes the PHP report to <outDir>/coverage.php, which --no-coverage leaves (it
+     *                       turns off the reports of the configuration only), and PHPUnit collects the coverage, as in its
+     *                       own run; without a driver PHPUnit cannot collect it either way
      * @return array{argv: list<string>, env: array<string, string>} to be started from the project directory
      */
-    public static function for(FallbackJob $job, string $jobFile, string $iniDir, int $major, ?int $randomSeed = null): array
+    public static function for(FallbackJob $job, string $jobFile, string $iniDir, int $major, ?int $randomSeed = null, bool $coverage = false): array
     {
         $argv = [PHP_BINARY];
         foreach (self::WORKER_SETTINGS as $name => $value) {
@@ -57,6 +63,9 @@ final class FallbackCommand
             '--do-not-cache-result',
             '--no-coverage',
         );
+        if ($coverage && (extension_loaded('pcov') || extension_loaded('xdebug'))) {
+            $argv[] = '--coverage-php=' . $job->outDir . '/coverage.php';
+        }
         // A risky test or a warning fails the run as it fails the shared process, which follows Infection: it adds
         // failOnRisky="true" and failOnWarning="true" when the configuration file leaves them out. The other issues
         // follow the configuration in both. --fail-on-risky and --fail-on-warning are options of PHPUnit 10.5 to 13.5.

@@ -59,11 +59,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - PHPT tests no longer refuse the suite: they take no part in mutation testing, because PHPUnit starts their
   processes with `-d auto_prepend_file=`. `recording.json` lists them under `excluded`, and a mutant only they reach
   is `uncovered`.
+- A test that does not pass its check with no mutant active in the mutation phase (it fails or is skipped when it
+  runs again after the warm-up, or, left out of the warm-up, fails its own check) no longer ends the run with exit
+  code 2: it moves to the fallback run with the tests that depend on it, is named on the output with its reason,
+  and is recorded in a PHPUnit process of its own, which `recording.json` keeps. Every mutant whose tests change is
+  decided again, and no state is reported before every check has ended. A moved test that does not pass in its own
+  process either still ends the run with exit code 2.
+- A suite with a PHPUnit extension that requires code coverage collection is no longer refused with exit code 3:
+  every test runs in the fallback run, where PHPUnit collects the coverage.
 
 ### Known limitations
 
-- Fallback tests (process isolation, `#[Repeat]`/`#[Retry]` on PHPUnit 13) cost a new PHPUnit process per test class
-  for every mutant they decide. PHPUnit extensions that require code coverage collection are refused (exit code 3).
+- Fallback tests (process isolation, `#[Repeat]`/`#[Retry]` on PHPUnit 13, tests moved there by their check) cost
+  a new PHPUnit process per test class for every mutant they decide. A suite with a PHPUnit extension that requires
+  code coverage collection runs wholly in fallback runs, each collecting coverage.
 - Some mutants cannot be written as switches and are reported as `unsupported`. `ArrayItem`, `Catch_`, `Finally_`
   and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
   unsupported in the measured project, and others are unsupported in some positions.

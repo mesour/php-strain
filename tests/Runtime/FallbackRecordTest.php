@@ -85,7 +85,8 @@ final class FallbackRecordTest extends TestCase
         self::assertArrayHasKey(self::MIXED, $recording['classes']);
         self::assertArrayHasKey(self::RECORD, $recording['classes']);
         self::assertArrayNotHasKey('excluded', $recording);
-        self::assertArrayNotHasKey('outsideProbes', $twin, 'a recording without fallback tests lists no process');
+        // A recording without fallback tests keeps the shared process's, for tests the mutation phase moves there.
+        self::assertArrayHasKey('outsideProbes', $twin);
         self::assertArrayHasKey('outsideProbes', $recording);
     }
 

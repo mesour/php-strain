@@ -26,6 +26,7 @@ final class FallbackRecord
      * @param 'test'|'class' $granularity
      * @param int|null $randomSeed the seed of the shared process's random order (PhpUnitAdapter::randomSeed()), which
      *                             every fallback run gets, see FallbackCommand::for()
+     * @param bool $coverage an extension requires code coverage collection, see FallbackCommand::for()
      */
     public function __construct(
         private readonly string $workDir,
@@ -36,6 +37,7 @@ final class FallbackRecord
         private readonly string $granularity,
         private readonly int $jobs,
         private readonly ?int $randomSeed = null,
+        private readonly bool $coverage = false,
     ) {
         if (!in_array($granularity, ['test', 'class'], true)) {
             throw new \InvalidArgumentException("Unknown granularity of the fallback recording: $granularity.");
@@ -47,13 +49,14 @@ final class FallbackRecord
 
     /**
      * `classes` holds an overhead of 0 for each class of a fallback test: the time of a fallback test is its process's
-     * whole time already. Points and probes are ascending.
+     * whole time already. Points and probes are ascending. `skipped` lists the fallback tests PHPUnit skipped (or marked
+     * incomplete), which reached nothing; it is not part of a recording.
      *
      * @param array<string, string> $fallbackTests test id => reason, in PHPUnit order
      * @param array<string, string> $classOf test id => its class, for the fallback tests and the tests they depend on
      *                                       (one missing is taken from the test id)
      * @param array<string, list<string>> $dependencies test id => the test ids it depends on, transitively
-     * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>, fallback: string}>, classes: array<string, array{overheadMs: float}>}
+     * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>, fallback: string}>, classes: array<string, array{overheadMs: float}>, skipped: list<string>}
      * @throws BaselineFailed naming the tests of each process that failed with no mutant
      * @throws \RuntimeException when a fallback run cannot say what its tests did (FallbackResult's tool-error), naming
      *                           the files that hold what its PHPUnit printed
@@ -61,7 +64,7 @@ final class FallbackRecord
     public function run(array $fallbackTests, array $classOf, array $dependencies = []): array
     {
         if ($fallbackTests === []) {
-            return ['tests' => [], 'classes' => []];
+            return ['tests' => [], 'classes' => [], 'skipped' => []];
         }
         $classOf = static fn (string $id): string => $classOf[$id] ?? (string) strstr($id, '::', true);
 
@@ -119,6 +122,7 @@ final class FallbackRecord
 
         $tests = [];
         $classes = [];
+        $skippedTests = [];
         $errors = [];
         $failures = [];
         foreach ($units as $n => $unit) {
@@ -133,6 +137,9 @@ final class FallbackRecord
             }
             foreach ($unit as $id) {
                 $skipped = in_array($id, $result['skipped'], true);
+                if ($skipped) {
+                    $skippedTests[] = $id;
+                }
                 $tests[$id] = [
                     'class' => $classOf($id),
                     'ms' => $ms / count($unit),
@@ -152,7 +159,11 @@ final class FallbackRecord
         }
 
         // In PHPUnit order.
-        return ['tests' => array_replace(array_intersect_key($fallbackTests, $tests), $tests), 'classes' => $classes];
+        return [
+            'tests' => array_replace(array_intersect_key($fallbackTests, $tests), $tests),
+            'classes' => $classes,
+            'skipped' => array_values(array_intersect(array_keys($fallbackTests), $skippedTests)),
+        ];
     }
 
     /**
@@ -184,7 +195,7 @@ final class FallbackRecord
         $job = new FallbackJob('record', 0, $this->mapFile, $outDir, $this->projectDir, $this->phpunitXml, $selected);
         $jobFile = "$dir/$n.job.json";
         $job->toFile($jobFile);
-        ['argv' => $argv, 'env' => $env] = FallbackCommand::for($job, $jobFile, $iniDir, $this->major, $this->randomSeed);
+        ['argv' => $argv, 'env' => $env] = FallbackCommand::for($job, $jobFile, $iniDir, $this->major, $this->randomSeed, $this->coverage);
 
         $started = hrtime(true);
 
@@ -230,7 +241,10 @@ final class FallbackRecord
     }
 
     /**
-     * Starts a fallback process from the project directory, its output in <$output>.stdout and .stderr.
+     * Starts a fallback process from the project directory, its output in <$output>.stdout and .stderr, without the
+     * descriptors 3 to 9 of this process (in the mutation phase the report descriptor and the verdict sockets of its
+     * children among them; a /bin/sh in between closes them, as for FallbackRunner's runs). PHP's own `file` wrapper must
+     * be in place (SourceInterceptor disabled, or SourceInterceptor::natively()).
      *
      * @param list<string> $argv
      * @param array<string, string> $env
@@ -239,7 +253,7 @@ final class FallbackRecord
     private function open(array $argv, array $env, string $output)
     {
         $handle = @proc_open(
-            $argv,
+            ['/bin/sh', '-c', 'exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec "$@"', 'strain-fallback', ...$argv],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', "$output.stdout", 'w'], 2 => ['file', "$output.stderr", 'w']],
             $pipes,
             $this->projectDir,

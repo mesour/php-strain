@@ -408,6 +408,68 @@ final class FallbackRunTest extends TestCase
         }
     }
 
+    /**
+     * A suite the shared process cannot run at all (here: PHPUnit extensions that require code coverage collection,
+     * which it does not provide) runs every test in the fallback run, with the reason: the recording run records none
+     * in the shared process, the report names each test, and the mutation phase builds no suite of its own (it would
+     * refuse it) and runs no warm-up. Every mutant gets the state the shared run of the same suite without those
+     * extensions gives (phpunit.extension-gate.xml).
+     */
+    public function testASuiteTheSharedProcessCannotRunRunsWhollyInTheFallbackRun(): void
+    {
+        $source = self::project() . '/src/Calc.php';
+        $this->compile($source);
+        $this->record([], 'phpunit.extension-gate.xml');
+        $twin = $this->mutate(['--jobs=3'], config: 'phpunit.extension-gate.xml');
+        self::assertSame('killed', $twin[$this->mutantOn('return $a + $b;', 'Plus', $source)]);
+        self::assertSame('escaped', $twin[$this->mutantOn('if ($a > $b) {', 'GreaterThan', $source)]);
+
+        $config = 'phpunit.extension-coverage.xml';
+        [$code, $out, $err] = $this->worker(['record', '--jobs=3'], config: $config);
+
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        $reason = 'shared process not usable: the PHPUnit extension Fixture\Extension\RequiresCoverage, which requires'
+            . ' code coverage collection; the PHPUnit extension Fixture\Extension\AlsoRequiresCoverage, which requires code'
+            . ' coverage collection';
+        $tests = array_map(static fn (string $method): string => "Fixture\\TestsExtension\\GateTest::$method", ['testTheRunHasStarted', 'testAdd', 'testMax']);
+        self::assertSame(array_fill_keys($tests, $reason), array_map(static fn (array $test): ?string => $test['fallback'] ?? null, $this->recording()['tests']));
+        self::assertSame('', $out);
+        self::assertSame(implode('', array_map(static fn (string $test): string => "Moved to the fallback run: $test ($reason)\n", $tests)), $err);
+        self::assertSame($twin, $this->mutate(['--jobs=3'], config: $config));
+    }
+
+    /**
+     * Tests whose Class::method a --fallback pattern of the recording run matches (here a test and the data sets of
+     * another) run in the fallback run with the reason `selected by --fallback`, named in the report, and the mutants get
+     * the states of the shared run.
+     */
+    public function testTestsAFallbackPatternSelectsRunInTheFallbackRun(): void
+    {
+        [$code, $out, $err] = $this->worker(['record', '--jobs=3', '--fallback=SharedTest::testAdd$', '--fallback=::testSeeded$']);
+
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        $selected = ['Fixture\TestsFallbackMutate\SharedTest::testAdd', 'Fixture\TestsFallbackMutate\SharedTest::testSeeded with data set #0'];
+        $reasons = array_map(static fn (array $test): ?string => $test['fallback'] ?? null, $this->recording()['tests']);
+        foreach ($selected as $test) {
+            self::assertSame('selected by --fallback', $reasons[$test], $test);
+            self::assertStringContainsString("Moved to the fallback run: $test (selected by --fallback)\n", $err);
+        }
+        self::assertSame(2, substr_count($err, 'Moved to the fallback run: '), $err);
+        self::assertNull($reasons['Fixture\TestsFallbackMutate\SharedTest::testIsNegative']);
+        self::assertSame($this->expected(), $this->mutate(['--jobs=3']));
+    }
+
+    /** A --fallback pattern that is not a valid regular expression ends the recording run with exit 3 and says why. */
+    public function testAnInvalidFallbackPatternExitsWithCode3(): void
+    {
+        [$code, $out, $err] = $this->worker(['record', '--fallback=SharedTest::(']);
+
+        self::assertSame(3, $code, "$out\n$err");
+        self::assertSame('', $out);
+        self::assertStringStartsWith('The --fallback pattern SharedTest::( is not a valid regular expression', $err);
+        self::assertFileDoesNotExist($this->tmp . '/cache/recording.json');
+    }
+
     /** A tool error of a fallback run ends the mutation run with exit 2 and says why; nothing is written. */
     public function testAToolErrorOfAFallbackRunEndsTheRun(): void
     {

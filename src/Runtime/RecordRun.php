@@ -73,8 +73,8 @@ final class RecordRun
      * `classes` holds, per class, the time its run took beyond its tests (class-level hooks, building
      * and tearing down test objects), which a child pays for every class it selects. Points, probes
      * and outside points and probes are ascending. The outside probes, what was hit outside of any test (loading, the
-     * data providers, class-level hooks), matter only to fallback tests (see MutationPlan::build()); the worker keeps
-     * them only for a recording that has some.
+     * data providers, class-level hooks), matter only to fallback tests (see MutationPlan::build()), also to those the
+     * mutation phase moves there (Reassignment); the worker keeps them in every recording.
      *
      * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>}>, classes: array<string, array{overheadMs: float}>, outsidePoints: list<int>, outsideProbes: list<int>}
      * @throws BaselineFailed when a test failed or warned, a class-level hook errored or PHPUnit emitted a test runner

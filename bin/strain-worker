@@ -3,14 +3,19 @@
 
 declare(strict_types=1);
 
-// Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class] [--fallback-all]
+// Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class] [--fallback-all] [--fallback=PATTERN]...
 //        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]
 // record writes <cacheDir>/recording.json; mutate writes <cacheDir>/results.json with a state for every mutant.
 // record runs the tests the shared process cannot run (PhpUnitAdapter::fallbackTests()) through the project's own PHPUnit
 // after the others, --jobs processes at a time, one per test or, with --fallback-record=class, one per class (see
 // FallbackRecord); their entries in the recording carry the reason (`fallback`), and the tests that take no part (PHPT)
-// are listed with theirs (`excluded`); with --fallback-all every test is recorded that way. mutate decides a mutant by its
-// shared tests first, then by its fallback tests, one PHPUnit process per class (see ForkRunner, FallbackRunner).
+// are listed with theirs (`excluded`); with --fallback-all every test is recorded that way, and so it is when the shared
+// process cannot run the suite at all (PhpUnitAdapter::wholeSuiteFallbackReasons()). --fallback=PATTERN, repeatable, adds
+// the tests whose Class::method (without the data set) the regular expression PATTERN matches (without delimiters, as
+// preg_match() takes it between them; an invalid one exits 3). mutate decides a mutant by its shared tests first, then
+// by its fallback tests, one PHPUnit process per class (see ForkRunner, FallbackRunner); a test that does not pass its
+// check with no mutant active moves to the fallback run (see Reassignment), and recording.json is written again.
+// Each test the worker itself moves to the fallback run (whole suite, --fallback, at run time) is named on its report.
 // What the worker itself has to say (its messages and, in mutate, the progress) goes to stderr, or in mutate with
 // --report-fd=N to the open file descriptor N. bin/strain starts mutate with its standard streams on /dev/null and its
 // report on descriptor 3: whatever the project prints there (PHP's display and log of errors, error_log(), writes to
@@ -28,6 +33,7 @@ use Strain\Runtime\FallbackTests;
 use Strain\Runtime\ForkRunner;
 use Strain\Runtime\MutationPlan;
 use Strain\Runtime\PhpUnitAdapter;
+use Strain\Runtime\Reassignment;
 use Strain\Runtime\RecordRun;
 use Strain\Runtime\SourceInterceptor;
 use Strain\Runtime\UnsupportedSuite;
@@ -40,17 +46,22 @@ require_once $runtime . 'RecordRun.php';
 $mode = $argv[1] ?? '';
 $positional = [];
 $options = [];
+// Of --fallback, the one option that can be given more than once.
+$fallbackPatterns = [];
 foreach (array_slice($argv, 2) as $arg) {
     if (str_starts_with($arg, '--')) {
         [$name, $value] = array_pad(explode('=', substr($arg, 2), 2), 2, null);
-        $options[$name] = $value;
+        $options[$name] = $name === 'fallback' && in_array(null, [...$fallbackPatterns, $value], true) ? null : $value;
+        if ($name === 'fallback') {
+            $fallbackPatterns[] = $value;
+        }
     } else {
         $positional[] = $arg;
     }
 }
 
 // Options of each mode: true = needs a value (--name=value), false = a bare flag.
-$allowed = ['record' => ['jobs' => true, 'fallback-record' => true, 'fallback-all' => false], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false, 'report-fd' => true]][$mode] ?? null;
+$allowed = ['record' => ['jobs' => true, 'fallback-record' => true, 'fallback-all' => false, 'fallback' => true], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false, 'report-fd' => true]][$mode] ?? null;
 $optionsValid = $allowed !== null;
 foreach ($options as $name => $value) {
     $optionsValid = $optionsValid && isset($allowed[$name]) && $allowed[$name] === ($value !== null);
@@ -78,9 +89,26 @@ if (!$optionsValid || count($positional) !== 3 || $jobs === false || $timeout ==
     || !in_array($granularity, ['test', 'class'], true)
     || $warmMaxTest === false || ($warmMaxTest !== null && $warmMaxTest <= 0)
     || $nullTimeout === false || ($nullTimeout !== null && $nullTimeout <= 0)) {
-    fwrite($report, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class] [--fallback-all]\n"
+    fwrite($report, "Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class] [--fallback-all] [--fallback=PATTERN]...\n"
         . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]\n");
     exit(2);
+}
+
+// Each pattern between delimiters no pattern can hold (a NUL cannot be one, a control character can).
+$fallbackPatterns = array_map(static fn (string $pattern): string => "\x01$pattern\x01", $fallbackPatterns);
+foreach ($fallbackPatterns as $pattern) {
+    $problem = null;
+    set_error_handler(static function (int $type, string $message) use (&$problem): bool {
+        $problem = preg_replace('/^preg_match\(\): /', '', $message);
+
+        return true;
+    });
+    $valid = preg_match($pattern, '') !== false;
+    restore_error_handler();
+    if (!$valid) {
+        fwrite($report, sprintf("The --fallback pattern %s is not a valid regular expression: %s.\n", substr($pattern, 1, -1), $problem ?? preg_last_error_msg()));
+        exit(3);
+    }
 }
 
 $missing = RecordRun::missingExtensions(get_loaded_extensions());
@@ -189,14 +217,16 @@ $writeJson = static function (string $target, array $data, int $flags = 0) use (
 if ($mode === 'record') {
     try {
         $adapter = PhpUnitAdapter::boot($phpunitXml);
-        $fallbackAll = array_key_exists('fallback-all', $options);
+        // A suite the shared process cannot run at all runs wholly in the fallback run.
+        $wholeSuite = $adapter->wholeSuiteFallbackReasons();
+        $fallbackAll = $wholeSuite !== [] || array_key_exists('fallback-all', $options);
         if ($fallbackAll) {
-            $adapter->fallbackAll(FallbackTests::ALL);
+            $adapter->fallbackAll($wholeSuite !== [] ? FallbackTests::SHARED_UNUSABLE . implode('; ', $wholeSuite) : FallbackTests::ALL);
         }
+        $adapter->fallbackMatching($fallbackPatterns);
         $recording = (new RecordRun($adapter))->run();
-        // Kept below only for a recording with fallback tests.
+        // The shared process's; those of a process that runs no test are added below for a recording with fallback tests.
         $sharedProbes = $recording['outsideProbes'];
-        unset($recording['outsideProbes']);
         $randomSeed = $adapter->randomSeed();
         // What the shared run loaded is checked before the interceptor goes: proc_open() of the fallback runs needs PHP's
         // own file wrapper, and nothing of the project is loaded here any more.
@@ -208,14 +238,15 @@ if ($mode === 'record') {
             foreach ([...array_keys($fallbackTests), ...array_merge([], ...array_values($adapter->dependencies()))] as $id) {
                 $classOf[$id] = (string) strstr($id, '::', true);
             }
-            $fallbackRecord = new FallbackRecord($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), $granularity, $jobs, $randomSeed);
+            $fallbackRecord = new FallbackRecord($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), $granularity, $jobs, $randomSeed, $adapter->requiresCodeCoverage());
             $fallback = $fallbackRecord->run($fallbackTests, $classOf, $adapter->dependencies());
             $recording = RecordRun::merge($recording, $fallback, $adapter->excludedTests());
             // Every fallback run reaches again what a PHPUnit process reaches outside of tests; one that runs none says
             // what that is. With no test in the shared process, its points are the outside points; with one, the shared
             // process ran the same bootstrap and built the same suite, every data provider included, and its own stay.
             // The outside probes are both processes': the shared one's include the class-level hooks of its classes,
-            // which a fallback run of a class with shared tests too runs again.
+            // which a fallback run of a class with shared tests too runs again. A recording without fallback tests keeps
+            // the shared one's, for the tests the mutation phase may move to the fallback run (Reassignment).
             if ($fallbackAll || $fallbackTests !== []) {
                 $outside = $fallbackRecord->outside();
                 if ($fallbackAll) {
@@ -252,6 +283,18 @@ if ($mode === 'record') {
     }
 
     $writeJson($cacheDir . '/recording.json', $recording);
+    // The tests the worker moved there itself, not those the suite or --fallback-all sends there: the whole suite, the
+    // tests a --fallback pattern selects, and the tests that depend on those.
+    $moved = [];
+    foreach ($fallbackTests ?? [] as $id => $reason) {
+        $moved[$id] = $reason === FallbackTests::SELECTED || str_starts_with($reason, FallbackTests::SHARED_UNUSABLE)
+            || ($reason === FallbackTests::DEPENDS && array_intersect_key(array_flip($adapter->dependencies()[$id] ?? []), $moved) !== []);
+        if ($moved[$id]) {
+            fwrite($report, "Moved to the fallback run: $id ($reason)\n");
+        } else {
+            unset($moved[$id]);
+        }
+    }
     exit(0);
 }
 
@@ -270,8 +313,30 @@ try {
     }
     $adapter = PhpUnitAdapter::boot($phpunitXml, $randomSeed);
     // The fallback runs of the mutants (MutationPlan's `fallback`) go through the project's own PHPUnit.
-    $fallbackRunner = new FallbackRunner($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), $randomSeed);
-    $runner = new ForkRunner($adapter, $jobs, $warm, $warmUpTests, $checks, $fallbackRunner);
+    $fallbackRunner = new FallbackRunner($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), $randomSeed, $adapter->requiresCodeCoverage());
+    // Tests that do not pass their check move to the fallback run, recorded one per process as the recording run would.
+    $reassignment = new Reassignment(
+        $recording,
+        $manifest['mutants'],
+        array_key_exists('precise', $options),
+        (float) $timeout,
+        $plan,
+        static fn (int $processes): FallbackRecord => new FallbackRecord($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), 'test', $processes, $randomSeed, $adapter->requiresCodeCoverage()),
+        static function (array $recording) use ($cacheDir): void {
+            $target = $cacheDir . '/recording.json';
+            $tmp = $target . '.' . getmypid() . '.tmp';
+            $json = json_encode($recording, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $target)) {
+                @unlink($tmp);
+                throw new \RuntimeException("Cannot write $target.");
+            }
+        },
+        static function (string $line) use (&$midLine, $report): void {
+            fwrite($report, ($midLine ? "\n" : '') . $line . "\n");
+            $midLine = false;
+        },
+    );
+    $runner = new ForkRunner($adapter, $jobs, $warm, $warmUpTests, $checks, $fallbackRunner, $reassignment);
     $ran = $runner->run($plan['toRun'], static function (int $id, string $state) use ($progress, $marks, &$midLine, $report): void {
         if ($progress) {
             fwrite($report, $marks[$state]);
@@ -295,7 +360,7 @@ if ($progress && $plan['toRun'] !== []) {
 }
 
 SourceInterceptor::disable();
-$results = $plan['decided'] + $ran;
+$results = $reassignment->decided() + $ran;
 ksort($results);
 // An object even when the ids happen to form a list.
 $writeJson($cacheDir . '/results.json', $results, JSON_FORCE_OBJECT);

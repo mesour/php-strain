@@ -647,6 +647,30 @@ final class FallbackRunTest extends TestCase
         }
     }
 
+    /**
+     * With an extension that requires code coverage collection, PHPUnit 10.5 to 12 end a run with --no-coverage and no
+     * coverage report with an error of their own: where PHP has a coverage driver, a fallback run asks for a PHP report
+     * in its own directory, which --no-coverage leaves (it turns off the configuration's reports only). Without a driver
+     * PHPUnit cannot collect coverage either way, and nothing is added.
+     */
+    public function testAFallbackRunOfASuiteThatRequiresCoverageWritesItsOwnReport(): void
+    {
+        $job = new FallbackJob('mutate', 1, '/m.json', $this->tmp, '/p', '/p/phpunit.xml', ['T' => null], '');
+        $driver = extension_loaded('pcov') || extension_loaded('xdebug');
+
+        $argv = FallbackCommand::for($job, '/job.json', '/ini', FixturePhpunit::major(), coverage: true)['argv'];
+
+        self::assertContains('--no-coverage', $argv);
+        self::assertSame($driver ? [$this->tmp . '/coverage.php'] : [], array_values(array_map(
+            static fn (string $arg): string => substr($arg, strlen('--coverage-php=')),
+            array_filter($argv, static fn (string $arg): bool => str_starts_with($arg, '--coverage-')),
+        )));
+        self::assertSame([], array_filter(
+            FallbackCommand::for($job, '/job.json', '/ini', FixturePhpunit::major())['argv'],
+            static fn (string $arg): bool => str_starts_with($arg, '--coverage-'),
+        ));
+    }
+
     public function testTheHitsAreTheUnionOfTheHitFilesAndTheTimesComeFromTheLog(): void
     {
         $outDir = $this->tmp . '/left';

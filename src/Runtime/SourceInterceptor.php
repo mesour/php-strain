@@ -92,6 +92,20 @@ final class SourceInterceptor
     }
 
     /**
+     * Runs $operation with PHP's own `file` wrapper in place while the interceptor is enabled, which stays enabled, with
+     * what it served, before and after; for code that needs PHP's wrapper, such as proc_open() of a file (see
+     * FallbackRecord). Nothing of the project must be loaded meanwhile: it would get its original source.
+     *
+     * @template T
+     * @param callable(): T $operation
+     * @return T
+     */
+    public static function natively(callable $operation): mixed
+    {
+        return self::$enabled ? self::native($operation) : $operation();
+    }
+
+    /**
      * Runs $operation with the native `file` wrapper in place.
      *
      * @template T

@@ -1381,7 +1381,8 @@ final class PhpUnitAdapterTest extends TestCase
 
     /**
      * The shared process collects no code coverage, so an extension that requires its collection is a reason to run
-     * the whole suite elsewhere, and for now the suite is refused for it (exit 3), naming the extension.
+     * the whole suite elsewhere: build() refuses the suite, naming each extension, unless every test is left to the
+     * fallback run (fallbackAll()), as the worker does then.
      */
     public function testExtensionThatRequiresCodeCoverageCollectionIsRefused(): void
     {
@@ -1403,6 +1404,16 @@ final class PhpUnitAdapterTest extends TestCase
         self::assertSame($expected, $reasons);
         self::assertSame(self::unsupported(...$expected), $failure);
         self::assertSame([], $this->scenario('phpunit.extension-gate.xml', 'return $adapter->wholeSuiteFallbackReasons();'));
+
+        [$built, $fallback, $coverage] = $this->scenario('phpunit.extension-coverage.xml', <<<'PHP'
+            $adapter->fallbackAll('everything');
+            return [$adapter->build(), $adapter->fallbackTests(), $adapter->requiresCodeCoverage()];
+            PHP);
+        self::assertSame([], $built);
+        self::assertSame(['testTheRunHasStarted', 'testAdd', 'testMax'], array_map(static fn (string $id): string => substr($id, strpos($id, '::') + 2), array_keys($fallback)));
+        self::assertSame(['everything'], array_values(array_unique($fallback)));
+        self::assertTrue($coverage);
+        self::assertFalse($this->scenario('phpunit.extension-gate.xml', 'return $adapter->requiresCodeCoverage();'));
     }
 
     /**

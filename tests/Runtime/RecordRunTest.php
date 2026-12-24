@@ -344,23 +344,27 @@ final class RecordRunTest extends TestCase
     }
 
     /**
-     * Extensions that require code coverage collection, which the shared process does not do, refuse the suite
-     * (exit 3), naming each extension and why.
+     * Extensions that require code coverage collection, which the shared process does not do, no longer refuse the
+     * suite: every test is recorded in the fallback run, with the reason naming each extension, and none in the shared
+     * process (see tests/Cli/FallbackRunTest.php for the mutation phase).
      */
-    public function testAnExtensionThatRequiresCodeCoverageCollectionExitsWithCode3(): void
+    public function testAnExtensionThatRequiresCodeCoverageCollectionRecordsEveryTestInTheFallbackRun(): void
     {
         [$code, $out, $err] = $this->worker('phpunit.extension-coverage.xml');
 
-        self::assertSame(3, $code, "$out\n$err");
+        self::assertSame(0, $code, "$out\n$err");
         self::assertSame('', $out);
-        self::assertSame(
-            'The test suite uses PHPUnit features php-strain does not support: the PHPUnit extension'
-                . ' Fixture\Extension\RequiresCoverage, which requires code coverage collection; the PHPUnit extension'
-                . ' Fixture\Extension\AlsoRequiresCoverage, which requires code coverage collection. Leave them out of'
-                . " the PHPUnit configuration used for mutation testing.\n",
-            $err,
-        );
-        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+        $recording = json_decode((string) file_get_contents($this->cache . '/cache/recording.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertCount(3, $recording['tests']);
+        $reason = 'shared process not usable: the PHPUnit extension Fixture\Extension\RequiresCoverage, which requires'
+            . ' code coverage collection; the PHPUnit extension Fixture\Extension\AlsoRequiresCoverage, which requires code'
+            . ' coverage collection';
+        foreach ($recording['tests'] as $id => $test) {
+            self::assertSame($reason, $test['fallback'] ?? null, $id);
+            self::assertStringContainsString("Moved to the fallback run: $id ($reason)\n", $err);
+        }
+        self::assertArrayHasKey('outsidePoints', $recording);
+        self::assertArrayHasKey('outsideProbes', $recording);
     }
 
     /** Started directly on a directory with no vendor/autoload.php, the worker says so instead of a raw fatal error. */

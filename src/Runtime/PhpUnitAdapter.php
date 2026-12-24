@@ -113,6 +113,9 @@ final class PhpUnitAdapter
     /** The reason of every test the shared process would run, when all of them go to the fallback run (fallbackAll()). */
     private ?string $fallbackAll = null;
 
+    /** @var list<string> regular expressions of fallbackMatching(), each matched against a test's Class::method */
+    private array $fallbackPatterns = [];
+
     /** @var ?array{class: string, ids: array<string, string>, onStart: Closure, onEnd: Closure} state of the running runClass() */
     private ?array $run = null;
 
@@ -151,6 +154,9 @@ final class PhpUnitAdapter
 
     /** @var list<string> see wholeSuiteFallbackReasons() */
     private array $wholeSuiteFallbackReasons = [];
+
+    /** see requiresCodeCoverage() */
+    private bool $requiresCodeCoverage = false;
 
     /** Whether a build() emitted the run's start events (TestRunner\Started ... TestRunner\ExecutionStarted). */
     private bool $runStarted = false;
@@ -254,6 +260,7 @@ final class PhpUnitAdapter
                     }
                 }
                 foreach ($adapter->suiteFactory->bootstrapExtensions($configuration) as $extension) {
+                    $adapter->requiresCodeCoverage = true;
                     $adapter->wholeSuiteFallbackReasons[] = "the PHPUnit extension $extension, which requires code coverage collection";
                 }
             }
@@ -625,14 +632,24 @@ final class PhpUnitAdapter
      * Why the suite cannot run in this process at all, one reason each; empty when it can: an extension that requires
      * code coverage collection, which the shared process does not provide. Extensions in the configuration's
      * extensionsDirectory are loaded as PHPUnit loads them on every supported major, so they are no reason; one that
-     * cannot be loaded is a test runner warning, as in PHPUnit's run. For now build() refuses a suite with a reason
-     * (UnsupportedSuite).
+     * cannot be loaded is a test runner warning, as in PHPUnit's run. build() refuses a suite with a reason
+     * (UnsupportedSuite) unless fallbackAll() leaves every test to the fallback run, where the project's own PHPUnit runs
+     * the suite (see requiresCodeCoverage()).
      *
      * @return list<string>
      */
     public function wholeSuiteFallbackReasons(): array
     {
         return $this->wholeSuiteFallbackReasons;
+    }
+
+    /**
+     * Whether an extension of the configuration requires code coverage collection: then PHPUnit 10.5 to 12 fail a run
+     * with --no-coverage that writes no coverage report, so a fallback run asks for one of its own (FallbackCommand).
+     */
+    public function requiresCodeCoverage(): bool
+    {
+        return $this->requiresCodeCoverage;
     }
 
     /**
@@ -672,15 +689,16 @@ final class PhpUnitAdapter
      * and a class with no other test is not in the result.
      *
      * @return array<class-string, list<string>> class => test ids in PHPUnit order
-     * @throws UnsupportedSuite when the suite has a reason in wholeSuiteFallbackReasons(); also when building the suite
-     *                          fails while such a reason is known
+     * @throws UnsupportedSuite when the suite has a reason in wholeSuiteFallbackReasons(), unless fallbackAll() was called;
+     *                          also when building the suite fails while such a reason is known
      * @throws BaselineFailed when PHPUnit warns about the configuration or the suite (an unreadable baseline, an
      *                        undeclared deprecation trigger, any test runner warning or deprecation emitted since the
      *                        last look, see runnerIssues()) and so fails every run; a refusal (UnsupportedSuite) wins
      */
     public function build(): array
     {
-        $unsupported = $this->wholeSuiteFallbackReasons;
+        // With every test in the fallback run, the shared process runs none of them.
+        $unsupported = $this->fallbackAll === null ? $this->wholeSuiteFallbackReasons : [];
 
         return self::silently(function () use ($unsupported): array {
             $configuration = $this->configuration;
@@ -733,6 +751,16 @@ final class PhpUnitAdapter
                 $fallback += FallbackTests::ofClass($class, $this->classSuites[$class], $cases, $configuration->processIsolation());
             }
             $order = array_merge(...array_values(array_map(array_keys(...), $tests)));
+            foreach ($this->fallbackPatterns === [] ? [] : $order as $id) {
+                // A test id is Class::method, followed by " with data set ..." for a data set; a class or method name has
+                // no space.
+                $name = explode(' ', $id, 2)[0];
+                foreach ($this->fallbackPatterns as $pattern) {
+                    if (!isset($fallback[$id]) && preg_match($pattern, $name) === 1) {
+                        $fallback[$id] = FallbackTests::SELECTED;
+                    }
+                }
+            }
             $this->fallbackTests = FallbackTests::withDependents($fallback, $order, $this->dependencies);
             if ($this->fallbackAll !== null) {
                 $this->fallbackTests += array_fill_keys($order, $this->fallbackAll);
@@ -769,10 +797,22 @@ final class PhpUnitAdapter
     }
 
     /**
+     * Makes every later build() leave to the fallback run each test whose Class::method (without its data set) one of
+     * $patterns matches, with the reason FallbackTests::SELECTED (a test it cannot run keeps its own), and the tests that
+     * depend on them.
+     *
+     * @param list<string> $patterns regular expressions with their delimiters, valid for preg_match()
+     */
+    public function fallbackMatching(array $patterns): void
+    {
+        $this->fallbackPatterns = $patterns;
+    }
+
+    /**
      * The tests of the last build() the shared process does not run: they run through the project's own PHPUnit, in a
      * process of their own (a fallback run). Each with its reason, one of the FallbackTests constants: process
-     * isolation, #[Repeat] or #[Retry] on PHPUnit 13, or a dependency on such a test; after fallbackAll() every other
-     * test too, with the reason given there.
+     * isolation, #[Repeat] or #[Retry] on PHPUnit 13, a match of fallbackMatching(), or a dependency on such a test;
+     * after fallbackAll() every other test too, with the reason given there.
      *
      * @return array<string, string> test id => reason, in PHPUnit order
      */

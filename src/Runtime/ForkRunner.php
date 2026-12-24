@@ -13,11 +13,19 @@ use RuntimeException;
  * see WarmUpPlan), then forks the checks: children with no mutant active (M::$id 0) that run the selected
  * tests as the mutants do. Check 0 (the null mutant) runs the selected tests the warm-up ran, all in one
  * child; each selected test the warm-up left out has a check of its own (ids -1, -2, ...) that runs it with
- * its declared dependencies, as a mutant covered only by it would. A check that does not pass aborts the run,
- * even after every mutant has reported, since it would decide mutants by something other than the mutant.
- * Checks are queued before the mutants and at most max(1, jobs - 1) of them run at a time, so with two jobs
- * or more one slot is always left to the mutants; with one job the checks run one by one before any mutant.
- * The run does not return while a check is queued or running.
+ * its declared dependencies, as a mutant covered only by it would. A check that does not pass would decide mutants
+ * by something other than the mutant. Given a Reassignment, the tests it names as not passed move to the fallback run
+ * (Reassignment::move()): from check 0 each test that failed (FallbackTests::FAILS_AGAIN) or was skipped
+ * (FallbackTests::SKIPPED_AGAIN), and the tests of a class whose class-level hook errored; from a check of one test
+ * that test (FallbackTests::FAILS_CHECK). Every mutant whose plan changes with that starts again from its new plan
+ * (its child or fallback run killed, its stages and re-run dropped), and the checks of moved tests are dropped. A check
+ * that does not pass otherwise aborts the run, also after every mutant has ended: without a Reassignment, when its
+ * child ended without naming the tests (it timed out, or the process ended), or when PHPUnit reported a test runner
+ * issue there. No mutant's state is reported (the callback, the result) while a check is queued or running: until then
+ * a test it ran could still move. Checks are queued before the mutants and at most max(1, jobs - 1) of them run at a
+ * time, so with two jobs or more one slot is always left to the mutants; with one job the checks run one by one before
+ * any mutant. The run does not return while a check is queued or running. With no mutant that has shared tests, there
+ * is no warm-up and no check, and the suite is not built in this process at all (every test is a fallback test).
  *
  * A timeout can come from what runs beside a mutant (the load of its siblings on the machine). With two jobs or
  * more, a mutant that timed out while its recorded time fits in its timeout is not reported then: it runs once
@@ -31,7 +39,7 @@ use RuntimeException;
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
  * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; a
- * check's 'k' is followed by the tests that did not pass) and
+ * check's 'k' is followed by a JSON list of what did not pass, see checkFailures()) and
  * then kills itself with SIGKILL, skipping PHP's shutdown (exit with 1, 0 or 2 is only a fallback).
  * The parent decides by that byte, never by how the child ended, because the code under test can
  * call exit() with any code. A tool failure aborts the whole run, it is never scored. A child that
@@ -120,6 +128,8 @@ final class ForkRunner
      *        the runs with no mutant active, in the order they start (see WarmUpPlan::checks); ids are 0 or negative.
      *        null = one check 0 of every test the plan selects, limited to five times the warm-up plus one second
      * @param FallbackRunner|null $fallback starts the fallback runs; needed when a mutant of the plan has fallback classes
+     * @param Reassignment|null $reassignment moves the tests that do not pass their check to the fallback run; null = such
+     *                                        a check aborts the run
      */
     public function __construct(
         private readonly PhpUnitAdapter $adapter,
@@ -128,6 +138,7 @@ final class ForkRunner
         private readonly ?array $warmUpTests = null,
         private readonly ?array $checks = null,
         private readonly ?FallbackRunner $fallback = null,
+        private readonly ?Reassignment $reassignment = null,
     ) {
         if ($jobs < 1) {
             throw new \InvalidArgumentException('At least one job is needed.');
@@ -140,7 +151,7 @@ final class ForkRunner
      * @param callable(int $id, string $state): void $onResult called in the parent once per mutant, with its final state
      * @return array<int, string> id => killed|escaped|timeout|error
      * @throws RuntimeException when the planned tests are not in this process's suite, the tool failed in a child
-     *                          or a fallback run, or a check did not pass
+     *                          or a fallback run, or a check did not pass and its tests could not move to the fallback run
      */
     public function run(array $toRun, callable $onResult): array
     {
@@ -161,10 +172,14 @@ final class ForkRunner
         $this->trace = is_string($trace) && $trace !== '' ? ($trace[0] === '/' ? $trace : getcwd() . '/' . $trace) : null;
         $this->ended = [];
 
-        $warmUpSeconds = $this->warm ? $this->warmUp() : 0.0;
-        $checks = $this->warm ? ($this->checks ?? [self::nullMutant($toRun, 5 * $warmUpSeconds + 1.0)]) : [];
-        // Children run from this build: each class suite can run only once per build, and each child has its own copy.
-        self::checkPlanAgainst([...$toRun, ...$checks], $this->adapter->build());
+        // Only fallback tests: the suite is not built here, it may not even be buildable (PhpUnitAdapter::build()).
+        $shared = array_filter($toRun, static fn (array $mutant): bool => $mutant['classes'] !== []) !== [];
+        $warmUpSeconds = $this->warm && $shared ? $this->warmUp() : 0.0;
+        $checks = $this->warm && $shared ? ($this->checks ?? [self::nullMutant($toRun, 5 * $warmUpSeconds + 1.0)]) : [];
+        if ($shared) {
+            // Children run from this build: each class suite can run only once per build, and each child has its own copy.
+            self::checkPlanAgainst([...$toRun, ...$checks], $this->adapter->build());
+        }
         $bypassed = SourceInterceptor::bypassed();
         if ($bypassed !== []) {
             throw new RuntimeException(SourceInterceptor::bypassMessage($bypassed));
@@ -190,8 +205,8 @@ final class ForkRunner
 
         try {
             // Checks go first, at most $checkJobs of them at a time; mutants take the slots the queue of checks
-            // cannot use now. Every check stays open until it passed, and its failure aborts the run, also when
-            // every mutant has already reported.
+            // cannot use now. Every check stays open until it passed or its tests moved, and the states of the mutants
+            // are held back until no check is open.
             $checkJobs = max(1, $this->jobs - 1);
             $queued = $checks;
             $open = []; // check id => check, queued or running
@@ -203,14 +218,17 @@ final class ForkRunner
                 $open[$check['id']] = $check;
             }
 
+            // The mutants in the order they start; one started again with a new plan comes once more at the end.
+            $order = array_column($toRun, 'id');
             $next = 0;
-            $count = count($toRun);
-            $planned = array_column($toRun, null, 'id');
+            $position = array_flip($order); // mutant id => its last place in $order
+            $planned = array_column($toRun, null, 'id'); // a mutant the plan no longer runs is not here
             // A stage of a mutant: null = its shared tests, n = its fallback class n.
             $stages = []; // [mutant id, fallback class] waiting for a slot, after the shared tests let the mutant escape
             $reruns = []; // [mutant id, stage] timed out, waiting to run again alone, in the order they timed out
             $rerun = []; // mutant id => true once its re-run started
-            while ($queued !== [] || $next < $count || $stages !== [] || $this->live !== [] || $reruns !== []) {
+            $held = []; // mutant id => its final state, not reported while a check is open
+            while ($queued !== [] || $next < count($order) || $stages !== [] || $this->live !== [] || $reruns !== []) {
                 while ($queued !== [] && count($this->live) < $this->jobs && $this->liveChecks() < $checkJobs) {
                     $this->spawn(array_shift($queued));
                 }
@@ -218,21 +236,26 @@ final class ForkRunner
                     [$id, $stage] = array_shift($stages);
                     $this->spawnFallback($planned[$id], $stage);
                 }
-                while ($next < $count && count($this->live) < $this->jobs) {
-                    $mutant = $toRun[$next++];
-                    $mutant['classes'] === [] ? $this->spawnFallback($mutant, 0) : $this->spawn($mutant);
+                while ($next < count($order) && count($this->live) < $this->jobs) {
+                    $id = $order[$next];
+                    // Not when it comes once more later, or when the plan no longer runs it.
+                    $mutant = $position[$id] === $next++ ? $planned[$id] ?? null : null;
+                    if ($mutant !== null) {
+                        $mutant['classes'] === [] ? $this->spawnFallback($mutant, 0) : $this->spawn($mutant);
+                    }
                 }
                 // Alone: nothing is left to start before it and no child is alive beside it.
-                if ($reruns !== [] && $queued === [] && $next === $count && $stages === [] && $this->live === []) {
+                if ($reruns !== [] && $queued === [] && $next === count($order) && $stages === [] && $this->live === []) {
                     [$id, $stage] = array_shift($reruns);
                     $rerun[$id] = true;
                     $stage === null ? $this->spawn($planned[$id]) : $this->spawnFallback($planned[$id], $stage);
                 }
 
                 $finished = $this->reap();
+                $moving = []; // test id => why it moves to the fallback run
                 foreach ($finished as $id => ['state' => $state]) {
                     if ($id <= 0) {
-                        $this->checkPassed($state, $this->messages[$id] ?? '', $open[$id]);
+                        $moving += $this->checkFailures($state, $this->messages[$id] ?? '', $open[$id]);
                         unset($open[$id]);
                     }
                 }
@@ -255,9 +278,44 @@ final class ForkRunner
                             isset($rerun[$id]) ? array_unshift($reruns, [$id, $then]) : $stages[] = [$id, $then];
                             continue;
                         }
+                        $held[$id] = $state;
+                    }
+                }
+
+                if ($moving !== [] && $this->reassignment !== null) {
+                    ['tests' => $moved, 'mutants' => $changed] = $this->reassignment->move($moving, max(1, $this->jobs - count($this->live)));
+                    // Each mutant whose plan changed starts again, from its new plan.
+                    foreach ($changed as $id => $mutant) {
+                        $this->cancel($id);
+                        unset($held[$id], $rerun[$id]);
+                        $stages = array_values(array_filter($stages, static fn (array $stage): bool => $stage[0] !== $id));
+                        $reruns = array_values(array_filter($reruns, static fn (array $stage): bool => $stage[0] !== $id));
+                        if ($mutant === null) {
+                            unset($planned[$id]);
+                            continue;
+                        }
+                        $planned[$id] = $mutant;
+                        // Started already, or one the plan did not run before.
+                        if (($position[$id] ?? -1) < $next) {
+                            $position[$id] = count($order);
+                            $order[] = $id;
+                        }
+                    }
+                    // A check of a moved test (one that runs it) has nothing left to check.
+                    foreach ($open as $checkId => $check) {
+                        if (array_intersect_key(array_flip(array_merge([], ...array_column($check['classes'], 'tests'))), $moved) !== []) {
+                            $this->cancel($checkId);
+                            unset($open[$checkId]);
+                            $queued = array_values(array_filter($queued, static fn (array $queuedCheck): bool => $queuedCheck['id'] !== $checkId));
+                        }
+                    }
+                }
+                if ($open === []) {
+                    foreach ($held as $id => $state) {
                         $results[$id] = $state;
                         $onResult($id, $state);
                     }
+                    $held = [];
                 }
 
                 if ($finished === [] && $this->live !== []) {
@@ -460,6 +518,52 @@ final class ForkRunner
     }
 
     /**
+     * The tests a check that did not pass moves to the fallback run, with their reasons: those its child named, when there
+     * is a Reassignment, the child ended with its list (not by a timeout or the end of its process) and PHPUnit reported
+     * no test runner issue there, which no test explains. Check 0 moves each test that failed or warned
+     * (FallbackTests::FAILS_AGAIN) or was skipped (FallbackTests::SKIPPED_AGAIN) and every test it ran of a class whose
+     * class-level hook errored (FAILS_AGAIN); a check of one test moves that test (FallbackTests::FAILS_CHECK), whatever
+     * did not pass there, as a mutant only it covers would run the same tests.
+     *
+     * @param string $message what the check's child wrote after its verdict: a JSON list of [name, outcome] of what did
+     *                        not pass, skipped tests last
+     * @param array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string} $check
+     * @return array<string, string> test id => reason; empty when the check passed
+     * @throws RuntimeException naming what did not pass, when nothing moves (see checkPassed())
+     */
+    private function checkFailures(string $state, string $message, array $check): array
+    {
+        if ($state === 'escaped') {
+            return [];
+        }
+        $items = $message === '' ? [] : json_decode($message, true);
+        $items = is_array($items) ? $items : [];
+        $runnerIssue = in_array('runner issue', array_column($items, 1), true);
+        if ($this->reassignment !== null && $state === 'killed' && $items !== [] && !$runnerIssue) {
+            if ($check['alone'] !== null) {
+                return [$check['alone'] => FallbackTests::FAILS_CHECK];
+            }
+            $moving = [];
+            foreach ($items as [$name, $outcome]) {
+                if ($outcome !== 'class-level hook errored') {
+                    $moving[$name] = $outcome === Outcome::Skipped->value ? FallbackTests::SKIPPED_AGAIN : FallbackTests::FAILS_AGAIN;
+                    continue;
+                }
+                foreach ($check['classes'] as $group) {
+                    foreach ($group['class'] === $name ? $group['tests'] : [] as $test) {
+                        $moving[$test] ??= FallbackTests::FAILS_AGAIN;
+                    }
+                }
+            }
+
+            return $moving;
+        }
+        $this->checkPassed($state, self::listOf(array_map(static fn (array $item): string => "$item[0] ($item[1])", $items)), $check);
+
+        return [];
+    }
+
+    /**
      * A failure of check 0 comes from what the warm-up left behind in the process, as its tests passed there; the
      * message offers --no-warm only for tests that cannot run twice in a process, and not when only skips failed it
      * (see afterWarmUp()); a test runner issue that fails
@@ -654,8 +758,13 @@ final class ForkRunner
      */
     private function child(array $mutant, $verdict): never
     {
-        $finish = static function (string $verdictByte, string $message = '') use ($verdict): never {
-            @fwrite($verdict, $verdictByte . substr($message, 0, self::MAX_MESSAGE_BYTES));
+        $whole = $mutant['id'] <= 0;
+        $finish = static function (string $verdictByte, string $message = '') use ($verdict, $whole): never {
+            // A check's list whole, as the parent reads it whole.
+            $bytes = $verdictByte . ($whole ? $message : substr($message, 0, self::MAX_MESSAGE_BYTES));
+            while ($bytes !== '' && ($written = @fwrite($verdict, $bytes)) !== false && $written > 0) {
+                $bytes = substr($bytes, $written);
+            }
             // The parent has the verdict. PHP's shutdown (destructors, freeing every object of the warm
             // process, which copies the shared pages first) would cost more than the tests, so skip it.
             posix_kill(posix_getpid(), SIGKILL);
@@ -698,9 +807,9 @@ final class ForkRunner
             $onEnd = static function (string $id, Outcome $outcome) use ($finish, $check, &$failures, &$skipped): void {
                 if ($check) {
                     if ($outcome === Outcome::Skipped) {
-                        $skipped[] = sprintf('%s (%s)', $id, $outcome->value);
+                        $skipped[] = [$id, $outcome->value];
                     } elseif ($outcome !== Outcome::Pass) {
-                        $failures[] = sprintf('%s (%s)', $id, $outcome->value);
+                        $failures[] = [$id, $outcome->value];
                     }
                 } elseif ($outcome === Outcome::Fail || $outcome === Outcome::Warned) {
                     $finish(self::KILLED); // never returns
@@ -709,21 +818,23 @@ final class ForkRunner
             foreach ($mutant['classes'] as $group) {
                 if (!$this->adapter->runClass($group['class'], $group['tests'], $noop, $onEnd)) {
                     if ($check) {
-                        $failures[] = sprintf('%s (class-level hook errored)', $group['class']);
+                        $failures[] = [$group['class'], 'class-level hook errored'];
                     } else {
                         $finish(self::KILLED); // never returns
                     }
                 }
                 // A test runner issue that fails PHPUnit's run (failOnPhpunitWarning, failOnPhpunitDeprecation)
                 // detects the mutant, as PHPUnit's failing run would under Infection.
-                $issues = self::runnerIssuesNamed($this->adapter->runnerIssues());
+                $issues = $this->adapter->runnerIssues();
                 if ($issues !== []) {
-                    $check ? array_push($failures, ...$issues) : $finish(self::KILLED); // never returns for a mutant
+                    // Never returns for a mutant.
+                    $check ? array_push($failures, ...array_map(static fn (string $issue): array => [$issue, 'runner issue'], $issues)) : $finish(self::KILLED);
                 }
             }
 
+            // A check names everything that did not pass, however long the list (see checkFailures()).
             $failures = [...$failures, ...$skipped];
-            $failures === [] ? $finish(self::ESCAPED) : $finish(self::KILLED, self::listOf($failures));
+            $failures === [] ? $finish(self::ESCAPED) : $finish(self::KILLED, json_encode($failures, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
         } catch (\Throwable $e) {
             $finish(self::ERROR, get_class($e) . ': ' . $e->getMessage());
         }
@@ -897,11 +1008,33 @@ final class ForkRunner
         }
 
         while (($data = fread($child['verdict'], 8192)) !== false && $data !== '') {
-            if (strlen($child['heard']) <= self::MAX_MESSAGE_BYTES) {
+            // A check's list of what did not pass is kept whole, see checkFailures().
+            if ($child['id'] <= 0 || strlen($child['heard']) <= self::MAX_MESSAGE_BYTES) {
                 $child['heard'] .= $data;
             }
         }
         $child['closed'] = feof($child['verdict']);
+    }
+
+    /**
+     * Kills the live child or fallback run of the mutant or check $id, if there is one, and reaps it; what it would have
+     * said is dropped.
+     */
+    private function cancel(int $id): void
+    {
+        foreach ($this->live as $pid => $child) {
+            if ($child['id'] !== $id) {
+                continue;
+            }
+            $this->kill($pid, $child);
+            $status = 0;
+            pcntl_waitpid($pid, $status);
+            if ($child['verdict'] !== null) {
+                fclose($child['verdict']);
+            }
+            unset($this->live[$pid]);
+        }
+        unset($this->ended[$id], $this->messages[$id]);
     }
 
     /** Kills and reaps every live child, so none is left behind as a zombie or an orphan. */
