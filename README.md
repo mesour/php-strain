@@ -625,7 +625,11 @@ exit code 2. Some cases where this matters:
 - **The configuration file must be in the project root.** php-strain takes the directory of the configuration
   file as the project directory and loads `<that directory>/vendor/autoload.php`. With `--configuration` pointing
   to a file elsewhere, the run stops with exit code 3 before any work:
-  `/path/to/elsewhere/vendor/autoload.php was not found: the configuration file must be in the project root, next to vendor/ (a custom Composer vendor-dir is not supported).`
+
+  ```
+  /path/to/elsewhere/vendor/autoload.php was not found: the configuration file must be in the project root, next to vendor/ (a custom Composer vendor-dir is not supported).
+  ```
+
 - **A custom Composer `vendor-dir` is not supported**, for the same reason: the project's autoloader must be
   `vendor/autoload.php`. Without it the run stops with the same message.
 - **Dependencies are shared with the project.** Installed as a dependency, php-strain needs Infection 0.35.16
@@ -651,9 +655,9 @@ exit code 2. Some cases where this matters:
   `uncovered`) without process isolation.
 - **Code reached both outside of tests and by a fallback test.** A mutant that the bootstrap, a data provider or a
   class-level hook run in php-strain's process reaches stays `out-of-reach` even when a fallback test's body reaches
-  it too: a fallback test's process reaches both, and what is reached outside of tests is left out of it. In the non-precise mode a probe hit
-  both ways counts as not hit by the fallback test, so such a mutant that no test reaches is `uncovered`, not
-  `escaped`.
+  it too: a fallback test's process reaches both, and what is reached outside of tests is left out of it. In the
+  non-precise mode a probe hit both ways counts as not hit by the fallback test, so such a mutant that no test reaches
+  is `uncovered`, not `escaped`.
 - **Daemonizing processes outlive a fallback run.** At its limit, and when it ends, a fallback run's whole process
   group is killed. A process a test started that put itself into a session or process group of its own (a
   daemonizing server) is not in it and keeps running.

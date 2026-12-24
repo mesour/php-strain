@@ -38,8 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the project prints (PHP's display and log of errors, `error_log()`, the tests' writes to `STDOUT` and `STDERR`,
   subprocesses) reaches the output, on every PHP configuration. The tests keep the streams open, as in PHPUnit's own
   run, and PHP's configuration is the project's own in the recording run and the mutation phase (apart from
-  `opcache.enable_cli=0`). An `exit()` or a fatal
-  error with no mutant active is named, the fatal error with its message, file and line.
+  `opcache.enable_cli=0`). An `exit()` or a fatal error with no mutant active is named, the fatal error with its
+  message, file and line.
 - A configuration file with no `vendor/autoload.php` next to it is refused with exit code 3 and a message.
 - PHPUnit extensions (`<extensions>`, PHARs in the extension directory) run in php-strain's process. They are
   bootstrapped as PHPUnit bootstraps them and see the run's start events once, before the first test, and its end
@@ -94,8 +94,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   unsupported in the measured project, and others are unsupported in some positions.
 - Mutants in code that runs only while files load, in data providers or in class-level hooks of a class with tests
   in php-strain's process are `out-of-reach`, also when a fallback test reaches them too. The class-level hooks of a
-  class whose tests all are fallback tests run in its fallback runs. When every test of a class moves to the fallback run in the mutation phase, a mutant only
-  its class-level hooks reach stays `out-of-reach`, where process isolation of the class would decide it.
+  class whose tests all are fallback tests run in its fallback runs. When every test of a class moves to the
+  fallback run in the mutation phase, a mutant only its class-level hooks reach stays `out-of-reach`, where process
+  isolation of the class would decide it.
 - A fallback test killed from outside in PHPUnit's isolated child, or ended by an alarm of its own, makes the mutant
   `killed`, where the shared process reports `error` or `timeout`.
 - A process a fallback test started that put itself into a session or process group of its own outlives the run.
