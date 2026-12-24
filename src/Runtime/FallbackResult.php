@@ -19,6 +19,11 @@ namespace Strain\Runtime;
  *   tests…), or, with a mutant active, it ended before writing the JUnit log (an exception in the bootstrap, exit() or
  *   a fatal error in the code under test). Whether the mutant's code was reached is not known: the mutate variant
  *   reads M::$id and leaves no trace, so a failure the mutant did not cause (out of memory, say) is `failed` too.
+ *
+ * With no mutant, the two cases where PHPUnit ran no selected test differ: no JUnit log is a `tool-error`, as nothing
+ * says which tests failed, while an empty suite of a selected class is `failed`, naming the class, as its tests did
+ * not pass (a baseline failure the caller can name). With a mutant active, any before-class failure reads `failed`,
+ * an environment fault or a skip under failOnSkipped included: the same limitation as with no log.
  */
 final class FallbackResult
 {

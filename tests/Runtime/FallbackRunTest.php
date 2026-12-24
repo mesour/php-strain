@@ -271,6 +271,9 @@ final class FallbackRunTest extends TestCase
      */
     public function testOpcacheIsOffInEveryFallbackProcess(): void
     {
+        if (!extension_loaded('Zend OPcache')) {
+            self::markTestSkipped('needs the opcache extension, which this PHP does not load: without it no process can have opcache on');
+        }
         $existing = $this->tmp . '/project-ini';
         mkdir($existing);
         file_put_contents($existing . '/project.ini', "opcache.enable_cli=1\n");
@@ -362,7 +365,9 @@ final class FallbackRunTest extends TestCase
         // No mutant can have ended PHPUnit before its log.
         yield 'exit 255 without a log and no mutant' => [[], 255 << 8, 'tool-error', 'no mutant active', true, 0];
         $classOnly = '<testsuite name="T" file="/t.php" tests="0" assertions="0" errors="0" failures="0" skipped="0" time="0"/>';
-        yield 'exit 2 with only the suite of the selected class (setUpBeforeClass errored)' => [['junit.xml' => $log($classOnly)], 2 << 8, 'failed', 'before'];
+        yield 'exit 2 with only the suite of the selected class (setUpBeforeClass errored)' => [['junit.xml' => $log($classOnly)], 2 << 8, 'failed', 'ran no test of T'];
+        // The class's tests did not pass with no mutant: the caller names them as failing the baseline.
+        yield 'exit 2 with only the suite of the selected class and no mutant' => [['junit.xml' => $log($classOnly)], 2 << 8, 'failed', 'ran no test of T', true, 0];
         yield 'exit 0 with only the suite of the selected class' => [['junit.xml' => $log($classOnly)], 0, 'tool-error', 'selected tests did not run'];
         yield 'malformed hit file' => [['junit.xml' => $log($passing), 'hits.5.json' => '{"a": 1}'], 0, 'tool-error', 'hits.5.json', true, 0];
     }
@@ -382,6 +387,25 @@ final class FallbackRunTest extends TestCase
 
         self::assertSame($outcome, $result['outcome'], $result['message']);
         self::assertStringContainsString($message, $result['message']);
+    }
+
+    /** A class suite that holds a test is no before-class failure: a selected method missing from it did not run. */
+    public function testAMethodMissingFromANonEmptyClassSuiteIsAToolError(): void
+    {
+        foreach ([0, 1 << 8, 2 << 8] as $waitStatus) {
+            $outDir = $this->tmp . '/left-' . $waitStatus;
+            mkdir($outDir);
+            touch("$outDir/started.1");
+            file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T" tests="1">'
+                . '<testcase name="testA" class="T" time="0.1"/></testsuite></testsuites>');
+            $job = new FallbackJob('mutate', 1, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA', 'T::testC']], '');
+
+            $result = FallbackResult::read($job, $waitStatus);
+
+            self::assertSame('tool-error', $result['outcome'], "wait status $waitStatus: {$result['message']}");
+            self::assertStringContainsString('selected tests did not run', $result['message']);
+            self::assertStringContainsString('T::testC', $result['message']);
+        }
     }
 
     public function testTheHitsAreTheUnionOfTheHitFilesAndTheTimesComeFromTheLog(): void
