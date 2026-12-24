@@ -1,0 +1,45 @@
+run,mode,threads,options,step,wall_s,rusage_user_s,rusage_system_s,rusage_maxrss_mib,cgroup_user_s,cgroup_system_s,cgroup_memory_peak_mib,exit,load1_start,load1_end,started_utc
+shared-t9-1,strain,9,,strain,7.25,4.6,6.13,68.6,4.65,6.15,171.8,0,14.18,13.62,2026-12-24T15:48:40Z
+fb-t9-1,strain,9,--fallback-all,strain,170.262,248.16,125.95,68.5,248.16,126.1,348.8,0,12.39,9.49,2026-12-24T15:49:09Z
+fb-t9-2,strain,9,--fallback-all,strain,122.312,217.34,112.01,68.5,217.38,112.06,310.1,0,10.24,7.45,2026-12-24T15:52:28Z
+fbsteps-t9-1,steps,9,--fallback-all,compile,2.799,1.64,0.65,68.5,1.66,0.68,62.9,0,7.50,9.60,2026-12-24T15:54:36Z
+fbsteps-t9-1,steps,9,--fallback-all,record,25.085,35.57,20.07,47.5,35.59,20.07,239.1,0,7.50,9.60,2026-12-24T15:54:36Z
+fbsteps-t9-1,steps,9,--fallback-all,mutate,143.744,215.11,121.04,48.4,215.11,121.13,310.4,0,7.50,9.60,2026-12-24T15:54:36Z
+fb-t9-3,strain,9,--fallback-all,strain,188.849,263.15,147.86,68.8,263.11,148.01,319.6,0,9.60,9.78,2026-12-24T15:57:33Z
+fbsteps-t9-2,steps,9,--fallback-all,compile,3.109,1.79,0.67,68.7,1.83,0.72,63.2,0,9.56,10.38,2026-12-24T16:00:49Z
+fbsteps-t9-2,steps,9,--fallback-all,record,38.13,42.41,26.23,47.3,42.43,26.24,256.0,0,9.56,10.38,2026-12-24T16:00:49Z
+fbsteps-t9-2,steps,9,--fallback-all,mutate,164.225,227.36,129.58,48.4,227.37,129.67,304.9,0,9.56,10.38,2026-12-24T16:00:49Z
+fbsteps-t9-3,steps,9,--fallback-all,compile,3.825,2.01,0.89,68.7,2.04,0.92,74.6,0,10.38,11.32,2026-12-24T16:04:20Z
+fbsteps-t9-3,steps,9,--fallback-all,record,25.593,36.83,19.12,47.2,36.83,19.15,283.8,0,10.38,11.32,2026-12-24T16:04:20Z
+fbsteps-t9-3,steps,9,--fallback-all,mutate,162.088,228.62,125.91,48.4,228.57,126.06,336.1,0,10.38,11.32,2026-12-24T16:04:20Z
+sharedsteps-t9-1,steps,9,,compile,3.251,1.86,0.69,68.7,1.89,0.73,63.2,0,11.06,11.12,2026-12-24T16:07:38Z
+sharedsteps-t9-1,steps,9,,record,0.253,0.11,0.03,57.5,0.11,0.04,63.2,0,11.06,11.12,2026-12-24T16:07:38Z
+sharedsteps-t9-1,steps,9,,mutate,2.967,2.47,5.62,61.8,2.5,5.61,80.3,0,11.06,11.12,2026-12-24T16:07:38Z
+shared-t1-1,strain,1,,strain,17.569,4.45,5.28,68.5,4.48,5.28,102.3,0,11.51,10.89,2026-12-24T16:07:51Z
+fb-t1-1,strain,1,--fallback-all,strain,462.038,143.82,74.25,68.7,144.04,74.25,145.5,0,10.89,8.36,2026-12-24T16:08:15Z
+fbsteps-t1-1,steps,1,--fallback-all,compile,2.496,1.47,0.58,68.7,1.51,0.61,63.2,0,8.25,6.18,2026-12-24T16:16:02Z
+fbsteps-t1-1,steps,1,--fallback-all,record,79.204,22.49,11.96,48.1,22.55,11.95,117.2,0,8.25,6.18,2026-12-24T16:16:02Z
+fbsteps-t1-1,steps,1,--fallback-all,mutate,390.139,121.05,62.07,48.8,121.26,62.05,152.7,0,8.25,6.18,2026-12-24T16:16:02Z
+fb-t1-2,strain,1,--fallback-all,strain,463.951,143.29,74.2,68.7,143.5,74.22,167.1,0,6.18,7.27,2026-12-24T16:23:59Z
+fb-t1-3,strain,1,--fallback-all,strain,360.284,129.59,61.5,68.5,129.75,61.51,182.0,0,7.01,6.52,2026-12-24T16:31:51Z
+fbclass-t9-1,steps,9,--fallback-all --fallback-record=class,compile,1.893,1.28,0.45,68.4,1.31,0.48,67.5,0,6.15,7.31,2026-12-24T16:37:56Z
+fbclass-t9-1,steps,9,--fallback-all --fallback-record=class,record,3.113,5.62,2.74,47.4,5.63,2.75,232.0,0,6.15,7.31,2026-12-24T16:37:56Z
+fbclass-t9-1,steps,9,--fallback-all --fallback-record=class,mutate,80.456,154.98,75.29,48.5,154.99,75.32,249.0,0,6.15,7.31,2026-12-24T16:37:56Z
+fbclass-t1-1,steps,1,--fallback-all --fallback-record=class,compile,1.885,1.3,0.43,68.6,1.34,0.46,67.2,0,6.89,3.84,2026-12-24T16:39:26Z
+fbclass-t1-1,steps,1,--fallback-all --fallback-record=class,record,7.624,3.4,1.4,48.3,3.41,1.4,70.7,0,6.89,3.84,2026-12-24T16:39:26Z
+fbclass-t1-1,steps,1,--fallback-all --fallback-record=class,mutate,206.717,91.62,39.42,48.9,91.75,39.39,103.8,0,6.89,3.84,2026-12-24T16:39:26Z
+sharedsteps-t1-1,steps,1,,compile,1.936,1.28,0.41,68.7,1.31,0.45,66.9,0,3.69,3.82,2026-12-24T16:43:07Z
+sharedsteps-t1-1,steps,1,,record,0.266,0.1,0.04,57.3,0.1,0.04,66.9,0,3.69,3.82,2026-12-24T16:43:07Z
+sharedsteps-t1-1,steps,1,,mutate,6.125,1.59,3.18,61.8,1.57,3.2,66.9,0,3.69,3.82,2026-12-24T16:43:07Z
+fbsteps-t9-4,steps,9,--fallback-all,compile,1.886,1.31,0.41,68.8,1.34,0.45,67.0,0,4.20,6.37,2026-12-24T16:44:32Z
+fbsteps-t9-4,steps,9,--fallback-all,record,13.58,25.9,12.8,47.4,25.9,12.81,246.6,0,4.20,6.37,2026-12-24T16:44:32Z
+fbsteps-t9-4,steps,9,--fallback-all,mutate,88.151,164.2,82.51,48.5,164.23,82.54,272.6,0,4.20,6.37,2026-12-24T16:44:32Z
+fbclass-t9-2,steps,9,--fallback-all --fallback-record=class,compile,1.883,1.32,0.41,68.5,1.35,0.45,93.5,0,6.34,7.80,2026-12-24T16:46:22Z
+fbclass-t9-2,steps,9,--fallback-all --fallback-record=class,record,3.117,5.68,2.8,47.6,5.68,2.8,258.9,0,6.34,7.80,2026-12-24T16:46:22Z
+fbclass-t9-2,steps,9,--fallback-all --fallback-record=class,mutate,95.231,172.15,86.13,48.7,172.18,86.17,293.0,0,6.34,7.80,2026-12-24T16:46:22Z
+fbsteps-t9-5,steps,9,--fallback-all,compile,1.856,1.3,0.39,68.7,1.33,0.43,67.0,0,7.42,8.73,2026-12-24T16:48:07Z
+fbsteps-t9-5,steps,9,--fallback-all,record,13.714,26.23,12.99,47.5,26.24,12.99,246.5,0,7.42,8.73,2026-12-24T16:48:07Z
+fbsteps-t9-5,steps,9,--fallback-all,mutate,126.797,199.32,109.47,48.4,199.32,109.54,297.4,0,7.42,8.73,2026-12-24T16:48:07Z
+fbclass-t9-3,steps,9,--fallback-all --fallback-record=class,compile,2.653,1.59,0.57,68.5,1.62,0.6,63.3,0,8.73,7.02,2026-12-24T16:50:35Z
+fbclass-t9-3,steps,9,--fallback-all --fallback-record=class,record,5.745,7.49,4.33,47.5,7.49,4.34,229.8,0,8.73,7.02,2026-12-24T16:50:35Z
+fbclass-t9-3,steps,9,--fallback-all --fallback-record=class,mutate,115.512,185.27,101.38,48.7,185.23,101.49,279.1,0,8.73,7.02,2026-12-24T16:50:35Z

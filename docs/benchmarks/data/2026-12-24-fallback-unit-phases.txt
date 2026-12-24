@@ -1,0 +1,19 @@
+# bench/phases.php, whole unit suite, 9 jobs, code 176930f; run 1 ended by the VM's OOM killer (worker pid 30885, signal 9)
+## unit-1 started 2026-12-24T15:26:54Z finished 2026-12-24T15:48:02Z exit=2 wall_s=1261
+load start:  3,35 5,08 5,36  end: 19,11 13,49 11,70
+cgroup memory.peak bytes: 2249986048
+usage_usec 3721581430
+user_usec 2971965153
+system_usec 749616277
+## unit-2 started 2026-12-24T16:53:00Z finished 2026-12-24T17:10:23Z exit=0 wall_s=1042
+load start:  6,14 7,04 6,96  end: 4,63 8,52 8,65
+compile: 47.24 s (1642 files, 77489 mutants)
+record: 259.19 s (7038 tests, 257.68 s in tests)
+mutate: 734.80 s with 9 jobs (38106 mutants run)
+  to the first result (warm-up, rebuild, first mutant): 161.24 s
+  forks and tests after it: 573.56 s (covering tests as recorded: 164598.13 s in total)
+total: 1041.23 s
+cgroup memory.peak bytes: 2213847040
+usage_usec 3476308521
+user_usec 2866193785
+system_usec 610114735

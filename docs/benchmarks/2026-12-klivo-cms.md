@@ -936,3 +936,176 @@ ladilo pět oprav popsaných výše, a veřejné projekty z kap. 8 specifikace z
 | celá unit sada po levnějším záznamu (design 2026-12-22) | záznam 250 / 259 s (cíl ≤ 300 s splněn), do prvního výsledku 11,6 / 11,9 s (cíl ≤ 30 s splněn), celkem 837 / 849 s proti 1545 / 1576 s (dva běhy, 9 procesů); stavy a plán totožné s výchozím stavem, jediný rozdíl 46202915 na hraně limitu |
 | celá unit sada s kontrolou vynechaných testů (design 2026-12-23) | 8 kontrol (7 vynechaných testů + kontrola 0), všechny prošly, exit 0; do prvního výsledku 11,4 / 13,8 s (cíl ≤ 30 s splněn), celkem 831 / 865 s proti 837 / 849 s (dva jednotlivé běhy, 9 procesů); celkový čas jeden běh pod, jeden nad oběma běhy z 22. 12., úsporu ani zdražení nedokládá; jen fáze mutací nad záznamem výchozího stavu: body a plán totožné, jediný rozdíl stavu 852415 (`timeout` ve všech 4 bězích s kontrolami, `killed` v 5 předchozích; nejspíš důsledek rozvrhu, kdy rané pozice plánu běží vedle kontrol, neměřeno); otevřené: skupinové zdržení sousedních mutantů, potvrzení u 852415 |
 | celá unit sada s opakováním vypršených mutantů (design 2026-12-24) | jen fáze mutací nad záznamem výchozího stavu totožná bez `--ignore`; dva měřené běhy: stavy totožné s výchozím stavem i mezi sebou (body a plán liší jen denní doba projektu), 43 mutantů opakovaných a znovu vypršelých, 208 neopakovaných; opakování asi 104 / 99 s (vzorkovač), celkem 966 / 1021 s proti 831 / 865 s (dva jednotlivé běhy, 9 procesů; asi 20–73 s nárůstu mimo opakování nevysvětleno – běh 1 asi 20–35 s, běh 2 asi 58–73 s; přínos opakování neprokázán: stav prvního pokusu se neukládá, doložena jen dolní mez 0 / aspoň 3–4 / 0 změněných stavů) |
+| záložní běh `--fallback-all` na Automations (24. 12. 2026) | stavy totožné se sdíleným během u všech 2453 mutantů, shoda s Infection 100,00 %; **pomalejší než Infection**: medián 170,26 s (9 procesů) a 462,04 s (1 proces) proti 56,16 s a 131,18 s Infection z 22. 12. (3,03× a 3,52×, dnes při vyšší zátěži); `--fallback-record=class` zlevní záznam asi 4–8×, fázi mutací měřitelně ne; celá unit sada bez voleb: 0 testů v záložním běhu, stavy a plán totožné s výchozím stavem, 1041 s (jeden běh, první zabil OOM killer VM) |
+
+## Záložní běh: měření (24. 12. 2026)
+
+Kód `main` `176930f` (záložní běh: testy spouštěné vlastním `vendor/bin/phpunit` projektu v samostatných procesech,
+volby `--fallback=PATTERN`, `--fallback-all`, `--fallback-record=test|class`, `--show-fallback`). Obraz
+`strain-bench-pcov-noxdebug`, každý běh v novém kontejneru, běhy po sobě, nic dalšího z mé strany souběžně.
+Výstupy: `/private/tmp/claude-501/s/983026788199/scratchpad/klivo-bench/task7-fallback/`; čísla všech běhů na
+Automations v `data/2026-12-24-fallback-automations-runs.csv`, celá sada v `data/2026-12-24-fallback-unit-phases.txt`.
+
+**Zátěž stroje byla vyšší než při dřívějších měřeních.** Load average (1 min) na začátku a konci běhů na Automations
+3,7–14,2 (dřív 2–7), VM s plným swapem (SwapFree 0–260 kB) a podle `/proc/pressure/memory` chvílemi pod tlakem
+paměti (`full avg60` 21 % hned po prvním běhu celé sady). Vedle trvale běžících cizích kontejnerů se střídaly
+krátkodobé cizí kontejnery, které zachycený snímek `docker stats` ukázal kolem 95–110 % jednoho jádra. Kontrola:
+týž sdílený běh na Automations (`bin/strain` bez voleb) trval 7,25 s (9 procesů) a 17,57 s (1 proces) proti
+mediánům 3,53 s a 6,33 s z 22. 12. Všechny časy níže jsou proto pesimistické a mezi sebou srovnatelné jen hrubě.
+
+### Jak se měřilo
+
+- **Celkové časy** (`fb-*`): `php -d memory_limit=-1 bin/strain --configuration=bench-automations.json5
+  --threads=N --tmp-dir=/work/strain --log-json=… --no-progress --fallback-all`, tedy příkaz `bench/run.sh`
+  (`TOOLS=strain`, `STRAIN_ARGS=--fallback-all`), ale spuštěný přes malý obal, který po skončení přečte
+  `getrusage(RUSAGE_CHILDREN)`.
+- **Rozpad fází** (`fbsteps-*`, `fbclass-*`): tři kroky, které `bin/strain` spouští, se stejnými argumenty
+  (`-d opcache.enable_cli=0`; `strain-worker record … --jobs=N --fallback-record=test|class --fallback-all`;
+  `strain-worker mutate … --jobs=N --timeout=10 --no-progress --report-fd=9` se standardními proudy na
+  `/dev/null`), každý pod týmž obalem. `bench/phases.php` volby záložního běhu nepředává, proto se nepoužil.
+- **Procesorový čas** dvěma způsoby, které se ve všech bězích shodují do 0,2 s: `getrusage(RUSAGE_CHILDREN)` obalu
+  (uživatelský + systémový čas všech potomků, na které se čekalo, tedy i dětí workeru a procesů PHPUnit záložních
+  běhů) a rozdíl `usage`/`user_usec`/`system_usec` z `cpu.stat` cgroup kontejneru (všechny procesy kontejneru,
+  i nesklizené). Shoda znamená, že žádný proces nezůstal nesklizený.
+- **Paměť** dvakrát, s různým významem: `memory.peak` cgroup kontejneru je vrchol **součtu** paměti všech procesů
+  kontejneru včetně tmpfs `/work` (zkompilované varianty, cache) a stránkové cache souborů projektu; nedá se
+  vynulovat (cgroup je v kontejneru jen pro čtení), takže po každém kroku ukazuje vrchol od začátku kontejneru,
+  ne vrchol kroku. `ru_maxrss` z `getrusage` je RSS **největšího jednotlivého** procesu (sdílené stránky po forku
+  započtené v každém), ne součet stromu.
+- Počet spuštěných procesů z čítače PID kontejneru (poslední pole `/proc/loadavg`) jen v posledních čtyřech bězích;
+  je to čítač přidělených PID, ne přesný počet procesů PHPUnit.
+- Infection se nepřeměřoval: čísla 56,16 s (9 procesů) a 131,18 s (1 proces) jsou z 22. 12. (oddíl Automations),
+  z jiného dne a při jiné (nižší) zátěži stroje.
+
+### Automations s `--fallback-all`
+
+Všech 299 testů v záložním běhu („Fallback run: 299 tests (--fallback-all: 299)“, s řádkem `Hint:` doporučujícím
+`--fallback-record=class`), všech 1369 spuštěných mutantů rozhodnutých v záložním běhu („Decided in the fallback
+run: 1369 mutants“). Všechny běhy skončily s exit 0.
+
+| procesů | `bin/strain --fallback-all` (běhy) | medián | Infection medián (22. 12.) | poměr php-strain / Infection | sdílený běh dnes |
+|---|---|---|---|---|---|
+| 9 | 170,26 / 122,31 / 188,85 s | **170,26 s** | 56,16 s | **3,03×** (rozsah 2,18–3,36×) | 7,25 s |
+| 1 | 462,04 / 463,95 / 360,28 s | **462,04 s** | 131,18 s | **3,52×** (rozsah 2,75–3,54×) | 17,57 s |
+
+**Očekávání specifikace „ne pomalejší než Infection“ splněné není:** s `--fallback-all` byl php-strain v každém
+z šesti běhů pomalejší než medián Infection, při 9 procesech 2,2–3,4×, při 1 procesu 2,7–3,5×. Část rozdílu jde
+na vrub vyšší zátěže dnes; kolik, změřené není (Infection ve stejném sezení neběžel). Pro představu, **odhad, ne
+měření**: kdyby se záložní běh zpomalil stejně jako dnešní sdílený běh proti 22. 12. (2,05× při 9 procesech,
+2,78× při 1), vyšlo by asi 83 s a 166 s, tedy stále asi 1,5× a 1,3× pomaleji než Infection.
+
+Rozpad fází (9 procesů; běhy 1–3 po sobě, 4–5 o hodinu později při nižší zátěži, střídavě s běhy
+`--fallback-record=class` níže; 1 proces jeden běh):
+
+| běh | kompilace | záznam | mutace | celkem | CPU záznamu (u+s) | CPU mutací (u+s) | `memory.peak` po záznamu / po mutacích | load 1 min začátek → konec |
+|---|---|---|---|---|---|---|---|---|
+| 9 procesů, 1 | 2,80 s | 25,09 s | 143,74 s | 171,63 s | 55,7 s | 336,2 s | 239 / 310 MiB | 7,5 → 9,6 |
+| 9 procesů, 2 | 3,11 s | 38,13 s | 164,22 s | 205,46 s | 68,7 s | 357,0 s | 256 / 305 MiB | 9,6 → 10,4 |
+| 9 procesů, 3 | 3,83 s | 25,59 s | 162,09 s | 191,51 s | 56,0 s | 354,6 s | 284 / 336 MiB | 10,4 → 11,3 |
+| 9 procesů, 4 | 1,89 s | 13,58 s | 88,15 s | 103,62 s | 38,7 s | 246,8 s | 247 / 273 MiB | 4,2 → 6,4 |
+| 9 procesů, 5 | 1,86 s | 13,71 s | 126,80 s | 142,37 s | 39,2 s | 308,9 s | 247 / 297 MiB | 7,4 → 8,7 |
+| 9 procesů, medián (po sloupcích) | 2,80 s | 25,09 s | 143,74 s | 171,63 s | 55,7 s | 336,2 s | | |
+| 1 proces | 2,50 s | 79,20 s | 390,14 s | 471,84 s | 34,5 s | 183,3 s | 117 / 153 MiB | 8,3 → 6,2 |
+| sdílený běh, 9 procesů | 3,25 s | 0,25 s | 2,97 s | 6,47 s | 0,1 s | 8,1 s | 63 / 80 MiB | 11,1 → 11,1 |
+| sdílený běh, 1 proces | 1,94 s | 0,27 s | 6,12 s | 8,33 s | 0,1 s | 4,8 s | 67 / 67 MiB | 3,7 → 3,8 |
+
+Celé běhy `bin/strain`: CPU (u+s) 374,3 / 329,4 / 411,1 s při 9 procesech a 218,3 / 217,7 / 191,3 s při 1 procesu
+(sdílený běh 10,8 s a 9,8 s); `memory.peak` 349 / 310 / 320 MiB a 146 / 167 / 182 MiB (sdílený 172 a 102 MiB).
+Největší jednotlivý proces ve všech bězích 68,5–68,8 MiB (kompilace); v záznamu se záložním během 47,2–48,3 MiB,
+v mutacích 48,4–48,9 MiB (sdílený běh: 57,5 a 61,8 MiB). Paměť tedy není problém; záložní běh drží v kontejneru
+asi 2–4× víc paměti než sdílený, protože naráz žije až 9 procesů PHPUnit.
+
+Kam jde čas: záložní test se v záznamu zapíše časem celého svého procesu, při 9 procesech medián 0,78 s na test
+(součet 259 s za 299 testů); ve sdíleném záznamu výchozího stavu je to 0,13 s za celou sadu. Ve fázi mutací spustí každý ze 1369
+mutantů 2,01 třídy v průměru (6,12 testu), tedy mezi 1538 (každý zabitý jen první třídu) a 2746 procesy PHPUnit
+(spočteno z plánu a stavů); čítač PID ukázal 1772 a 1781 nových PID během fáze mutací (běhy 4 a 5), zhruba jeden
+na záložní běh. Na proces vychází asi 0,15–0,2 s procesorového času, při 1 procesu asi 0,22 s času na proces.
+Infection spouští 1578 procesů s mutanty (oddíl Automations) – podobný počet, ale jeho procesy jsou levnější:
+php-strain s `--fallback-all` přidává na každý záložní běh start PHP a PHPUnit, sestavení celé sady a přípravu
+záložního běhu. Proč je proces záložního běhu dražší než proces Infection, rozebrané není.
+
+`--fallback-record=class` (jeden proces PHPUnit na třídu místo na test v záznamu):
+
+| běh | kompilace | záznam | mutace | celkem | CPU záznamu (u+s) | CPU mutací (u+s) | `memory.peak` po záznamu / po mutacích | load 1 min začátek → konec |
+|---|---|---|---|---|---|---|---|---|
+| 9 procesů, 1 | 1,89 s | 3,11 s | 80,46 s | 85,46 s | 8,4 s | 230,3 s | 232 / 249 MiB | 6,2 → 7,3 |
+| 9 procesů, 2 | 1,88 s | 3,12 s | 95,23 s | 100,23 s | 8,5 s | 258,4 s | 259 / 293 MiB | 6,3 → 7,8 |
+| 9 procesů, 3 | 2,65 s | 5,75 s | 115,51 s | 123,91 s | 11,8 s | 286,7 s | 230 / 279 MiB | 8,7 → 7,0 |
+| 1 proces | 1,89 s | 7,62 s | 206,72 s | 216,23 s | 4,8 s | 131,1 s | 71 / 104 MiB | 6,9 → 3,8 |
+
+- **Záznam je s `class` asi 4–8× levnější**: střídavě měřené dvojice při 9 procesech 13,58 → 3,12 s a 13,71 →
+  5,75 s (CPU 38,7 → 8,5 s a 39,2 → 11,8 s), při 1 procesu 79,20 → 7,62 s (jeden běh každého, při různé zátěži).
+  Čítač PID: 307 nových PID v záznamu s `test` (299 testů), 71 s `class` (63 tříd).
+- **Fáze mutací se střídavým měřením neliší víc, než kolik dělá zátěž**: dvojice 88,15 / 95,23 s a 126,80 /
+  115,51 s. První běh s `class` (80,46 s) a jediný s 1 procesem (206,72 s proti 390,14 s) běžely při nižší zátěži
+  než srovnávané běhy s `test`; jejich rozdíl tedy za úsporu `class` nepovažuju. Plán s `class` vybírá na mutanta
+  víc testů (11,77 proti 6,12, každý test třídy dostane vše, čeho dosáhl proces třídy), ale stejný počet tříd
+  (2,01) a tedy stejné meze počtu procesů; čítač PID 1673 a 1754 (proti 1772 a 1781).
+- I nejrychlejší běh s `class` (85,46 s při 9 procesech, 216,23 s při 1) je pomalejší než medián Infection
+  (56,16 s, 131,18 s).
+
+### Shoda stavů
+
+`--fallback-all` proti sdílenému běhu na Automations: **každý mutant má stejný stav**, ve všech bězích. Porovnány
+stavy z `results.json` všech 2453 mutantů (953 `killed`, 451 `escaped`, 757 `uncovered`, 292 `unsupported`, 0
+`timeout`) sdíleného běhu s 9 procesy proti každému z 12 běhů s `--fallback-all` (1 i 9 procesů, celé běhy i po krocích),
+4 běhům s `--fallback-record=class`, třem dalším sdíleným během a výchozímu stavu z 22. 12.
+(`baseline-main/automations`): **0 rozdílů**, žádný mutant na hraně limitu, takže `patch-times.php` ani
+`same-run.php` nebyly potřeba. Body a plán se mezi sdíleným a záložním během liší z podstaty (záložní test dosáhne
+i toho, čeho dosáhne bootstrap jeho procesu, a plán má místo tříd sdílených testů třídy záložní), proto se
+srovnávají jen stavy. `bench/compare.php` s JSON reporty Infection z 22. 12. a reporty běhů s `--fallback-all`:
+100,00 % (2161 z 2161) při 1 i 9 procesech, stejné počty párů ve všech třech krocích, 44 `PublicVisibility` jen
+v php-strain jako dřív.
+
+### Celá unit sada (9 procesů)
+
+Jako v oddíle „Opakování vypršených mutantů: výsledek“: `bench/phases.php` s 9 procesy, sdílený běh bez voleb
+záložního běhu.
+
+- **První běh (záznam v 16:27 SEČ) skončil kódem 2**: `phases.php` hlásí „Step failed with exit code 9“ u kroku
+  `strain-worker mutate` po asi 16 minutách fáze mutací. Proces workeru (rodič dětí s mutanty) ukončil **OOM killer
+  VM** (`dmesg`: „Out of memory: Killed process 30885 (php) … anon-rss:498220kB“, `global_oom`; o 3 a 27 s dřív
+  zabil procesy dvou cizích kontejnerů). Vrchol paměti kontejneru do té doby 2,10 GiB; VM měla po běhu 3,1 GB
+  dostupné paměti, swap plný. Chybu v php-strain v tom nevidím: proces ukončil systém pro nedostatek paměti celé
+  VM, ne php-strain. Čísla z něj nehlásím.
+- **Druhý běh (záznam v 17:53 SEČ, tedy po 17:00 jako výchozí stav) s kódem 0**:
+
+| fáze | opakování, běh 1 (23. 12.) | opakování, běh 2 (23. 12.) | záložní běh, 24. 12. |
+|---|---|---|---|
+| kompilace | 45,02 s | 55,72 s | 47,24 s |
+| záznam (7038 testů) | 249,13 s (247,69 s v testech) | 260,62 s (258,83 s) | 259,19 s (257,68 s) |
+| mutace (38 106 spuštěných mutantů) | 672,00 s | 704,82 s | 734,80 s |
+| – do prvního výsledku | 11,46 s | 12,10 s | **161,24 s** (viz níže) |
+| – forky a testy po něm | 660,54 s | 692,72 s | 573,56 s |
+| celkem | 966,15 s | 1021,16 s | **1041,23 s** |
+
+Load average na začátku a konci 6,14 → 4,63 (1 min; 5 min 7,04 → 8,52). CPU kontejneru (u+s) 3476 s, `memory.peak`
+2,06 GiB.
+
+- **Do záložního běhu nešel žádný test**: v `recording.json` po fázi mutací (zapisuje se znovu, když se test
+  přesune) má 0 ze 7038 testů položku `fallback`, 0 testů vyřazených, `fallback-mutants.json` je prázdný seznam.
+  (`phases.php` nevolá `bin/strain`, takže řádek „Fallback run:“ ani `fallback.json` nevzniká; při nule testů by
+  se řádek stejně nevypsal.)
+- **Celkový čas**: 1041,23 s je o 20 s (2 %) nad horním okrajem dvou běhů z 23. 12. (966,15 a 1021,16 s);
+  rozptyl těch dvou byl 55 s, všech dřívějších běhů s kontrolami 831–1021 s (různé verze kódu). Je to jeden běh
+  při vyšší zátěži; zdražení ani rovnost to nedokládá. Fáze mutací 734,80 s proti 672,00 / 704,82 s.
+- **„Do prvního výsledku“ teď měří něco jiného.** Podle kódu (`ForkRunner`, od `afbbf85`) worker stavy mutantů zadržuje, dokud je otevřená
+  nějaká kontrola (test, který neprojde, se přesune do záložního běhu a mutanti, kteří na něm závisí, se rozhodnou
+  znovu), takže první znak průběhu přijde až po skončení poslední kontroly (nejdelší kontrola dřív 125–134 s).
+  Čas do prvního výsledku z `phases.php` už proto není zahřátí plus první mutant a s dřívějšími čísly se nedá
+  srovnávat; rozdělení fáze mutací na dva úseky tím ztrácí smysl, celková doba mutací ano.
+- **Stavy a plán**: `bench/same-run.php baseline-main/unit-1 task7-fallback/unit-2`: body testů 0, body mimo testy
+  0, plán bez `--precise` i s ním 0, stavy 0 – „Identical.“ bez `--ignore` (exit 0).
+
+### Meze měření
+
+- Zátěž stroje vysoká a proměnlivá (viz výše); rozptyl běhů při 9 procesech 103,62–205,46 s. Infection se dnes
+  neměřil, poměr k němu tak srovnává dva různé dny a zátěže.
+- Medián ze tří běhů jen pro celé běhy `bin/strain` (a pro fáze při 9 procesech z pěti); při 1 procesu je rozpad
+  fází jen z jednoho běhu, `--fallback-record=class` při 1 procesu také.
+- Vrchol paměti po krocích je kumulativní (`memory.peak` se nedá vynulovat); vrchol jednotlivých kroků ve
+  smyslu součtu procesů změřený není. Procesorový čas Infection změřený není.
+- Celá sada jeden úspěšný běh; první skončil zabitím od OOM killeru VM.
+- Konfigurace benchmarku nemá v `phpunit.xml` žádné cíle `<logging>`, takže známé zjištění závěrečné revize
+  (záložní běhy zapisují nastavené cíle `<logging>` projektu) se těchto běhů netýká; zda se v nich projevilo
+  dědění živého prostředí workeru, z výsledků vidět není (stavy jsou totožné se sdíleným během).

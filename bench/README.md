@@ -41,6 +41,22 @@ mutants known to change state between runs. Exit code 0: identical, 1: different
 
     php bench/same-run.php /bench/baseline/unit-1 /bench/baseline/unit-2 --ignore=123,456
 
+## Measuring the fallback run
+
+`run.sh` measures the fallback run's total with `TOOLS=strain STRAIN_ARGS=--fallback-all` (or
+`"--fallback-all --fallback-record=class"`). `phases.php` starts `record` without the fallback options, so for
+its phases start the three steps the way `bin/strain` does: `strain-compile`, then `strain-worker record … --jobs=N
+--fallback-record=test|class --fallback-all`, then `strain-worker mutate … --jobs=N --timeout=S --no-progress
+--report-fd=9` with its standard streams on `/dev/null`, each with `php -d opcache.enable_cli=0`. The image has no
+`/usr/bin/time`; CPU time and memory came from `getrusage(RUSAGE_CHILDREN)` after each step (CPU of every reaped
+descendant, the fallback runs' PHPUnit processes included; `ru_maxrss` is the largest single process, not the sum)
+and from the container's cgroup (`/sys/fs/cgroup/cpu.stat`, `memory.peak`: the sum of all processes plus tmpfs and
+page cache, read-only in the container, so it cannot be reset between steps). The last PID of the container (field 5
+of `/proc/loadavg`) counts the processes started, roughly one per fallback run.
+
+Since the mutation phase holds the mutants' states back while a check is open, the time "to the first result" of
+`phases.php` is the end of the last check, not the warm-up plus the first mutant.
+
 ## Tracing timeouts and re-runs
 
 A measurement aid, not a user feature (no option, no stable format): with `STRAIN_TRACE=<file>` in the
