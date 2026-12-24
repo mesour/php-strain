@@ -22,6 +22,9 @@ and compares their results mutant by mutant. Results for klivo-cms are in
   of a recording by those of another run (matched by key, keys on one side only are listed, exit 1),
   so a mutate step on it gets the other run's time limits and its states can be compared with
   `same-run.php` without mutants at the edge of their limit changing state.
+- `fallback-run.sh <project copy> <infection.json5> <threads> <out dir> strain|steps|phases [options…]` – one
+  php-strain run in a fresh container with its CPU time and memory, by step; `rusage.php` is its timing wrapper,
+  `same-states.php` and `fallback-plan.php` read its outputs. See "Measuring the fallback run".
 
 ## Comparing two php-strain runs
 
@@ -43,16 +46,53 @@ mutants known to change state between runs. Exit code 0: identical, 1: different
 
 ## Measuring the fallback run
 
-`run.sh` measures the fallback run's total with `TOOLS=strain STRAIN_ARGS=--fallback-all` (or
-`"--fallback-all --fallback-record=class"`). `phases.php` starts `record` without the fallback options, so for
-its phases start the three steps the way `bin/strain` does: `strain-compile`, then `strain-worker record … --jobs=N
---fallback-record=test|class --fallback-all`, then `strain-worker mutate … --jobs=N --timeout=S --no-progress
---report-fd=9` with its standard streams on `/dev/null`, each with `php -d opcache.enable_cli=0`. The image has no
-`/usr/bin/time`; CPU time and memory came from `getrusage(RUSAGE_CHILDREN)` after each step (CPU of every reaped
-descendant, the fallback runs' PHPUnit processes included; `ru_maxrss` is the largest single process, not the sum)
-and from the container's cgroup (`/sys/fs/cgroup/cpu.stat`, `memory.peak`: the sum of all processes plus tmpfs and
-page cache, read-only in the container, so it cannot be reset between steps). The last PID of the container (field 5
-of `/proc/loadavg`) counts the processes started, roughly one per fallback run.
+`fallback-run.sh` runs php-strain once in a fresh container, as `run.sh` does (the copy read-only at `/project`,
+tmpfs over `temp/`, `log/` and `/work`, `XDEBUG_MODE=off`), and records its CPU time and memory:
+
+    BENCH_IMAGE=strain-bench-pcov-noxdebug bench/fallback-run.sh <project copy> bench-automations.json5 9 <out>/fb-t9-1 strain --fallback-all
+    BENCH_IMAGE=strain-bench-pcov-noxdebug bench/fallback-run.sh <project copy> bench-automations.json5 9 <out>/fbsteps-t9-1 steps --fallback-all
+    BENCH_IMAGE=strain-bench-pcov-noxdebug bench/fallback-run.sh <project copy> bench-automations.json5 9 <out>/fbclass-t9-1 steps --fallback-all --fallback-record=class
+    BENCH_IMAGE=strain-bench-pcov-noxdebug bench/fallback-run.sh <project copy> bench-automations.json5 9 <out>/shared-t9-1 strain
+    BENCH_IMAGE=strain-bench-pcov-noxdebug bench/fallback-run.sh <project copy> bench-unit.json5 9 <out>/unit-1 phases
+
+- Mode `strain` runs `php -d memory_limit=-1 bin/strain --configuration=<infection.json5> --threads=N
+  --tmp-dir=/work/strain --log-json=<out>/strain.json --no-progress <options>`, the command of `run.sh`
+  (`TOOLS=strain STRAIN_ARGS=--fallback-all`); its total is the headline time.
+- Mode `steps` gives the phases. `phases.php` starts `record` without the fallback options, so this mode starts the
+  three steps the way `bin/strain` does, each with `php -d opcache.enable_cli=0`:
+  `bin/strain-compile <cache> <sources.txt> <settings.json>`; `bin/strain-worker record /project <phpunit.xml> <cache>
+  --jobs=N --fallback-record=test|class [--fallback-all] [--fallback=PATTERN]...`; `bin/strain-worker mutate /project
+  <phpunit.xml> <cache> --jobs=N --timeout=S --no-progress --report-fd=9`, with its standard streams on `/dev/null`
+  and the report in `<out>/mutate.report`. `sources.txt`, `settings.json`, the `phpunit.xml` and the timeout come
+  from the configuration as `bin/strain` derives them.
+- Mode `phases` runs `phases.php` (no fallback options), for the whole suite.
+
+Each step runs under `rusage.php`, which writes `rusage-<step>.json`: wall time, exit code and
+`getrusage(RUSAGE_CHILDREN)`, the user and system CPU of every reaped descendant (the worker's children and the
+fallback runs' PHPUnit processes included) and `ru_maxrss`, the largest single process, not the sum. The image has
+no `/usr/bin/time`. Before the first and after every step, `cgroup.txt` gets the container cgroup's `cpu.stat`
+(every process of the container, reaped or not), `memory.peak` (the sum of all processes plus tmpfs and page cache;
+the cgroup is read-only in the container, so it cannot be reset and is cumulative over the steps),
+`memory.current`, and the container's last PID (field 5 of `/proc/loadavg`), a counter of the processes started:
+roughly one per fallback run. The run's `manifest.json`, `recording.json`, `results.json`,
+`fallback-mutants.json` (and `fallback.json` in mode `strain`) are copied to `<out>`.
+
+States are compared with `same-states.php`, which compares only `results.json` (by mutant id), for runs whose points
+and plans differ by design, such as a fallback run against the shared run; `same-run.php` for runs that should be
+the same work (the whole suite against a baseline); `compare.php` with Infection's JSON report and the run's
+`strain.json` and `manifest.json` for agreement with Infection. `fallback-plan.php` counts the fallback classes per
+mutant in a run's plan and the bounds on the PHPUnit processes of its mutation phase. Inside the bench image, with
+the repository at `/strain` and the outputs at `/out`:
+
+    php /strain/bench/same-states.php /out/shared-t9-1 /out/fb-t9-1 /out/fbsteps-t9-1 /out/fbclass-t9-1
+    php -d memory_limit=-1 /strain/bench/same-run.php /out/baseline/unit-1 /out/unit-1
+    php /strain/bench/compare.php /out/bench-automations-t9-infection.json /out/fb-t9-1/strain.json /out/fb-t9-1/manifest.json
+    php /strain/bench/fallback-plan.php /out/fbsteps-t9-1 /out/fbclass-t9-1
+
+The measurement of 24. 12. 2026 (`docs/benchmarks/2026-12-klivo-cms.md`) ran with equivalent scripts that named its
+paths and configuration directly, and compared states with a Python script doing what `same-states.php` does. The
+committed copies were made generic afterwards and were checked for syntax only (`php -l`, `bash -n`), not run again.
+One difference from what ran: `settings.json` is now encoded with `JSON_UNESCAPED_SLASHES`, as `bin/strain` writes it.
 
 Since the mutation phase holds the mutants' states back while a check is open, the time "to the first result" of
 `phases.php` is the end of the last check, not the warm-up plus the first mutant.

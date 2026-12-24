@@ -936,7 +936,7 @@ ladilo pět oprav popsaných výše, a veřejné projekty z kap. 8 specifikace z
 | celá unit sada po levnějším záznamu (design 2026-12-22) | záznam 250 / 259 s (cíl ≤ 300 s splněn), do prvního výsledku 11,6 / 11,9 s (cíl ≤ 30 s splněn), celkem 837 / 849 s proti 1545 / 1576 s (dva běhy, 9 procesů); stavy a plán totožné s výchozím stavem, jediný rozdíl 46202915 na hraně limitu |
 | celá unit sada s kontrolou vynechaných testů (design 2026-12-23) | 8 kontrol (7 vynechaných testů + kontrola 0), všechny prošly, exit 0; do prvního výsledku 11,4 / 13,8 s (cíl ≤ 30 s splněn), celkem 831 / 865 s proti 837 / 849 s (dva jednotlivé běhy, 9 procesů); celkový čas jeden běh pod, jeden nad oběma běhy z 22. 12., úsporu ani zdražení nedokládá; jen fáze mutací nad záznamem výchozího stavu: body a plán totožné, jediný rozdíl stavu 852415 (`timeout` ve všech 4 bězích s kontrolami, `killed` v 5 předchozích; nejspíš důsledek rozvrhu, kdy rané pozice plánu běží vedle kontrol, neměřeno); otevřené: skupinové zdržení sousedních mutantů, potvrzení u 852415 |
 | celá unit sada s opakováním vypršených mutantů (design 2026-12-24) | jen fáze mutací nad záznamem výchozího stavu totožná bez `--ignore`; dva měřené běhy: stavy totožné s výchozím stavem i mezi sebou (body a plán liší jen denní doba projektu), 43 mutantů opakovaných a znovu vypršelých, 208 neopakovaných; opakování asi 104 / 99 s (vzorkovač), celkem 966 / 1021 s proti 831 / 865 s (dva jednotlivé běhy, 9 procesů; asi 20–73 s nárůstu mimo opakování nevysvětleno – běh 1 asi 20–35 s, běh 2 asi 58–73 s; přínos opakování neprokázán: stav prvního pokusu se neukládá, doložena jen dolní mez 0 / aspoň 3–4 / 0 změněných stavů) |
-| záložní běh `--fallback-all` na Automations (24. 12. 2026) | stavy totožné se sdíleným během u všech 2453 mutantů, shoda s Infection 100,00 %; **pomalejší než Infection**: medián 170,26 s (9 procesů) a 462,04 s (1 proces) proti 56,16 s a 131,18 s Infection z 22. 12. (3,03× a 3,52×, dnes při vyšší zátěži); `--fallback-record=class` zlevní záznam asi 4–8×, fázi mutací měřitelně ne; celá unit sada bez voleb: 0 testů v záložním běhu, stavy a plán totožné s výchozím stavem, 1041 s (jeden běh, první zabil OOM killer VM) |
+| záložní běh `--fallback-all` na Automations (24. 12. 2026) | stavy totožné se sdíleným během u všech 2453 mutantů, shoda s Infection 100,00 %; **pomalejší než Infection**: medián 170,26 s (9 procesů) a 462,04 s (1 proces) proti 56,16 s a 131,18 s Infection z 22. 12. (3,03× a 3,52×, dnes při vyšší zátěži); `--fallback-record=class` zlevní záznam 2,4–10× (tři dvojice běhů: 4,4×, 2,4×, 10,4×), fázi mutací měřitelně ne; celá unit sada bez voleb: 0 testů v záložním běhu, stavy a plán totožné s výchozím stavem, 1041 s (jeden běh, první zabil OOM killer VM) |
 
 ## Záložní běh: měření (24. 12. 2026)
 
@@ -954,6 +954,10 @@ týž sdílený běh na Automations (`bin/strain` bez voleb) trval 7,25 s (9 pro
 mediánům 3,53 s a 6,33 s z 22. 12. Všechny časy níže jsou proto pesimistické a mezi sebou srovnatelné jen hrubě.
 
 ### Jak se měřilo
+
+Skripty jsou od opravy 1 v `bench/` (`fallback-run.sh`, `rusage.php`, `same-states.php`, `fallback-plan.php`,
+postup v `bench/README.md`, „Measuring the fallback run“); měřilo se jejich ekvivalenty s pevnými cestami, zobecněné
+kopie jsou zkontrolované jen syntakticky, znovu nespuštěné.
 
 - **Celkové časy** (`fb-*`): `php -d memory_limit=-1 bin/strain --configuration=bench-automations.json5
   --threads=N --tmp-dir=/work/strain --log-json=… --no-progress --fallback-all`, tedy příkaz `bench/run.sh`
@@ -1011,9 +1015,11 @@ Rozpad fází (9 procesů; běhy 1–3 po sobě, 4–5 o hodinu později při ni
 
 Celé běhy `bin/strain`: CPU (u+s) 374,3 / 329,4 / 411,1 s při 9 procesech a 218,3 / 217,7 / 191,3 s při 1 procesu
 (sdílený běh 10,8 s a 9,8 s); `memory.peak` 349 / 310 / 320 MiB a 146 / 167 / 182 MiB (sdílený 172 a 102 MiB).
-Největší jednotlivý proces ve všech bězích 68,5–68,8 MiB (kompilace); v záznamu se záložním během 47,2–48,3 MiB,
-v mutacích 48,4–48,9 MiB (sdílený běh: 57,5 a 61,8 MiB). Paměť tedy není problém; záložní běh drží v kontejneru
-asi 2–4× víc paměti než sdílený, protože naráz žije až 9 procesů PHPUnit.
+Největší jednotlivý proces ve všech bězích 68,4–68,8 MiB (kompilace); v záznamu se záložním během 47,2–48,3 MiB,
+v mutacích 48,4–48,9 MiB (sdílený běh: 57,5 a 61,8 MiB). Paměť tedy není problém. Celé běhy `bin/strain` se záložním během mají `memory.peak` asi 1,8–2,0× sdíleného běhu
+(9 procesů: 310–349 proti 172 MiB) a 1,4–1,8× (1 proces: 146–182 proti 102 MiB); naráz žije až 9 procesů PHPUnit.
+Po krocích vychází poměr vyšší, 3,4–4,2× při 9 procesech (273–336 proti 80 MiB po mutacích), protože sdílený běh
+po krocích měl nižší vrchol (80 MiB) než sdílený běh `bin/strain` (172 MiB); proč, rozebrané není.
 
 Kam jde čas: záložní test se v záznamu zapíše časem celého svého procesu, při 9 procesech medián 0,78 s na test
 (součet 259 s za 299 testů); ve sdíleném záznamu výchozího stavu je to 0,13 s za celou sadu. Ve fázi mutací spustí každý ze 1369
@@ -1033,8 +1039,9 @@ záložního běhu. Proč je proces záložního běhu dražší než proces Inf
 | 9 procesů, 3 | 2,65 s | 5,75 s | 115,51 s | 123,91 s | 11,8 s | 286,7 s | 230 / 279 MiB | 8,7 → 7,0 |
 | 1 proces | 1,89 s | 7,62 s | 206,72 s | 216,23 s | 4,8 s | 131,1 s | 71 / 104 MiB | 6,9 → 3,8 |
 
-- **Záznam je s `class` asi 4–8× levnější**: střídavě měřené dvojice při 9 procesech 13,58 → 3,12 s a 13,71 →
-  5,75 s (CPU 38,7 → 8,5 s a 39,2 → 11,8 s), při 1 procesu 79,20 → 7,62 s (jeden běh každého, při různé zátěži).
+- **Záznam je s `class` levnější, 2,4–10× ve třech dvojicích**: střídavě měřené dvojice při 9 procesech 13,58 →
+  3,12 s (4,4×) a 13,71 → 5,75 s (2,4×), CPU 38,7 → 8,5 s (4,6×) a 39,2 → 11,8 s (3,3×); při 1 procesu 79,20 →
+  7,62 s (10,4×; jeden běh každého, při různé zátěži).
   Čítač PID: 307 nových PID v záznamu s `test` (299 testů), 71 s `class` (63 tříd).
 - **Fáze mutací se střídavým měřením neliší víc, než kolik dělá zátěž**: dvojice 88,15 / 95,23 s a 126,80 /
   115,51 s. První běh s `class` (80,46 s) a jediný s 1 procesem (206,72 s proti 390,14 s) běžely při nižší zátěži
