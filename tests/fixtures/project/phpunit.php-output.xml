@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Tests of Calc::add() and Calc::max(), as in phpunit.std-streams.xml, whose file and tests, with FIXTURE_PHP_OUTPUT=1,
-     make PHP and the process print on their own while the file is loaded and in a test: a notice under a project error
-     handler that declines it (so PHPUnit 10.5 to 12 install no handler of their own and PHP displays or logs it as
-     display_errors and log_errors say; PHPUnit 13 takes it), error_log() (stderr when no error_log is set), a write to
-     STDERR and a subprocess that writes to its stderr. OK on every major, exit 0. With FIXTURE_PHP_OUTPUT_END=fatal
-     (a fatal error), =exit (exit(3)) or =kill (SIGKILL to itself) testAdd ends the process in the mutate worker (its
-     first argument is "mutate"), that is in the warm-up of its parent, or with FIXTURE_PHP_OUTPUT_END_IN=record in the
-     record worker; with =exhaust it uses up every descriptor of the process there, so that the run cannot go on.
-     FIXTURE_PHP_OUTPUT_SHUTDOWN: see bootstrap-error-handler.php. -->
+<!-- Tests of Calc::add() and Calc::max(), as in phpunit.std-streams.xml. With FIXTURE_PHP_OUTPUT=1 the test file (while
+     it is loaded) and testAdd make PHP and the process print on their own: a notice under a project error handler that
+     declines it (so PHPUnit 10.5 to 12 install no handler of their own and PHP displays or logs it as display_errors and
+     log_errors say; PHPUnit 13 takes it), error_log() (stderr when no error_log is set), a write to STDERR and a
+     subprocess that writes to its stderr. OK on every major, exit 0.
+     FIXTURE_PHP_OUTPUT_END makes testAdd act in the worker FIXTURE_PHP_OUTPUT_END_IN names (its first argument: mutate,
+     the default, where testAdd first runs in the parent's warm-up; or record): =fatal ends the process with a fatal error
+     (memory exhausted), =exit with exit(3), =kill with SIGKILL to itself; =exhaust ends nothing itself but lowers the
+     limit of open files to 64 and opens /dev/null until no descriptor is left, so that the run cannot go on.
+     FIXTURE_PHP_OUTPUT_SHUTDOWN and the variables that go with it: see bootstrap-error-handler.php. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap-error-handler.php"
