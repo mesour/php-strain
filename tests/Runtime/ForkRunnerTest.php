@@ -678,15 +678,15 @@ final class ForkRunnerTest extends TestCase
         }
     }
 
-    /** An unsupported feature (exit 3) wins over a configuration PHPUnit warns about (exit 2). */
-    public function testUnsupportedFeatureWinsOverPhpunitWarningsInTheRecording(): void
+    /** A suite of PHPT tests only, which take no part, still fails the recording when PHPUnit warns about its configuration. */
+    public function testPhpunitWarningsFailTheRecordingOfASuiteOfExcludedTests(): void
     {
         unlink($this->cache . '/cache/recording.json');
         foreach (['phpunit.unsupported-trigger.xml', 'phpunit.unsupported-baseline.xml'] as $config) {
             [$code, $out, $err] = $this->worker(['record'], config: $config);
 
-            self::assertSame(3, $code, "$config:\n$out\n$err");
-            self::assertStringContainsString('the PHPT test', $err, $config);
+            self::assertSame(2, $code, "$config:\n$out\n$err");
+            self::assertStringContainsString('PHPUnit test runner warning', $err, $config);
             self::assertFileDoesNotExist($this->cache . '/cache/recording.json', $config);
         }
     }

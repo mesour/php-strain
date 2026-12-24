@@ -142,7 +142,8 @@ final class RunCommand
 
         $worker = [$bin . '/strain-worker'];
         $common = [$config->projectDir, $config->phpunitXml, $cacheDir];
-        [$code] = $this->exec([...$worker, 'record', ...$common], false);
+        // The fallback runs of the recording run --threads at a time.
+        [$code] = $this->exec([...$worker, 'record', ...$common, '--jobs=' . $threads], false);
         if ($code !== 0) {
             return $code === 3 ? 3 : 2;
         }

@@ -20,6 +20,11 @@ namespace Strain\Runtime;
  *   a fatal error in the code under test). Whether the mutant's code was reached is not known: the mutate variant
  *   reads M::$id and leaves no trace, so a failure the mutant did not cause (out of memory, say) is `failed` too.
  *
+ * In record mode the run also gives the mutants and probes its processes reached (the hit files), and which selected
+ * tests PHPUnit skipped or marked incomplete. PHPUnit 13 logs a test that #[Repeat] or #[Retry] runs more than once
+ * once per run ("… (repetition 1 of 3)", "… (attempt 2 of 3)"); such cases count as the one test, failed when one
+ * failed, its time the sum.
+ *
  * With no mutant, the two cases where PHPUnit ran no selected test differ: no JUnit log is a `tool-error`, as nothing
  * says which tests failed, while an empty suite of a selected class is `failed`, naming the class, as its tests did
  * not pass (a baseline failure the caller can name). With a mutant active, any before-class failure reads `failed`,
@@ -29,13 +34,23 @@ final class FallbackResult
 {
     /**
      * @param int $waitStatus the status of PHPUnit's process as pcntl_waitpid() gives it
-     * @return array{outcome: 'passed'|'failed'|'tool-error', message: string, tests: array<string, float>, hits: list<int>}
+     * @return array{outcome: 'passed'|'failed'|'tool-error', message: string, tests: array<string, float>, skipped: list<string>, hits: list<int>, probes: list<int>}
+     *         tests: the test ids of the JUnit log => seconds; skipped: those of them skipped or incomplete; hits and
+     *         probes: ascending
      */
     public static function read(FallbackJob $job, int $waitStatus): array
     {
-        $result = static fn (string $outcome, string $message, array $tests = [], array $hits = []): array
-            => ['outcome' => $outcome, 'message' => $message, 'tests' => $tests, 'hits' => $hits];
-        $toolError = static fn (string $message): array => $result('tool-error', "Fallback run: $message");
+        $hits = [];
+        $probes = [];
+        $skipped = [];
+        $result = static function (string $outcome, string $message, array $tests = []) use (&$hits, &$probes, &$skipped): array {
+            return ['outcome' => $outcome, 'message' => $message, 'tests' => $tests, 'skipped' => $skipped, 'hits' => $hits, 'probes' => $probes];
+        };
+        $toolError = static function (string $message) use ($result, &$hits, &$probes, &$skipped): array {
+            [$hits, $probes, $skipped] = [[], [], []];
+
+            return $result('tool-error', "Fallback run: $message");
+        };
 
         if (!pcntl_wifexited($waitStatus)) {
             return $toolError(pcntl_wifsignaled($waitStatus)
@@ -59,18 +74,24 @@ final class FallbackResult
             ));
         }
 
-        $hits = [];
+        // A hit file lists what the record variant wrote into M::$r: mutant N as N, probe P as -P.
         foreach ($job->mode === 'record' ? self::filesIn($job->outDir, 'hits.') : [] as $file) {
             $ids = json_decode((string) @file_get_contents($file), true);
             if (!is_array($ids) || !array_is_list($ids) || $ids !== array_filter($ids, 'is_int')) {
                 return $toolError("cannot read the hit file $file.");
             }
             foreach ($ids as $id) {
-                $hits[$id] = true;
+                if ($id > 0) {
+                    $hits[$id] = true;
+                } else {
+                    $probes[-$id] = true;
+                }
             }
         }
         $hits = array_keys($hits);
         sort($hits);
+        $probes = array_keys($probes);
+        sort($probes);
 
         $log = $job->outDir . '/junit.xml';
         if (!is_file($log)) {
@@ -80,7 +101,7 @@ final class FallbackResult
             // Only an active mutant can be blamed for it; with none, nothing says a test failed.
             return $job->mutant === 0
                 ? $toolError(sprintf('PHPUnit exited %d before writing its JUnit log, with no mutant active.', $exit))
-                : $result('failed', sprintf('PHPUnit exited %d before writing its JUnit log.', $exit), [], $hits);
+                : $result('failed', sprintf('PHPUnit exited %d before writing its JUnit log.', $exit));
         }
         $parsed = self::parseLog($log);
         if ($parsed === null) {
@@ -89,16 +110,28 @@ final class FallbackResult
         ['cases' => $cases, 'emptySuites' => $emptySuites] = $parsed;
 
         $tests = [];
+        $failedIds = [];
+        $skippedIds = [];
+        foreach ($cases as ['id' => $id, 'seconds' => $seconds, 'failed' => $caseFailed, 'skipped' => $caseSkipped]) {
+            // A run of a test #[Repeat] or #[Retry] runs more than once (PHPUnit 13).
+            $test = preg_replace('/ \((?:repetition|attempt) \d+ of \d+\)$/D', '', $id);
+            if ($test !== $id && !self::selected($job->tests, $id) && self::selected($job->tests, $test)) {
+                $id = $test;
+            }
+            $tests[$id] = ($tests[$id] ?? 0.0) + $seconds;
+            $failedIds[$id] = ($failedIds[$id] ?? false) || $caseFailed;
+            $skippedIds[$id] = ($skippedIds[$id] ?? true) && $caseSkipped;
+        }
         $failed = [];
         $unselected = [];
-        foreach ($cases as ['id' => $id, 'seconds' => $seconds, 'failed' => $caseFailed]) {
-            $tests[$id] = $seconds;
+        foreach (array_keys($tests) as $id) {
             if (!self::selected($job->tests, $id)) {
                 $unselected[] = $id;
-            } elseif ($caseFailed) {
+            } elseif ($failedIds[$id]) {
                 $failed[] = $id;
             }
         }
+        $skipped = array_keys(array_filter($skippedIds));
         $missing = self::missing($job->tests, array_keys($tests));
         $mismatch = sprintf(
             'selected tests did not run: expected %s; the JUnit log has %s.',
@@ -114,13 +147,13 @@ final class FallbackResult
                 return $toolError('PHPUnit exited 0 but the JUnit log has failed tests: ' . implode(', ', $failed) . '.');
             }
 
-            return $result('passed', '', $tests, $hits);
+            return $result('passed', '', $tests);
         }
         if ($unselected !== []) {
             return $toolError($mismatch);
         }
         if ($failed !== []) {
-            return $result('failed', 'Failed: ' . implode(', ', $failed) . '.', $tests, $hits);
+            return $result('failed', 'Failed: ' . implode(', ', $failed) . '.', $tests);
         }
         if ($missing !== []) {
             // A before-class method (setUpBeforeClass(), #[BeforeClass]) that throws: PHPUnit runs none of the class's
@@ -131,23 +164,23 @@ final class FallbackResult
                     'PHPUnit exited %d and ran no test of %s (a before-class method failed).',
                     $exit,
                     implode(', ', $classes),
-                ), $tests, $hits);
+                ), $tests);
             }
 
             return $toolError($mismatch);
         }
 
-        return $result('failed', sprintf('PHPUnit exited %d with every selected test passing in its JUnit log.', $exit), $tests, $hits);
+        return $result('failed', sprintf('PHPUnit exited %d with every selected test passing in its JUnit log.', $exit), $tests);
     }
 
     /**
      * The test cases of a JUnit log as PHPUnit 10.5 to 13.5 write it: <testcase name="method[ with data set …]"
-     * class="Class" time="seconds">, a failed one holding <failure> or <error>. A PHPT test case has no class: PHPT
-     * tests are not run by fallback runs. PHPUnit's events of isolated tests
-     * reach the logger in PHPUnit's own process, so they are in the log as well. A <testsuite> is named after its
-     * class (or "Class::method" for the data sets of a test); one that holds no <testcase> is listed in emptySuites.
+     * class="Class" time="seconds">, a failed one holding <failure> or <error>, a skipped or incomplete one <skipped>. A
+     * PHPT test case has no class: PHPT tests are not run by fallback runs. PHPUnit's events of isolated tests reach
+     * the logger in PHPUnit's own process, so they are in the log as well. A <testsuite> is named after its class (or
+     * "Class::method" for the data sets of a test); one that holds no <testcase> is listed in emptySuites.
      *
-     * @return array{cases: list<array{id: string, seconds: float, failed: bool}>, emptySuites: list<string>}|null
+     * @return array{cases: list<array{id: string, seconds: float, failed: bool, skipped: bool}>, emptySuites: list<string>}|null
      *         null = not a JUnit log
      */
     private static function parseLog(string $log): ?array
@@ -165,12 +198,14 @@ final class FallbackResult
                 return null;
             }
             $failed = false;
+            $skipped = false;
             foreach ($case->childNodes as $child) {
                 $failed = $failed || in_array($child->nodeName, ['failure', 'error'], true);
+                $skipped = $skipped || $child->nodeName === 'skipped';
             }
             // A test case PHPUnit did not see finish has no time.
             $time = $case->getAttribute('time');
-            $cases[] = ['id' => $class . '::' . $name, 'seconds' => is_numeric($time) ? (float) $time : 0.0, 'failed' => $failed];
+            $cases[] = ['id' => $class . '::' . $name, 'seconds' => is_numeric($time) ? (float) $time : 0.0, 'failed' => $failed, 'skipped' => $skipped];
         }
         $emptySuites = [];
         foreach ($document->getElementsByTagName('testsuite') as $suite) {

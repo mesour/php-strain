@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Strain\Tests\Runtime;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Strain\Tests\Support\FixturePhpunit;
 
@@ -108,6 +109,23 @@ final class PhpUnitAdapterTest extends TestCase
             return (new \ReflectionClass($e))->getShortName() . ': ' . $e->getMessage();
         }
         return 'built';
+        PHP;
+
+    /**
+     * Scenario body: builds, runs every class build() returns and returns what build() returned, the fallback and
+     * excluded tests, the outcome of every test that ran (test id => outcome) and the dependencies.
+     */
+    private const CLASSIFY = <<<'PHP'
+        $built = $adapter->build();
+        $ran = [];
+        foreach (array_keys($built) as $class) {
+            foreach ($run($class) as $event) {
+                if ($event[0] === 'end') {
+                    $ran[$event[1]] = $event[2];
+                }
+            }
+        }
+        return ['build' => $built, 'fallback' => $adapter->fallbackTests(), 'excluded' => $adapter->excludedTests(), 'ran' => $ran, 'depends' => $adapter->dependencies()];
         PHP;
 
     /**
@@ -360,16 +378,22 @@ final class PhpUnitAdapterTest extends TestCase
     }
 
     /**
-     * A suite php-strain refuses (exit 3) is refused even when PHPUnit would also warn about its configuration
-     * (exit 2): the refusal is what the user has to fix first.
+     * A suite of PHPT tests only, which take no part in mutation testing, fails as PHPUnit's run does when PHPUnit warns
+     * about its configuration.
      */
-    public function testUnsupportedFeatureWinsOverPhpunitWarningsAboutTheConfiguration(): void
+    public function testPhpunitWarningsAboutTheConfigurationFailASuiteOfExcludedTests(): void
     {
-        foreach (['phpunit.unsupported-trigger.xml', 'phpunit.unsupported-baseline.xml'] as $config) {
+        foreach ([
+            // PHPUnit 10.5 has no deprecation triggers: the element fails the validation of the configuration.
+            'phpunit.unsupported-trigger.xml' => FixturePhpunit::major() === 10
+                ? "Element 'deprecationTrigger': This element is not expected."
+                : 'Function Fixture\TestsDeprecationTrigger\undeclared cannot be configured as a deprecation trigger',
+            'phpunit.unsupported-baseline.xml' => 'baseline-missing.xml',
+        ] as $config => $warning) {
             $message = $this->scenario($config, self::BUILD_FAILURE);
 
-            self::assertStringStartsWith('UnsupportedSuite: ', $message, $config);
-            self::assertStringContainsString('the PHPT test', $message, $config);
+            self::assertStringStartsWith('BaselineFailed: Baseline tests failed: PHPUnit test runner warning: ', $message, $config);
+            self::assertStringContainsString($warning, $message, $config);
         }
     }
 
@@ -497,27 +521,121 @@ final class PhpUnitAdapterTest extends TestCase
 
     /**
      * #[RunClassInSeparateProcess] makes PHPUnit 10.5 to 12 run the class in a child process, which only PHPUnit's own
-     * runner provides: refused. PHPUnit 13 removed the attribute and runs the class in its process: built and run.
+     * runner provides: its tests are fallback tests. PHPUnit 13 removed the attribute and runs the class in its process:
+     * built and run.
      */
-    public function testRunClassInSeparateProcessIsRefusedWherePhpunitIsolatesTheClass(): void
+    public function testRunClassInSeparateProcessMakesFallbackTestsWherePhpunitIsolatesTheClass(): void
     {
-        $class = 'Fixture\TestsUnsupported\IsolatedClassTest';
+        $id = 'Fixture\TestsUnsupported\IsolatedClassTest::testAdd';
 
-        $result = $this->scenario('phpunit.isolated-class.xml', <<<PHP
-            try {
-                \$adapter->build();
-            } catch (\Strain\Runtime\UnsupportedSuite \$e) {
-                return \$e->features;
-            }
-            return \$run('$class');
-            PHP);
+        $result = $this->scenario('phpunit.isolated-class.xml', self::CLASSIFY);
 
+        if (FixturePhpunit::major() >= 13) {
+            self::assertSame([], $result['fallback']);
+            self::assertSame([$id => 'pass'], $result['ran']);
+        } else {
+            self::assertSame([$id => 'process isolation'], $result['fallback']);
+            self::assertSame([], $result['build']);
+            self::assertSame([], $result['ran']);
+        }
+    }
+
+    /**
+     * Tests PHPUnit runs in a process of its own (#[RunInSeparateProcess], #[RunTestsInSeparateProcesses],
+     * processIsolation="true") are fallback tests: build() leaves them out, so the shared process never runs them, and a
+     * class with none left is not built at all. The other tests of their class run as before.
+     *
+     * @return iterable<string, array{string, array<string, list<string>>, array<string, string>}>
+     */
+    public static function isolatedSuites(): iterable
+    {
+        $method = 'Fixture\TestsIsolation\MethodIsolationTest';
+        $class = 'Fixture\TestsIsolation\ClassIsolationTest';
+        $suite = 'Fixture\TestsIsolation\SuiteIsolationTest';
+
+        yield 'RunInSeparateProcess' => [
+            'phpunit.isolation-method.xml',
+            [$method => ["$method::testMax"]],
+            ["$method::testAddInItsOwnProcess" => 'process isolation'],
+        ];
+        yield 'RunTestsInSeparateProcesses' => [
+            'phpunit.isolation-class.xml',
+            [],
+            [
+                "$class::testAdd" => 'process isolation',
+                "$class::testMax with data set #0" => 'process isolation',
+                "$class::testMax with data set \"second is larger\"" => 'process isolation',
+            ],
+        ];
+        yield 'processIsolation' => [
+            'phpunit.isolation-suite.xml',
+            [],
+            ["$suite::testAdd" => 'process isolation', "$suite::testMax" => 'process isolation'],
+        ];
+    }
+
+    /**
+     * @param array<string, list<string>> $build
+     * @param array<string, string> $fallback
+     */
+    #[DataProvider('isolatedSuites')]
+    public function testIsolatedTestsAreFallbackTestsTheSharedProcessDoesNotRun(string $config, array $build, array $fallback): void
+    {
+        $result = $this->scenario($config, self::CLASSIFY);
+
+        self::assertSame($build, $result['build']);
+        self::assertSame($fallback, $result['fallback']);
+        self::assertSame([], $result['excluded']);
+        self::assertSame(array_fill_keys(array_merge(...array_values($build)), 'pass'), $result['ran']);
+    }
+
+    /**
+     * A test that depends on a fallback test is a fallback test too (in the shared process it would be skipped for its
+     * missing dependency); the dependencies of every test are known, a fallback test's included.
+     */
+    public function testATestThatDependsOnAFallbackTestIsAFallbackTest(): void
+    {
+        $record = 'Fixture\TestsFallbackRecord\RecordTest';
+        $mixed = 'Fixture\TestsFallbackRecord\MixedTest';
+
+        $result = $this->scenario('phpunit.fallback-record.xml', self::CLASSIFY);
+
+        self::assertSame([$mixed => ["$mixed::testMax"]], $result['build']);
         self::assertSame(
-            FixturePhpunit::major() >= 13
-                ? [['start', "$class::testAdd"], ['end', "$class::testAdd", 'pass']]
-                : ["the tests of $class, which run in a separate process"],
-            $result,
+            [
+                "$mixed::testAddAlone" => 'process isolation',
+                "$mixed::testDoubleAfterAdd" => 'depends on a fallback test',
+                "$mixed::testDoubleAfterMax" => 'process isolation',
+                "$record::testAdd" => 'process isolation',
+                "$record::testMax with data set #0" => 'process isolation',
+                "$record::testMax with data set \"second is larger\"" => 'process isolation',
+                "$record::testDouble" => 'process isolation',
+            ],
+            $result['fallback'],
         );
+        self::assertSame(["$mixed::testMax" => 'pass'], $result['ran']);
+        self::assertSame(
+            ["$mixed::testDoubleAfterAdd" => ["$mixed::testAddAlone"], "$mixed::testDoubleAfterMax" => ["$mixed::testMax"]],
+            $result['depends'],
+        );
+    }
+
+    /**
+     * A PHPT test takes no part in mutation testing (PHPUnit starts its process with -d auto_prepend_file=, so it cannot
+     * see a mutant, see FallbackRunTest): build() leaves it out, and excludedTests() names its file with the reason.
+     */
+    public function testPhptTestsAreExcluded(): void
+    {
+        $result = $this->scenario('phpunit.fallback-phpt.xml', self::CLASSIFY);
+
+        $add = 'Fixture\TestsFallbackPhpt\AddTest';
+        self::assertSame([$add => ["$add::testAdd"]], $result['build']);
+        self::assertSame([], $result['fallback']);
+        self::assertSame(
+            [dirname(__DIR__) . '/fixtures/project/tests-fallback/phpt/triple.phpt' => 'PHPT: runs in a process that cannot see mutants'],
+            $result['excluded'],
+        );
+        self::assertSame(["$add::testAdd" => 'pass'], $result['ran']);
     }
 
     /** PHPUnit 10 and 11 read a doc-comment @depends: the dependent test run alone is skipped, as in PHPUnit. */
@@ -728,24 +846,28 @@ final class PhpUnitAdapterTest extends TestCase
 
     /**
      * #[Repeat] and #[Retry] (PHPUnit 13) run a test more than once and decide by all its runs, which the adapter's
-     * one outcome per test cannot follow: refused, naming the attribute and the test. Older majors ignore the unknown
-     * attributes and run the test once, as the adapter then does (the retried test fails on its only attempt).
+     * one outcome per test cannot follow: fallback tests, with the attribute as the reason. Older majors ignore the
+     * unknown attributes and run the test once, as the adapter then does (the retried test fails on its only attempt).
      */
-    public function testRepeatAndRetryAreRefusedWherePhpunitHasThem(): void
+    public function testRepeatAndRetryMakeFallbackTestsWherePhpunitHasThem(): void
     {
         $repeat = 'Fixture\TestsRepeat\RepeatTest';
         $retry = 'Fixture\TestsRetry\RetryTest';
-        $body = static fn (string $class): string => str_replace("return 'built';", "return \$run('$class');", self::BUILD_FAILURE);
 
-        $repeated = $this->scenario('phpunit.repeat.xml', $body($repeat));
-        $retried = $this->scenario('phpunit.retry.xml', $body($retry));
+        $repeated = $this->scenario('phpunit.repeat.xml', self::CLASSIFY);
+        $retried = $this->scenario('phpunit.retry.xml', self::CLASSIFY);
 
         if (FixturePhpunit::major() >= 13) {
-            self::assertSame(self::unsupported("$repeat::testRepeated, which #[Repeat] runs more than once"), $repeated);
-            self::assertSame(self::unsupported("$retry::testPassesOnTheSecondAttempt, which #[Retry] runs again when it fails"), $retried);
+            self::assertSame(["$repeat::testRepeated" => '#[Repeat]'], $repeated['fallback']);
+            self::assertSame([$repeat => ["$repeat::testOnce"]], $repeated['build']);
+            self::assertSame(["$repeat::testOnce" => 'pass'], $repeated['ran']);
+            self::assertSame(["$retry::testPassesOnTheSecondAttempt" => '#[Retry]'], $retried['fallback']);
+            self::assertSame([], $retried['build']);
         } else {
-            self::assertSame(['testRepeated' => 'pass', 'testOnce' => 'pass'], self::endOutcomes($repeated, $repeat));
-            self::assertSame(['testPassesOnTheSecondAttempt' => 'fail'], self::endOutcomes($retried, $retry));
+            self::assertSame([], $repeated['fallback']);
+            self::assertSame(["$repeat::testRepeated" => 'pass', "$repeat::testOnce" => 'pass'], $repeated['ran']);
+            self::assertSame([], $retried['fallback']);
+            self::assertSame(["$retry::testPassesOnTheSecondAttempt" => 'fail'], $retried['ran']);
         }
     }
 
@@ -899,28 +1021,20 @@ final class PhpUnitAdapterTest extends TestCase
         );
     }
 
-    /** #[Repeat] and #[Retry] on a test with a data provider are refused on PHPUnit 13 too, naming each data set. */
-    public function testRepeatAndRetryOnDataProviderTestsAreRefusedWherePhpunitHasThem(): void
+    /** #[Repeat] and #[Retry] on a test with a data provider make each data set a fallback test on PHPUnit 13. */
+    public function testRepeatAndRetryOnDataProviderTestsMakeFallbackTestsWherePhpunitHasThem(): void
     {
         $class = 'Fixture\TestsRepeatProvider\RepeatProviderTest';
+        $ids = ["$class::testRepeated with data set \"one\"", "$class::testRepeated with data set \"two\"", "$class::testRetried with data set \"one\"", "$class::testRetried with data set \"two\""];
 
-        $result = $this->scenario('phpunit.repeat-provider.xml', str_replace("return 'built';", "return \$run('$class');", self::BUILD_FAILURE));
+        $result = $this->scenario('phpunit.repeat-provider.xml', self::CLASSIFY);
 
         if (FixturePhpunit::major() >= 13) {
-            self::assertSame(
-                self::unsupported(
-                    "$class::testRepeated with data set \"one\", which #[Repeat] runs more than once",
-                    "$class::testRepeated with data set \"two\", which #[Repeat] runs more than once",
-                    "$class::testRetried with data set \"one\", which #[Retry] runs again when it fails",
-                    "$class::testRetried with data set \"two\", which #[Retry] runs again when it fails",
-                ),
-                $result,
-            );
+            self::assertSame(array_combine($ids, ['#[Repeat]', '#[Repeat]', '#[Retry]', '#[Retry]']), $result['fallback']);
+            self::assertSame([], $result['build']);
         } else {
-            self::assertSame(
-                ['testRepeated with data set "one"' => 'pass', 'testRepeated with data set "two"' => 'pass', 'testRetried with data set "one"' => 'pass', 'testRetried with data set "two"' => 'pass'],
-                self::endOutcomes($result, $class),
-            );
+            self::assertSame([], $result['fallback']);
+            self::assertSame(array_fill_keys($ids, 'pass'), $result['ran']);
         }
     }
 

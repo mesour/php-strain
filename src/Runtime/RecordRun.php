@@ -8,6 +8,7 @@ namespace Strain\Runtime;
  * Runs the whole suite once over the record variants and notes, per test, which mutation points
  * and probes were reached and how long it took. Hits that happen between tests (data providers,
  * class-level hooks, loading) are not attributable to a test and are reported as outside points.
+ * The fallback tests, which build() leaves out, are recorded by FallbackRecord and added by merge().
  */
 final class RecordRun
 {
@@ -37,6 +38,28 @@ final class RecordRun
             . ' (a custom Composer vendor-dir is not supported).',
             rtrim($projectDir, '/'),
         );
+    }
+
+    /**
+     * The recording with the fallback tests (FallbackRecord::run()) and the excluded tests (PhpUnitAdapter::
+     * excludedTests()) added: a fallback test is an entry of `tests` like a shared one, with its reason in `fallback`,
+     * the excluded tests are under `excluded` (only when there are any). The outside points stay the shared run's.
+     *
+     * @param array{tests: array<string, array<string, mixed>>, classes: array<string, array{overheadMs: float}>, outsidePoints: list<int>} $recording
+     * @param array{tests: array<string, array<string, mixed>>, classes: array<string, array{overheadMs: float}>} $fallback
+     * @param array<string, string> $excluded test id or file => reason
+     * @return array<string, mixed>
+     */
+    public static function merge(array $recording, array $fallback, array $excluded): array
+    {
+        $recording['tests'] += $fallback['tests'];
+        // A class with shared tests keeps its overhead; the time of a fallback test includes its process's.
+        $recording['classes'] += $fallback['classes'];
+        if ($excluded !== []) {
+            $recording['excluded'] = $excluded;
+        }
+
+        return $recording;
     }
 
     /** True when opcache could serve a cached original instead of the replacement file. */

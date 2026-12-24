@@ -293,29 +293,28 @@ final class RecordRunTest extends TestCase
     }
 
     /**
-     * Tests in their own process and PHPT tests are not run the way PHPUnit runs them in the tool's process; they are
-     * named before anything runs instead of failing the baseline for no visible reason or being dropped.
+     * Tests in their own process (here every test, by processIsolation="true") are recorded in the fallback run, each
+     * named with its reason; a PHPT test takes no part, named with its reason too.
      */
-    public function testUnsupportedPhpunitFeaturesAreNamed(): void
+    public function testIsolatedAndPhptTestsAreRecordedWithTheirReasons(): void
     {
-        [$code, , $err] = $this->worker('phpunit.unsupported.xml');
+        $recording = $this->record('phpunit.unsupported.xml');
 
-        self::assertSame(3, $code, $err);
-        foreach ([
-            'processIsolation',
-            'Fixture\TestsUnsupported\IsolatedTest::testAddInItsOwnProcess',
-            'tests-unsupported/add.phpt',
-        ] as $named) {
-            self::assertStringContainsString($named, $err);
-        }
-        // PHPUnit 13 removed #[RunClassInSeparateProcess]: it runs that class in its own process, as any other class.
-        if (FixturePhpunit::major() >= 13) {
-            self::assertStringNotContainsString('IsolatedClassTest', $err);
-        } else {
-            self::assertStringContainsString('Fixture\TestsUnsupported\IsolatedClassTest', $err);
-        }
-        self::assertStringNotContainsString('IsolatedTest::testAdd,', $err);
-        self::assertFileDoesNotExist($this->cache . '/cache/recording.json');
+        $reasons = array_map(static fn (array $test): ?string => $test['fallback'] ?? null, $recording['tests']);
+        ksort($reasons);
+        self::assertSame(
+            [
+                'Fixture\TestsUnsupported\IsolatedClassTest::testAdd' => 'process isolation',
+                'Fixture\TestsUnsupported\IsolatedTest::testAdd' => 'process isolation',
+                'Fixture\TestsUnsupported\IsolatedTest::testAddInItsOwnProcess' => 'process isolation',
+            ],
+            $reasons,
+        );
+        self::assertSame($this->idsOnLine('return $a + $b;'), $recording['tests']['Fixture\TestsUnsupported\IsolatedTest::testAdd']['points']);
+        self::assertSame(
+            [self::root() . '/tests/fixtures/project/tests-unsupported/add.phpt' => 'PHPT: runs in a process that cannot see mutants'],
+            $recording['excluded'],
+        );
     }
 
     /**

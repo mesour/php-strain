@@ -51,14 +51,11 @@ use PHPUnit\Event\TestSuite\Skipped as SuiteSkipped;
 use PHPUnit\Event\TestSuite\SkippedSubscriber as SuiteSkippedSubscriber;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\TestSuite;
-use PHPUnit\Metadata\Parser\Registry as MetadataRegistry;
 use PHPUnit\Runner\Baseline\CannotLoadBaselineException;
 use PHPUnit\Runner\Baseline\Reader as BaselineReader;
 use PHPUnit\Runner\DeprecationCollector\Facade as DeprecationCollector;
 use PHPUnit\Runner\ErrorHandler;
-use PHPUnit\Runner\Phpt\TestCase as PhptTestCase;
 use PHPUnit\Runner\PhpConfiguration\PhpConfigurationChecker;
-use PHPUnit\Runner\PhptTestCase as LegacyPhptTestCase;
 use PHPUnit\Runner\TestSuiteSorter;
 use PHPUnit\Runner\Version;
 use PHPUnit\TestRunner\IssueFilter;
@@ -72,14 +69,17 @@ use PHPUnit\TextUI\Configuration\SourceFilter;
  * current process and runs chosen tests of one class (with its class-level fixtures), reporting each test through
  * callbacks.
  *
- * This and the SuiteFactory implementations are the only files that touch PHPUnit's internal API. It prints
- * nothing: output of tests, hooks, data providers, the bootstrap and the extensions is discarded. It holds no open
- * resources, so a process forked after build() can call runClass() on its own copy.
+ * This, the SuiteFactory implementations and FallbackTests are the only files that touch PHPUnit's internal API. It
+ * prints nothing: output of tests, hooks, data providers, the bootstrap and the extensions is discarded. It holds no
+ * open resources, so a process forked after build() can call runClass() on its own copy.
  *
  * The configuration's PHPUnit extensions are bootstrapped as PHPUnit bootstraps them and see the run's events: the
  * start events TextUI\TestRunner::run() emits before the first test come with the first build() of the process, the
  * end events with finish(). What they ask of PHPUnit's output (replaceOutput() and the like) changes nothing, as the
  * adapter prints no output of PHPUnit's; code coverage collection it cannot provide, see wholeSuiteFallbackReasons().
+ *
+ * Tests it cannot run as PHPUnit runs them it leaves out of build(): fallback tests (see fallbackTests()), which run
+ * through the project's own PHPUnit instead, and excluded tests (see excludedTests()), which take no part.
  */
 final class PhpUnitAdapter
 {
@@ -103,6 +103,12 @@ final class PhpUnitAdapter
 
     /** @var array<string, list<string>> */
     private array $dependencies = [];
+
+    /** @var array<string, string> see fallbackTests() */
+    private array $fallbackTests = [];
+
+    /** @var array<string, string> see excludedTests() */
+    private array $excludedTests = [];
 
     /** @var ?array{class: string, ids: array<string, string>, onStart: Closure, onEnd: Closure} state of the running runClass() */
     private ?array $run = null;
@@ -645,22 +651,19 @@ final class PhpUnitAdapter
      * Builds fresh test objects from the configuration, ordered and filtered as PHPUnit would. The first build() of
      * the process also starts the run: it emits the events TextUI\TestRunner::run() emits before the first test
      * (TestRunner\Started, TestSuite\Sorted where it sorts, TestRunner\ExecutionStarted), see SuiteFactory::order().
+     * The fallback and excluded tests are left out (see fallbackTests(), excludedTests()): runClass() never runs them,
+     * and a class with no other test is not in the result.
      *
      * @return array<class-string, list<string>> class => test ids in PHPUnit order
-     * @throws UnsupportedSuite when the suite needs process isolation, runs PHPT tests or has a reason in
-     *                          wholeSuiteFallbackReasons(), which only PHPUnit's own runner provides; also when building
-     *                          the suite fails while such a configuration-level refusal is already known
+     * @throws UnsupportedSuite when the suite has a reason in wholeSuiteFallbackReasons(); also when building the suite
+     *                          fails while such a reason is known
      * @throws BaselineFailed when PHPUnit warns about the configuration or the suite (an unreadable baseline, an
      *                        undeclared deprecation trigger, any test runner warning or deprecation emitted since the
      *                        last look, see runnerIssues()) and so fails every run; a refusal (UnsupportedSuite) wins
      */
     public function build(): array
     {
-        $unsupported = [];
-        if ($this->configuration->processIsolation()) {
-            $unsupported[] = 'processIsolation="true" in the PHPUnit configuration';
-        }
-        array_push($unsupported, ...$this->wholeSuiteFallbackReasons);
+        $unsupported = $this->wholeSuiteFallbackReasons;
 
         return self::silently(function () use ($unsupported): array {
             $configuration = $this->configuration;
@@ -693,13 +696,14 @@ final class PhpUnitAdapter
 
             $this->classSuites = [];
             $tests = [];
-            $this->collectClassSuites($suite, $tests, $unsupported);
+            $this->excludedTests = [];
+            $this->collectClassSuites($suite, $tests);
             if ($unsupported !== []) {
                 throw new UnsupportedSuite($unsupported);
             }
             $issues = $this->runnerIssues();
             // PHPUnit runs no test of an empty suite, which fails its run under failOnEmptyTestSuite.
-            if ($tests === [] && $this->failsOn['emptyTestSuite']) {
+            if ($tests === [] && $this->excludedTests === [] && $this->failsOn['emptyTestSuite']) {
                 $issues[] = 'No tests executed! (the configuration fails on an empty test suite)';
             }
             if ($issues !== []) {
@@ -707,13 +711,59 @@ final class PhpUnitAdapter
             }
 
             $this->dependencies = $this->resolveDependencies($tests);
+            $fallback = [];
+            foreach ($tests as $class => $cases) {
+                $fallback += FallbackTests::ofClass($class, $this->classSuites[$class], $cases, $configuration->processIsolation());
+            }
+            $order = array_merge(...array_values(array_map(array_keys(...), $tests)));
+            $this->fallbackTests = FallbackTests::withDependents($fallback, $order, $this->dependencies);
             $this->stoppedAtBuild = TestResultFacade::shouldStop();
 
-            return array_map(
-                static fn (array $cases): array => array_keys($cases),
-                $tests,
-            );
+            // Only the shared tests are left in the class suites; a class with none is dropped.
+            $shared = [];
+            foreach ($tests as $class => $cases) {
+                $keep = array_diff_key($cases, $this->fallbackTests);
+                if ($keep === []) {
+                    unset($this->classSuites[$class]);
+                    continue;
+                }
+                if (count($keep) < count($cases)) {
+                    self::narrow($this->classSuites[$class], $keep);
+                }
+                $shared[$class] = array_keys($keep);
+            }
+
+            return $shared;
         });
+    }
+
+    /**
+     * The tests of the last build() the shared process does not run: they run through the project's own PHPUnit, in a
+     * process of their own (a fallback run). Each with its reason, one of the FallbackTests constants: process
+     * isolation, #[Repeat] or #[Retry] on PHPUnit 13, or a dependency on such a test.
+     *
+     * @return array<string, string> test id => reason, in PHPUnit order
+     */
+    public function fallbackTests(): array
+    {
+        return $this->fallbackTests;
+    }
+
+    /**
+     * The tests of the last build() that take no part in mutation testing, by file, with the reason: PHPT tests
+     * (FallbackTests::PHPT).
+     *
+     * @return array<string, string> file => reason, in PHPUnit order
+     */
+    public function excludedTests(): array
+    {
+        return $this->excludedTests;
+    }
+
+    /** The major version of the project's PHPUnit. */
+    public function major(): int
+    {
+        return $this->major;
     }
 
     /**
@@ -1051,22 +1101,24 @@ final class PhpUnitAdapter
     }
 
     /**
+     * Collects the class suites into classSuites and their test cases into $tests, the PHPT tests into excludedTests.
+     *
      * @param array<class-string, array<string, TestCase>> $tests
-     * @param list<string> $unsupported receives the tests that cannot run in this process
      */
-    private function collectClassSuites(TestSuite $suite, array &$tests, array &$unsupported): void
+    private function collectClassSuites(TestSuite $suite, array &$tests): void
     {
         foreach ($suite as $test) {
             if (!$test instanceof TestSuite) {
-                // The class is Runner\PhptTestCase up to PHPUnit 11 and Runner\Phpt\TestCase from 12 (instanceof
-                // of a class that does not exist is false and loads nothing).
-                $unsupported[] = 'the PHPT test '
-                    . ($test instanceof PhptTestCase || $test instanceof LegacyPhptTestCase ? $test->getName() : $test::class);
+                $file = FallbackTests::phptFile($test);
+                if ($file === null) {
+                    throw new UnsupportedSuite([sprintf('the test %s, which is neither a test case nor a PHPT test', $test::class)]);
+                }
+                $this->excludedTests[$file] = FallbackTests::PHPT;
                 continue;
             }
 
             if (!$test->isForTestClass()) {
-                $this->collectClassSuites($test, $tests, $unsupported);
+                $this->collectClassSuites($test, $tests);
                 continue;
             }
 
@@ -1077,62 +1129,7 @@ final class PhpUnitAdapter
 
             $this->classSuites[$class] = $test;
             $tests[$class] = self::testCasesOf($test);
-            array_push($unsupported, ...self::isolatedTestsOf($class, $tests[$class]), ...self::iteratedTestsOf($test));
         }
-    }
-
-    /**
-     * Tests PHPUnit would run in a process of their own (#[RunInSeparateProcess],
-     * #[RunTestsInSeparateProcesses], #[RunClassInSeparateProcess] up to PHPUnit 12, or the annotations up to 11).
-     *
-     * @param class-string $class
-     * @param array<string, TestCase> $cases
-     * @return list<string>
-     */
-    private static function isolatedTestsOf(string $class, array $cases): array
-    {
-        $parser = MetadataRegistry::parser();
-        $forClass = $parser->forClass($class);
-        // PHPUnit 13 removed #[RunClassInSeparateProcess] and runs such a class in this process.
-        if ((method_exists($forClass, 'isRunClassInSeparateProcess') && $forClass->isRunClassInSeparateProcess()->isNotEmpty())
-            || $forClass->isRunTestsInSeparateProcesses()->isNotEmpty()) {
-            return ["the tests of $class, which run in a separate process"];
-        }
-
-        $isolated = [];
-        foreach ($cases as $id => $case) {
-            if ($parser->forMethod($class, $case->name())->isRunInSeparateProcess()->isNotEmpty()) {
-                $isolated[] = "$id, which runs in a separate process";
-            }
-        }
-
-        return $isolated;
-    }
-
-    /**
-     * Tests PHPUnit 13 runs more than once and decides by all their runs (#[Repeat], #[Retry]): a RepeatTestSuite or
-     * RetryTestSuite in place of the test. instanceof a class that does not exist (before 13) is false.
-     *
-     * @return list<string>
-     */
-    private static function iteratedTestsOf(TestSuite $suite): array
-    {
-        $iterated = [];
-        foreach ($suite as $test) {
-            $why = match (true) {
-                $test instanceof \PHPUnit\Framework\RepeatTestSuite => 'which #[Repeat] runs more than once',
-                $test instanceof \PHPUnit\Framework\RetryTestSuite => 'which #[Retry] runs again when it fails',
-                default => null,
-            };
-            if ($why !== null) {
-                $first = array_key_first(self::testCasesOf($test));
-                $iterated[] = ($first ?? $test->name()) . ", $why";
-            } elseif ($test instanceof TestSuite) {
-                array_push($iterated, ...self::iteratedTestsOf($test));
-            }
-        }
-
-        return $iterated;
     }
 
     /** @return array<string, TestCase> test id => test, in run order */

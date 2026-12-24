@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A PHPUnit test and a PHPT test, which php-strain excludes from mutation testing. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fallback-phpt">
+            <directory>tests-fallback/phpt</directory>
+            <directory suffix=".phpt">tests-fallback/phpt</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>

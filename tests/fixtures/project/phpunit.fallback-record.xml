@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tests with process isolation, for the fallback recording (tests/Runtime/FallbackRecordTest.php); phpunit.fallback-record-twin.xml has the same tests without it. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fallback-record">
+            <directory>tests-fallback/record/isolated</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>

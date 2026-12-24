@@ -46,10 +46,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   events once, at the end of the recording run and of the mutation phase's main process. Their requests to replace
   PHPUnit's output are ignored, as php-strain prints none of it.
 
+- Tests with process isolation (`processIsolation="true"`, `#[RunInSeparateProcess]`,
+  `#[RunTestsInSeparateProcesses]`, `#[RunClassInSeparateProcess]` up to PHPUnit 12), with `#[Repeat]` or
+  `#[Retry]` on PHPUnit 13, and tests that depend on them no longer refuse the suite when it is recorded. The
+  recording run runs each of them through the project's own PHPUnit in a process of its own, `--threads` at a time,
+  and `recording.json` names its reason (`fallback`).
+- PHPT tests no longer refuse the suite: they take no part in mutation testing, because PHPUnit starts their
+  processes with `-d auto_prepend_file=`. `recording.json` lists them under `excluded`, and a mutant only they reach
+  is `uncovered`.
+
 ### Known limitations
 
-- PHPT tests, process isolation and PHPUnit extensions that require code coverage collection are currently refused
-  (exit code 3); `#[Repeat]` and `#[Retry]` are refused on PHPUnit 13.
+- The mutation phase does not run fallback tests yet: a recording with tests that need process isolation, or
+  `#[Repeat]`/`#[Retry]` on PHPUnit 13, stops it with exit code 3 and the number of such tests by reason. PHPUnit
+  extensions that require code coverage collection are refused (exit code 3).
 - Some mutants cannot be written as switches and are reported as `unsupported`. `ArrayItem`, `Catch_`, `Finally_`
   and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
   unsupported in the measured project, and others are unsupported in some positions.

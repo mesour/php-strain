@@ -29,7 +29,7 @@ final class FallbackCommand
     /**
      * @param string $jobFile where the job was written (FallbackJob::toFile())
      * @param string $iniDir from prepareIniDir()
-     * @param int $major the PHPUnit major of the project; the options used are the same on every supported one
+     * @param int $major the PHPUnit major of the project; the options and the filter are the same on every supported one
      * @return array{argv: list<string>, env: array<string, string>} to be started from the project directory
      */
     public static function for(FallbackJob $job, string $jobFile, string $iniDir, int $major): array
@@ -44,7 +44,7 @@ final class FallbackCommand
             '--configuration',
             $job->phpunitXml,
             '--filter',
-            self::filter($job->tests),
+            FallbackTests::filter($job->tests, $major),
             '--log-junit',
             $job->outDir . '/junit.xml',
             // Nothing is written into the project: no result cache, no coverage report it may configure.
@@ -84,28 +84,5 @@ final class FallbackCommand
         }
 
         return $dir;
-    }
-
-    /**
-     * A regular expression PHPUnit uses as it is (it starts with a delimiter and compiles), matching the name PHPUnit
-     * filters by (Class::method, with " with data set …" for a data set) of exactly the selected tests.
-     *
-     * @param array<string, list<string>|null> $tests
-     */
-    private static function filter(array $tests): string
-    {
-        $alternatives = [];
-        foreach ($tests as $class => $ids) {
-            if ($ids === null) {
-                $alternatives[] = preg_quote($class . '::', '/') . '.*';
-                continue;
-            }
-            foreach ($ids as $id) {
-                $alternatives[] = preg_quote($id, '/') . '(?: with data set .*)?';
-            }
-        }
-
-        // An empty selection matches nothing.
-        return $alternatives === [] ? '/(?!)/' : '/^(?:' . implode('|', $alternatives) . ')$/sD';
     }
 }

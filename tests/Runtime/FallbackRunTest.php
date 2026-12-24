@@ -319,6 +319,77 @@ final class FallbackRunTest extends TestCase
         self::assertSame([$script, $prepend], $included);
     }
 
+    /**
+     * Review focus 4: names a filter could match more of than meant (data sets named with regular expression
+     * metacharacters, with "with data set" or "#" in them, a method name that is a prefix of another's, the same method
+     * name in two classes whose names are prefixes of each other). The filter selects exactly the given tests, as the
+     * JUnit log of the run shows.
+     *
+     * @return iterable<string, array{array<string, list<string>|null>, list<string>}> selection, the ids that run
+     */
+    public static function filterSelections(): iterable
+    {
+        $foo = 'Fixture\TestsFallbackFilter\FooTest';
+        $case = 'Fixture\TestsFallbackFilter\FooTestCase';
+        $sets = ['#0', '"a.b"', '"a+b"', '"(a)"', '"a|b"', '".*"', '"a/b"', '"x$"', '"#1"', '"say "hi""', '"with data set "a|b""'];
+        foreach ($sets as $set) {
+            $id = "$foo::testValue with data set $set";
+            yield "data set $set" => [[$foo => [$id]], [$id]];
+        }
+        $values = array_map(static fn (string $set): string => "$foo::testValue with data set $set", $sets);
+        yield 'two data sets' => [[$foo => [$values[4], $values[10]]], [$values[4], $values[10]]];
+        yield 'a method with its data sets' => [[$foo => ["$foo::testValue"]], $values];
+        yield 'a method whose name is a prefix of another' => [[$foo => ["$foo::testValueTwice"]], ["$foo::testValueTwice"]];
+        yield 'a method of the class whose name is a prefix of the other' => [[$foo => ["$foo::testSame"]], ["$foo::testSame"]];
+        yield 'the same method of the other class' => [[$case => ["$case::testSame"]], ["$case::testSame"]];
+        yield 'a whole class whose name is a prefix of another' => [[$foo => null], [...$values, "$foo::testValueTwice", "$foo::testSame"]];
+        yield 'tests of both classes' => [[$foo => [$values[0]], $case => ["$case::testValue"]], [$values[0], "$case::testValue"]];
+    }
+
+    /**
+     * @param array<string, list<string>|null> $tests
+     * @param list<string> $ran
+     */
+    #[DataProvider('filterSelections')]
+    public function testTheFilterRunsExactlyTheSelectedTests(array $tests, array $ran): void
+    {
+        $run = $this->fallback($this->job('mutate', 0, 'phpunit.fallback-filter.xml', $tests));
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        self::assertSame($ran, array_keys($run['result']['tests']));
+    }
+
+    /**
+     * Why PHPT tests take no part in mutation testing: PHPUnit starts the process of a PHPT test with
+     * -d auto_prepend_file= (Runner\PhptTestCase, Runner\PHPT\PhptTestCase, Runner\Phpt\TestCase), so the prepend file
+     * of the fallback run never runs there and the original sources do: the PHPT test passes with a mutant that the
+     * same test written for PHPUnit kills.
+     */
+    public function testAPhptTestPassesWithAMutantItsPhpunitTwinKills(): void
+    {
+        $mutant = $this->mutantOn('return $n * 3;', 'IncrementInteger', 'src-fallback/Subject.php');
+        $twin = 'Fixture\TestsFallbackPhptTwin\TripleTest';
+
+        self::assertSame('passed', $this->fallback($this->job('mutate', 0, 'phpunit.fallback-phpt-twin.xml', [$twin => null]))['result']['outcome']);
+        $killed = $this->fallback($this->job('mutate', $mutant, 'phpunit.fallback-phpt-twin.xml', [$twin => null]));
+        self::assertSame('failed', $killed['result']['outcome'], $killed['diagnostics']);
+
+        // The PHPT test alone, with no filter: a filter selects test methods only.
+        $withoutFilter = static function (array $argv): array {
+            $at = array_search('--filter', $argv, true);
+            array_splice($argv, $at, 2);
+
+            return $argv;
+        };
+        $phpt = $this->fallback($this->job('mutate', $mutant, 'phpunit.fallback-phpt-only.xml', []), editArgv: $withoutFilter);
+        self::assertSame(0, $phpt['exit'], $phpt['diagnostics']);
+        $log = (string) file_get_contents($phpt['outDir'] . '/junit.xml');
+        self::assertStringContainsString('name="triple.phpt"', $log);
+        self::assertStringNotContainsString('<failure', $log);
+        // Only PHPUnit's own process ran the prepend file.
+        self::assertCount(1, glob($phpt['outDir'] . '/started.*'), $phpt['diagnostics']);
+    }
+
     public function testTheJobSurvivesItsFile(): void
     {
         $job = new FallbackJob('record', 7, '/m.json', '/out', '/p', '/p/phpunit.xml', ['A\B' => ['A\B::t'], 'C' => null], '/pre.php');
@@ -429,14 +500,65 @@ final class FallbackRunTest extends TestCase
         self::assertSame([], FallbackResult::read(new FallbackJob('mutate', 1, '/m.json', $outDir, '/p', '/p/x.xml', ['T' => null], ''), 0)['hits']);
     }
 
-    /** Compiles the fixture's src-isolation/Isolation.php and src/Calc.php into <tmp>/cache, once per test. */
+    /** A hit file holds the probes as negative numbers; a skipped or incomplete test is named. */
+    public function testProbesComeFromTheHitFilesAndSkippedTestsAreNamed(): void
+    {
+        $outDir = $this->tmp . '/left';
+        mkdir($outDir);
+        touch("$outDir/started.1");
+        file_put_contents("$outDir/hits.1.json", '[5, -2, 3]');
+        file_put_contents("$outDir/hits.2.json", '[-7, 3, -2]');
+        file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T"><testcase name="testA" class="T" time="0.25"/>'
+            . '<testcase name="testB" class="T" time="0.1"><skipped/></testcase></testsuite></testsuites>');
+        $job = new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA', 'T::testB']], '');
+
+        $result = FallbackResult::read($job, 0);
+
+        self::assertSame('passed', $result['outcome'], $result['message']);
+        self::assertSame([3, 5], $result['hits']);
+        self::assertSame([2, 7], $result['probes']);
+        self::assertSame(['T::testB'], $result['skipped']);
+    }
+
+    /**
+     * PHPUnit 13 logs each run of a test #[Repeat] or #[Retry] runs more than once ("(repetition 1 of 2)", "(attempt 2
+     * of 3)"): one test, failed when a run failed, its time the sum. A name like that of a test that was not selected
+     * stays a test that was not selected.
+     */
+    public function testTheRunsOfARepeatedOrRetriedTestAreOneTest(): void
+    {
+        $outDir = $this->tmp . '/left';
+        mkdir($outDir);
+        touch("$outDir/started.1");
+        file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T">'
+            . '<testcase name="testA with data set &quot;x&quot; (repetition 1 of 2)" class="T" time="0.25"/>'
+            . '<testcase name="testA with data set &quot;x&quot; (repetition 2 of 2)" class="T" time="0.5"/>'
+            . '<testcase name="testB (attempt 2 of 3)" class="T" time="0.125"/></testsuite></testsuites>');
+        $job = new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA with data set "x"', 'T::testB']], '');
+
+        $result = FallbackResult::read($job, 0);
+        self::assertSame('passed', $result['outcome'], $result['message']);
+        self::assertSame(['T::testA with data set "x"' => 0.75, 'T::testB' => 0.125], $result['tests']);
+
+        file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T">'
+            . '<testcase name="testA (repetition 1 of 2)" class="T" time="0.25"/>'
+            . '<testcase name="testA (repetition 2 of 2)" class="T" time="0.5"><failure type="x">no</failure></testcase></testsuite></testsuites>');
+        $result = FallbackResult::read(new FallbackJob('mutate', 1, '/m.json', $outDir, '/p', '/p/x.xml', ['T' => ['T::testA']], ''), 1 << 8);
+        self::assertSame('failed', $result['outcome'], $result['message']);
+        self::assertSame('Failed: T::testA.', $result['message']);
+
+        $result = FallbackResult::read(new FallbackJob('mutate', 1, '/m.json', $outDir, '/p', '/p/x.xml', ['T' => ['T::testC']], ''), 1 << 8);
+        self::assertSame('tool-error', $result['outcome'], $result['message']);
+    }
+
+    /** Compiles the fixture's src-isolation/Isolation.php, src/Calc.php and src-fallback/Subject.php into <tmp>/cache, once per test. */
     private function compile(): void
     {
         if ($this->mutants !== []) {
             return;
         }
         $project = self::project();
-        file_put_contents($this->tmp . '/sources.txt', "$project/src-isolation/Isolation.php\n$project/src/Calc.php\n");
+        file_put_contents($this->tmp . '/sources.txt', "$project/src-isolation/Isolation.php\n$project/src/Calc.php\n$project/src-fallback/Subject.php\n");
         file_put_contents($this->tmp . '/settings.json', '{"@default": true}');
         [$code, $out, $err] = self::php([
             self::root() . '/bin/strain-compile', $this->tmp . '/cache', $this->tmp . '/sources.txt', $this->tmp . '/settings.json',

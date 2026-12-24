@@ -236,7 +236,7 @@ Infection's other options do not exist here. There is no `--git-diff-filter` or 
 | 0 | the run finished and no minimum was missed |
 | 1 | the MSI or the covered code MSI is below the required minimum, or `--check-warm` found differences. The summary and the JSON report are still written |
 | 2 | the tests failed with no mutant active (`Baseline tests failed:` and the tests), a check of left-out tests failed, or a step of the tool failed. No scores are reported |
-| 3 | a missing extension, an invalid configuration file or command line, no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused feature of the suite (see below), or a work directory or report file that cannot be written |
+| 3 | a missing extension, an invalid configuration file or command line, no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused feature of the suite (see below), fallback tests in the recording, which the mutation phase does not run yet (see below), or a work directory or report file that cannot be written |
 
 ## Reading the output
 
@@ -373,24 +373,39 @@ whole suite, because Infection never finished:
 
 ## What is refused or handled specially, per PHPUnit version
 
-php-strain runs the tests inside its own process. It refuses the features it cannot run the way PHPUnit runs
-them: the run stops with exit code 3 before any mutant runs and lists every refused feature, for example:
+php-strain runs the tests inside its own process. Tests it cannot run there the way PHPUnit runs them are
+*fallback tests*: the recording run runs them through the project's own `vendor/bin/phpunit`, each in a new process
+over the compiled sources, and notes what they reach. Running their mutants that way is the next step and not
+implemented yet: for now the mutation phase stops with exit code 3 when the recording has fallback tests, before
+any mutant runs, and counts them by reason, for example:
 
 ```
-The test suite uses PHPUnit features php-strain does not support: processIsolation="true" in the PHPUnit configuration. Leave them out of the PHPUnit configuration used for mutation testing.
+The recording has 1 test that runs in a separate PHPUnit process (process isolation: 1): fallback tests are recorded but not yet run in the mutation phase, so their mutants cannot be decided yet.
 ```
+
+PHPT tests take no part in mutation testing: PHPUnit starts the process of a PHPT test with
+`-d auto_prepend_file=`, so it cannot be made to run the compiled sources, and it would pass with any mutant. They
+are not run; `recording.json` lists them under `excluded` with that reason, and a mutant only they reach is
+`uncovered`. A suite with an extension that requires code coverage collection is still refused with exit code 3
+when the recording run starts (see below).
 
 | | 10.5 | 11.5 | 12 | 13.5+ |
 |---|---|---|---|---|
-| PHPT tests | refused | refused | refused | refused |
+| PHPT tests | excluded | excluded | excluded | excluded |
 | PHPUnit extensions (`<extensions>`, a PHAR extension directory) | run in process | run in process | run in process | run in process |
 | an extension that requires code coverage collection | refused | refused | refused | refused |
-| `processIsolation="true"`, `#[RunInSeparateProcess]`, `#[RunTestsInSeparateProcesses]` (and the annotations up to 11) | refused | refused | refused | refused |
-| `#[RunClassInSeparateProcess]` | refused | refused | refused | runs in process, as PHPUnit 13 does |
-| `#[Repeat]`, `#[Retry]` | ignored, as PHPUnit 10–12 ignore them | ignored | ignored | refused (each data set is named) |
+| `processIsolation="true"`, `#[RunInSeparateProcess]`, `#[RunTestsInSeparateProcesses]` (and the annotations up to 11) | fallback | fallback | fallback | fallback |
+| `#[RunClassInSeparateProcess]` | fallback | fallback | fallback | runs in process, as PHPUnit 13 does |
+| `#[Repeat]`, `#[Retry]` | ignored, as PHPUnit 10–12 ignore them | ignored | ignored | fallback (each data set is a test) |
+| a test that depends on a fallback test (`#[Depends]`) | fallback | fallback | fallback | fallback |
 
-Refusing PHPT tests, process isolation and extensions that require code coverage collection is a current
-limitation. Lifting it is planned and not implemented yet.
+Each fallback test has its entry in `recording.json` like any other test, with its reason under `fallback`
+(`process isolation`, `#[Repeat]`, `#[Retry]`, `depends on a fallback test`). The recording run starts one PHPUnit
+process per fallback test (each data set is a test), `--threads` of them at a time, after the other tests; a
+fallback test runs together with the tests it depends on. Everything such a process reaches counts for its test,
+also what its bootstrap and data providers reach, as the process ran for that test alone; the time of the test is
+the time of its whole process, PHP's and PHPUnit's start included. A fallback test that fails with no mutant active
+fails the recording run with exit code 2, as any other test does.
 
 PHPUnit extensions are bootstrapped as PHPUnit bootstraps them, with their parameters, after the bootstrap scripts
 (on PHPUnit 10.5, as there, also after the test suite is loaded, so a test file cannot use what an extension
@@ -458,8 +473,11 @@ exit code 2. Some cases where this matters:
   functions and polyfills (for example `thecodingmachine/safe` and the Symfony polyfills) are visible to the
   project's tests, as with any development tool installed in the same `vendor/`. Running the tool from a separate
   clone avoids both.
-- **Refused suites.** PHPT tests, process isolation and PHPUnit extensions that require code coverage collection
-  are currently refused, as is `#[Repeat]`/`#[Retry]` on PHPUnit 13. See the table above.
+- **Fallback tests are not run in the mutation phase yet.** Tests with process isolation, and on PHPUnit 13 with
+  `#[Repeat]`/`#[Retry]`, are recorded in a separate PHPUnit process each, but the mutation phase stops with exit
+  code 3 when the recording has any. Suites with PHPUnit extensions that require code coverage collection are
+  refused. See the table above.
+- **PHPT tests are excluded.** They are not run, and a mutant only they reach is `uncovered`.
 - **Code outside of tests.** Mutants in code that runs only while files load, in data providers or in class-level
   hooks are `out-of-reach`: they are not run and not counted.
 - **Some mutants are `unsupported`**, see above. Infection counts them, so its scores can be lower or higher than
