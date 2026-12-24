@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Strain\Tests\Cli;
 
 use PHPUnit\Framework\TestCase;
-use Strain\Tests\Support\FixturePhpunit;
 
 /**
  * Deciding mutants with fallback tests: bin/strain-worker records and mutates phpunit.fallback-mutate.xml, a suite of
@@ -260,6 +259,34 @@ final class FallbackRunTest extends TestCase
         self::assertSame([1, 'timeout', 'deadline', true], [$first['attempt'], $first['state'], $first['endedBy'], $first['queued']]);
         self::assertLessThan($first['limit'], $first['recorded']);
         self::assertSame([2, 'killed', false, 0], [$second['attempt'], $second['state'], $second['queued'], $second['alive']]);
+    }
+
+    /**
+     * (h) A mutant whose shared tests timed out while other children ran and passed on their re-run goes on to its
+     * fallback classes, alone; their runs are their first, and the trace counts them as first attempts.
+     */
+    public function testTheFallbackClassesAfterARerunOfTheSharedTestsAreTracedAsFirstAttempts(): void
+    {
+        $this->record();
+        $lessThan = $this->mutantOn('return $n < 0;', 'LessThan');
+        $trace = $this->tmp . '/trace.jsonl';
+
+        $results = $this->mutate(['--jobs=2', '--timeout=4'], [
+            'FIXTURE_FALLBACK_DIR' => $this->tmp . '/hooks',
+            'FIXTURE_FALLBACK_MODE' => 'once',
+            'FIXTURE_FALLBACK_TEST' => 'SharedTest::testIsNegative',
+            'FIXTURE_FALLBACK_IDS' => (string) $lessThan,
+            'STRAIN_TRACE' => $trace,
+        ]);
+
+        self::assertSame($this->expected(), $results);
+        $lines = array_values(array_filter(self::traceOf($trace), static fn (array $line): bool => $line['id'] === $lessThan));
+        $shared = array_values(array_filter($lines, static fn (array $line): bool => $line['kind'] === 'shared'));
+        self::assertSame([[1, 'timeout', true], [2, 'escaped', false]], array_map(static fn (array $line): array => [$line['attempt'], $line['state'], $line['queued']], $shared));
+        $fallback = array_values(array_filter($lines, static fn (array $line): bool => $line['kind'] === 'fallback'));
+        self::assertNotSame([], $fallback);
+        self::assertSame(array_fill(0, count($fallback), 1), array_column($fallback, 'attempt'), json_encode($fallback, JSON_THROW_ON_ERROR));
+        self::assertSame('killed', end($fallback)['state']);
     }
 
     /**

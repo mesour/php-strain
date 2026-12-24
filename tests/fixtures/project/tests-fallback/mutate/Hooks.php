@@ -12,7 +12,8 @@ namespace Fixture\TestsFallbackMutate;
  *   `fallback.<mutant>.<Class>::<method>` (the class without its namespace);
  * - FIXTURE_FALLBACK_KILL set: SharedTest::testAdd ends its process with SIGKILL;
  * - the test FIXTURE_FALLBACK_TEST (<Class>::<method>), for the mutants FIXTURE_FALLBACK_IDS (comma-separated), acts by
- *   FIXTURE_FALLBACK_MODE: `once` sleeps 120 s on its first run for the mutant and runs normally on the next; `hang`
+ *   FIXTURE_FALLBACK_MODE: `once` sleeps 120 s on its first run for the mutant and runs normally on the next (a shared
+ *   test too); `hang`
  *   starts a background process (sleep 120), writes `session.<pid>` ({"pid", "sid", "background"}) and sleeps 120 s;
  *   `signal` sends the signal FIXTURE_FALLBACK_SIGNAL (a number) to the leader of its session, PHPUnit's own process of
  *   the fallback run, and sleeps 120 s;
@@ -31,6 +32,13 @@ final class Hooks
         file_put_contents(sprintf('%s/shared.%d', $dir, \Strain\Runtime\M::$id), getmypid() . "\n", FILE_APPEND | LOCK_EX);
         if ($method === 'SharedTest::testAdd' && getenv('FIXTURE_FALLBACK_KILL') !== false) {
             posix_kill(getmypid(), SIGKILL);
+        }
+        $once = sprintf('%s/once.%d.%s', $dir, \Strain\Runtime\M::$id, $method);
+        if (getenv('FIXTURE_FALLBACK_MODE') === 'once' && $method === getenv('FIXTURE_FALLBACK_TEST')
+            && in_array(\Strain\Runtime\M::$id, array_map('intval', explode(',', (string) getenv('FIXTURE_FALLBACK_IDS'))), true)
+            && !file_exists($once)) {
+            touch($once);
+            sleep(120);
         }
     }
 

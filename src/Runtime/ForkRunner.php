@@ -34,8 +34,9 @@ use RuntimeException;
  * tests alone were recorded as longer than its timeout, or one without a recorded time, is never re-run.
  *
  * A measurement aid, not a feature: when the environment variable STRAIN_TRACE names a file, the parent appends one
- * JSON line for every first attempt of a mutant that timed out, every re-run, and every other first attempt that took
- * longer than its timeout (see trace()). Children never write it, and a failure to write it is ignored.
+ * JSON line for every fallback run of a mutant, every re-run, every first attempt of a mutant's shared tests that timed
+ * out, and every other one that took longer than its timeout (see trace()). Children never write it, and a failure to
+ * write it is ignored.
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
  * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; a
@@ -226,7 +227,7 @@ final class ForkRunner
             // A stage of a mutant: null = its shared tests, n = its fallback class n.
             $stages = []; // [mutant id, fallback class] waiting for a slot, after the shared tests let the mutant escape
             $reruns = []; // [mutant id, stage] timed out, waiting to run again alone, in the order they timed out
-            $rerun = []; // mutant id => true once its re-run started
+            $rerun = []; // mutant id => the stage re-run (-1: its shared tests) once its re-run started
             $held = []; // mutant id => its final state, not reported while a check is open
             while ($queued !== [] || $next < count($order) || $stages !== [] || $this->live !== [] || $reruns !== []) {
                 while ($queued !== [] && count($this->live) < $this->jobs && $this->liveChecks() < $checkJobs) {
@@ -247,7 +248,8 @@ final class ForkRunner
                 // Alone: nothing is left to start before it and no child is alive beside it.
                 if ($reruns !== [] && $queued === [] && $next === count($order) && $stages === [] && $this->live === []) {
                     [$id, $stage] = array_shift($reruns);
-                    $rerun[$id] = true;
+                    // The stages after the re-run one go on this way too, alone.
+                    $rerun[$id] ??= $stage ?? -1;
                     $stage === null ? $this->spawn($planned[$id]) : $this->spawnFallback($planned[$id], $stage);
                 }
 
@@ -267,7 +269,8 @@ final class ForkRunner
                         $then = $state === 'escaped' ? ($stage === null ? 0 : $stage + 1) : null;
                         $then = $then !== null && isset($mutant['fallback'][$then]) ? $then : null;
                         if ($this->trace !== null) {
-                            $this->trace($mutant, $stage, isset($rerun[$id]) ? 2 : 1, $state, $queue);
+                            // The stages after a re-run one run for the first time.
+                            $this->trace($mutant, $stage, ($rerun[$id] ?? null) === ($stage ?? -1) ? 2 : 1, $state, $queue);
                         }
                         if ($queue) {
                             $reruns[] = [$id, $stage];
@@ -432,8 +435,9 @@ final class ForkRunner
 
     /**
      * Appends one JSON line to the STRAIN_TRACE file for a mutant's child that was just reaped, when it is a fallback run,
-     * a re-run (attempt 2), a first attempt that timed out, or a first attempt that ended otherwise but took longer than
-     * its timeout (one an exact limit would turn into a timeout). Fields: id, kind (shared: a forked child; fallback: a
+     * a re-run (attempt 2: the stage that timed out, run again; the stages after it are first attempts), a first attempt
+     * that timed out, or a first attempt that ended otherwise but took longer than its timeout (one an exact limit would
+     * turn into a timeout). Fields: id, kind (shared: a forked child; fallback: a
      * fallback run, followed by class, the class of its fallback tests), attempt, state (of the stage), limit (the plan's
      * timeout of the stage), recorded (when the plan has it), wall (seconds from fork to reap), cpu (user + system seconds
      * of the child; of a fallback run, PHPUnit's process with the children it waited for),
