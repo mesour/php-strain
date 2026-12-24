@@ -73,7 +73,10 @@ final class NullCheckTest extends TestCase
             }
             usleep(10_000);
         }
-        file_put_contents($dir . '/seen', (string) $expected);
+        // Written whole or not at all: a second check may be killed right here, when the first one's failure ends the run.
+        $partial = sprintf('%s/seen.%d', $dir, getmypid());
+        file_put_contents($partial, (string) $expected);
+        rename($partial, $dir . '/seen');
         if ($mode === 'wait-fail') {
             throw new \RuntimeException('fails after the mutants finished');
         }
