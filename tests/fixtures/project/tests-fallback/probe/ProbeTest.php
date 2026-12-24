@@ -9,9 +9,15 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
-// The data provider runs the line of pick() but not its comparison, outside of any test; one test runs in a process of its own.
+// The data provider runs the line of pick() but not its comparison, outside of any test, and setUpBeforeClass() that of
+// hooked(); one test runs in a process of its own.
 final class ProbeTest extends TestCase
 {
+    public static function setUpBeforeClass(): void
+    {
+        (new ProbeSubject())->hooked(true, 0);
+    }
+
     /** @return iterable<array-key, array{bool}> */
     public static function values(): iterable
     {

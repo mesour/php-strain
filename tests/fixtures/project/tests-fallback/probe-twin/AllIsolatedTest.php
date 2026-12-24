@@ -8,9 +8,15 @@ use Fixture\Fallback\ProbeSubject;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-// The data provider reaches later() outside of any test; tests-fallback/probe/AllIsolatedTest.php without process isolation.
+// The data provider reaches later() outside of any test, setUpBeforeClass() the line of hookedAlone() but not its
+// comparison; tests-fallback/probe/AllIsolatedTest.php without process isolation.
 final class AllIsolatedTest extends TestCase
 {
+    public static function setUpBeforeClass(): void
+    {
+        (new ProbeSubject())->hookedAlone(true, 0);
+    }
+
     /** @return iterable<array-key, array{int}> */
     public static function values(): iterable
     {

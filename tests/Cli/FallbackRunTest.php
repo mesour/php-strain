@@ -363,34 +363,48 @@ final class FallbackRunTest extends TestCase
     }
 
     /**
-     * A probe that only the bootstrap or a data provider hits counts for no test, also when a test runs in a fallback run:
-     * its process runs both again, but what they reach is left out of what the run's tests reached, probes as points. So
-     * a mutant on such a line that no test reaches is uncovered, as in the same suite without process isolation, not
-     * escaped. phpunit.fallback-probe.xml, with --fallback-all too, against phpunit.fallback-probe-twin.xml. A mutant
-     * that only the data provider of a class whose tests all run in fallback runs reaches stays out-of-reach too: the
-     * shared process builds the whole suite, so it runs that provider as well.
+     * A probe that only the bootstrap, a data provider or a class-level hook run in the shared process hits counts for no
+     * test, also when a test runs in a fallback run: its process runs them again, but what they reach is left out of
+     * what the run's tests reached, probes as points. So a mutant on such a line that no test reaches is uncovered, as in
+     * the same suite without process isolation, not escaped. phpunit.fallback-probe.xml against
+     * phpunit.fallback-probe-twin.xml. A mutant that only the data provider of a class whose tests all run in fallback
+     * runs reaches stays out-of-reach too: the shared process builds the whole suite, so it runs that provider as well.
+     *
+     * The setUpBeforeClass() of such a class (AllIsolatedTest; with --fallback-all, ProbeTest's too) runs in its
+     * fallback runs only, so what it reaches counts for its tests there (see the README's known limitations): the
+     * mutants on its line, out-of-reach or uncovered in the twin, are run and escape.
      */
-    public function testAProbeOnlyTheBootstrapOrADataProviderHitsCountsForNoFallbackTest(): void
+    public function testAProbeOnlyCodeOutsideOfTestsHitsCountsForNoFallbackTest(): void
     {
         $source = self::project() . '/src-fallback/ProbeSubject.php';
         $this->compile($source);
         $this->record([], 'phpunit.fallback-probe-twin.xml');
         $twin = $this->mutate(['--jobs=2'], config: 'phpunit.fallback-probe-twin.xml');
-        foreach (['return $first || $n > 1;', 'return $first && $n > 2;'] as $needle) {
+        foreach (['return $first || $n > 1;', 'return $first && $n > 2;', 'return $first || $n > 3;', 'return $first || $n > 4;'] as $needle) {
             foreach (['GreaterThan', 'GreaterThanNegotiation'] as $mutator) {
                 self::assertSame('uncovered', $twin[$this->mutantOn($needle, $mutator, $source)], "$needle $mutator");
             }
+            self::assertSame('out-of-reach', $twin[$this->mutantOn($needle, str_contains($needle, '&&') ? 'LogicalAnd' : 'LogicalOr', $source)], $needle);
         }
         self::assertSame('killed', $twin[$this->mutantOn('return $a + $b;', 'Plus', $source)]);
         foreach (['DecrementInteger', 'IncrementInteger', 'Plus'] as $mutator) {
             self::assertSame('out-of-reach', $twin[$this->mutantOn('return $n + 7;', $mutator, $source)], $mutator);
         }
+        $escapedOn = fn (array $results, string ...$needles): array => array_replace(
+            $results,
+            array_fill_keys(array_merge(...array_map(fn (string $needle): array => $this->mutantsOn($needle, $source), $needles)), 'escaped'),
+        );
 
         foreach ([[], ['--fallback-all']] as $options) {
             $this->record($options, 'phpunit.fallback-probe.xml');
             $isolated = $this->recording()['tests']['Fixture\TestsFallbackProbe\ProbeTest::testIsolated with data set #0'];
             self::assertSame('process isolation', $isolated['fallback'] ?? null);
-            self::assertSame($twin, $this->mutate(['--jobs=2'], config: 'phpunit.fallback-probe.xml'), implode(' ', $options));
+            $hooksOfFallbackClasses = $options === [] ? ['return $first || $n > 4;'] : ['return $first || $n > 3;', 'return $first || $n > 4;'];
+            self::assertSame(
+                $escapedOn($twin, ...$hooksOfFallbackClasses),
+                $this->mutate(['--jobs=2'], config: 'phpunit.fallback-probe.xml'),
+                implode(' ', $options),
+            );
         }
     }
 
@@ -507,6 +521,26 @@ final class FallbackRunTest extends TestCase
     private function hooks(string $name): array
     {
         return @file($this->tmp . '/hooks/' . $name, FILE_IGNORE_NEW_LINES) ?: [];
+    }
+
+    /** @return list<int> the supported mutants on the (last) line of $source that contains $needle */
+    private function mutantsOn(string $needle, string $source): array
+    {
+        $line = null;
+        foreach (file($source) ?: [] as $i => $text) {
+            if (str_contains($text, $needle)) {
+                $line = $i + 1;
+            }
+        }
+        $ids = [];
+        foreach ($this->mutants as $mutant) {
+            if ($mutant['line'] === $line && $mutant['state'] !== 'unsupported') {
+                $ids[] = $mutant['id'];
+            }
+        }
+        self::assertNotSame([], $ids, "no mutant on the line containing $needle");
+
+        return $ids;
     }
 
     private function mutantOn(string $needle, string $mutator, ?string $source = null): int

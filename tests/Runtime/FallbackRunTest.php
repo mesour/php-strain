@@ -573,7 +573,10 @@ final class FallbackRunTest extends TestCase
         $class = 'Fixture\TestsFallbackMutate\IsolatedClassTest';
         $hooks = $this->tmp . '/hooks';
         mkdir($hooks);
-        $job = $this->job('mutate', 1, 'phpunit.fallback-mutate.xml', [$class => ["$class::testTwice"]]) + ['alarm' => 1];
+        $job = $this->job('mutate', 1, 'phpunit.fallback-mutate.xml', [$class => ["$class::testTwice"]]) + [
+            // Time for PHPUnit's process to build the suite and its child to reach the test also on a loaded host.
+            'alarm' => 4,
+        ];
         $sleep = static fn (array $env): array => [
             'FIXTURE_FALLBACK_DIR' => $hooks,
             'FIXTURE_FALLBACK_MODE' => 'sleep',
@@ -587,7 +590,7 @@ final class FallbackRunTest extends TestCase
         self::assertSame(SIGALRM, $run['signal'], $run['diagnostics']);
         // The test sleeps for 120 s.
         self::assertLessThan(60.0, (hrtime(true) - $started) / 1e9);
-        self::assertSame(1, FallbackJob::fromFile($job['outDir'] . '.job.json')->alarm);
+        self::assertSame(4, FallbackJob::fromFile($job['outDir'] . '.job.json')->alarm);
         $pids = @file($hooks . '/fallback.1.IsolatedClassTest::testTwice', FILE_IGNORE_NEW_LINES) ?: [];
         self::assertCount(1, $pids, $run['diagnostics']);
         $test = (int) $pids[0];

@@ -194,6 +194,9 @@ if ($mode === 'record') {
             $adapter->fallbackAll(FallbackTests::ALL);
         }
         $recording = (new RecordRun($adapter))->run();
+        // Kept below only for a recording with fallback tests.
+        $sharedProbes = $recording['outsideProbes'];
+        unset($recording['outsideProbes']);
         $randomSeed = $adapter->randomSeed();
         // What the shared run loaded is checked before the interceptor goes: proc_open() of the fallback runs needs PHP's
         // own file wrapper, and nothing of the project is loaded here any more.
@@ -211,12 +214,16 @@ if ($mode === 'record') {
             // Every fallback run reaches again what a PHPUnit process reaches outside of tests; one that runs none says
             // what that is. With no test in the shared process, its points are the outside points; with one, the shared
             // process ran the same bootstrap and built the same suite, every data provider included, and its own stay.
+            // The outside probes are both processes': the shared one's include the class-level hooks of its classes,
+            // which a fallback run of a class with shared tests too runs again.
             if ($fallbackAll || $fallbackTests !== []) {
                 $outside = $fallbackRecord->outside();
                 if ($fallbackAll) {
                     $recording['outsidePoints'] = $outside['points'];
                 }
-                $recording['outsideProbes'] = $outside['probes'];
+                $probes = array_values(array_unique([...$sharedProbes, ...$outside['probes']]));
+                sort($probes);
+                $recording['outsideProbes'] = $probes;
             }
         }
         $finished = true;

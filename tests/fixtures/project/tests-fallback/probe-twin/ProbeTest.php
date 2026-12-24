@@ -8,9 +8,15 @@ use Fixture\Fallback\ProbeSubject;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-// The data provider runs the line of pick() but not its comparison, outside of any test; tests-fallback/probe/ProbeTest.php without process isolation.
+// The data provider runs the line of pick() but not its comparison, outside of any test, and setUpBeforeClass() that of
+// hooked(); tests-fallback/probe/ProbeTest.php without process isolation.
 final class ProbeTest extends TestCase
 {
+    public static function setUpBeforeClass(): void
+    {
+        (new ProbeSubject())->hooked(true, 0);
+    }
+
     /** @return iterable<array-key, array{bool}> */
     public static function values(): iterable
     {

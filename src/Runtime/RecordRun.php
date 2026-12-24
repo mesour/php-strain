@@ -72,18 +72,25 @@ final class RecordRun
     /**
      * `classes` holds, per class, the time its run took beyond its tests (class-level hooks, building
      * and tearing down test objects), which a child pays for every class it selects. Points, probes
-     * and outside points are ascending.
+     * and outside points and probes are ascending. The outside probes, what was hit outside of any test (loading, the
+     * data providers, class-level hooks), matter only to fallback tests (see MutationPlan::build()); the worker keeps
+     * them only for a recording that has some.
      *
-     * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>}>, classes: array<string, array{overheadMs: float}>, outsidePoints: list<int>}
+     * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>}>, classes: array<string, array{overheadMs: float}>, outsidePoints: list<int>, outsideProbes: list<int>}
      * @throws BaselineFailed when a test failed or warned, a class-level hook errored or PHPUnit emitted a test runner
      *                        issue that fails its run (see PhpUnitAdapter::runnerIssues())
      */
     public function run(): array
     {
         $outside = [];
-        $takeOutside = static function () use (&$outside): void {
-            foreach (M::take()['hits'] as $id) {
+        $outsideProbes = [];
+        $takeOutside = static function () use (&$outside, &$outsideProbes): void {
+            ['hits' => $hits, 'probes' => $probes] = M::take();
+            foreach ($hits as $id) {
                 $outside[$id] = true;
+            }
+            foreach ($probes as $probe) {
+                $outsideProbes[$probe] = true;
             }
         };
 
@@ -134,7 +141,9 @@ final class RecordRun
 
         $outsidePoints = array_keys($outside);
         sort($outsidePoints);
+        $outsideProbes = array_keys($outsideProbes);
+        sort($outsideProbes);
 
-        return ['tests' => $tests, 'classes' => $overheads, 'outsidePoints' => $outsidePoints];
+        return ['tests' => $tests, 'classes' => $overheads, 'outsidePoints' => $outsidePoints, 'outsideProbes' => $outsideProbes];
     }
 }
