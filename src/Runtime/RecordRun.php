@@ -12,6 +12,14 @@ namespace Strain\Runtime;
  */
 final class RecordRun
 {
+    /**
+     * How the worker's report starts the line that names an early end (exit() or a fatal error) of the record or the
+     * mutate mode; bin/strain ends such a run with exit code 2, whatever the exit code a shutdown function left.
+     */
+    public const EARLY_END_RECORD = 'Recording run failed: the PHP process ended before the recording was complete';
+
+    public const EARLY_END_MUTATE = 'Mutation run failed: the PHP process ended before the run was complete';
+
     public function __construct(private readonly PhpUnitAdapter $adapter) {}
 
     /**

@@ -35,6 +35,15 @@ final class PhpOutputTest extends TestCase
         if ($ends && getenv('FIXTURE_PHP_OUTPUT_END') === 'kill') {
             posix_kill(getmypid(), SIGKILL);
         }
+        if ($ends && getenv('FIXTURE_PHP_OUTPUT_END') === 'exhaust') {
+            // Every descriptor in use from here on: the run cannot go on, and nothing more can be opened.
+            $hard = posix_getrlimit()['hard openfiles'];
+            posix_setrlimit(POSIX_RLIMIT_NOFILE, 64, $hard === 'unlimited' ? -1 : (int) $hard);
+            $GLOBALS['fixtureDescriptors'] = [];
+            while (($handle = @fopen('/dev/null', 'r')) !== false) {
+                $GLOBALS['fixtureDescriptors'][] = $handle;
+            }
+        }
 
         self::assertSame(5, (new Calc())->add(2, 3));
     }

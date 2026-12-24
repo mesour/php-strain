@@ -15,7 +15,8 @@ set_error_handler(static function (int $level, string $message, string $file, in
 });
 
 // With FIXTURE_PHP_OUTPUT_SHUTDOWN (phpunit.php-output.xml), a shutdown function of the project's, registered before
-// PHPUnit registers any: it appends "ran" to that file and, with FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT, calls exit() with it.
+// PHPUnit registers any: it appends "ran" to that file and, with FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT, calls exit() with it
+// in the worker that FIXTURE_PHP_OUTPUT_END_IN names (default: mutate), the one the test ends.
 if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN') !== false) {
     $pid = getmypid();
     register_shutdown_function(static function () use ($pid): void {
@@ -23,7 +24,8 @@ if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN') !== false) {
             return;
         }
         file_put_contents((string) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN'), "ran\n", FILE_APPEND);
-        if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT') !== false) {
+        if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT') !== false
+            && ($_SERVER['argv'][1] ?? null) === (getenv('FIXTURE_PHP_OUTPUT_END_IN') ?: 'mutate')) {
             exit((int) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT'));
         }
     });

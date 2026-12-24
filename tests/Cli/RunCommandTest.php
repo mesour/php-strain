@@ -537,32 +537,45 @@ final class RunCommandTest extends TestCase
 
     /**
      * A fallback run's PHPUnit processes (PHPUnit's own and its child for an isolated test) do not have the report
-     * descriptor of the mutation run: the worker has it on descriptor 9 only, and nothing that a fallback test's process
-     * descends from passes it on.
+     * descriptor of the mutation run: the worker has it on descriptor 9 and on one copy below 10, and nothing that a
+     * fallback test's process descends from passes it on. That holds for the fallback runs of the mutants (forked, phpunit.fallback-mutate.xml)
+     * and for the recording of a test the mutation phase moves to the fallback run (proc_open, phpunit.warm.xml).
      */
     public function testTheReportDescriptorNeverReachesAFallbackRun(): void
     {
         if (!is_dir('/proc/self')) {
             self::markTestSkipped('needs /proc to look at the descriptors of the processes');
         }
-        $dir = $this->tmp . '/project';
-        $this->fallbackProject($dir, 'phpunit.fallback-mutate.xml');
-        mkdir($this->tmp . '/fds');
+        $cases = [
+            'phpunit.fallback-mutate.xml' => ['--no-progress', '--threads=2', '--filter=MixedSubject.php'],
+            'phpunit.warm.xml' => ['--no-progress'],
+        ];
+        foreach ($cases as $config => $args) {
+            $dir = $this->tmp . '/project-' . $config;
+            $config === 'phpunit.warm.xml' ? $this->linkProject($dir, $config) : $this->fallbackProject($dir, $config);
+            $fdsDir = $this->tmp . '/fds-' . $config;
+            mkdir($fdsDir);
 
-        [$code, , $err] = $this->strain(['--no-progress', '--threads=2', '--filter=MixedSubject.php'], $dir, ['FIXTURE_FALLBACK_FDS' => $this->tmp . '/fds']);
+            [$code, , $err] = $this->strain($args, $dir, ['FIXTURE_FALLBACK_FDS' => $fdsDir]);
 
-        self::assertSame(0, $code, $err);
-        $mutate = [];
-        foreach (glob($this->tmp . '/fds/fds.*') ?: [] as $file) {
-            $fds = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
-            if ($fds['mode'] === 'mutate') {
-                $mutate[] = $fds;
+            self::assertSame(0, $code, "$config: $err");
+            $outside = [];
+            foreach (glob($fdsDir . '/fds.*') ?: [] as $file) {
+                $fds = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+                // A process of a fallback run in the mutation phase, not the worker or one of its forks.
+                if ($fds['mode'] === 'mutate' && $fds['chain'] > 0) {
+                    $outside[] = $fds;
+                }
             }
-        }
-        self::assertNotSame([], $mutate);
-        foreach ($mutate as $fds) {
-            self::assertStringStartsWith('pipe:', (string) $fds['report'], json_encode($fds, JSON_THROW_ON_ERROR));
-            self::assertSame([['9'], []], [$fds['inWorker'], $fds['leaked']], json_encode($fds, JSON_THROW_ON_ERROR));
+            self::assertNotSame([], $outside, $config);
+            foreach ($outside as $fds) {
+                self::assertStringStartsWith('pipe:', (string) $fds['report'], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
+                // Descriptor 9, and the copy the worker keeps for a write when none is free, below 10.
+                self::assertCount(2, $fds['inWorker'], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
+                self::assertSame('9', $fds['inWorker'][1], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
+                self::assertLessThan(9, (int) $fds['inWorker'][0], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
+                self::assertSame([], $fds['leaked'], "$config: " . json_encode($fds, JSON_THROW_ON_ERROR));
+            }
         }
     }
 
@@ -583,7 +596,8 @@ final class RunCommandTest extends TestCase
 
     /**
      * An early end of a worker (exit() in a test) is named with exit code 2, and the project's own shutdown functions
-     * still run; also when one of them ends the process with exit code 0.
+     * still run; also when one of them ends the process with exit code 0, or with 3, which a worker otherwise uses for
+     * an unsupported environment or suite.
      */
     public function testAnEarlyEndLetsTheProjectsShutdownFunctionsRun(): void
     {
@@ -600,6 +614,8 @@ final class RunCommandTest extends TestCase
             'mutate, the project exits 0' => [['FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '0'], "$mutate\nThe mutation run wrote no results.\n"],
             'record' => [['FIXTURE_PHP_OUTPUT_END_IN' => 'record'], "$record\n"],
             'record, the project exits 0' => [['FIXTURE_PHP_OUTPUT_END_IN' => 'record', 'FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '0'], "$record\nThe recording run wrote no recording.\n"],
+            'mutate, the project exits 3' => [['FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '3'], "$mutate\n"],
+            'record, the project exits 3' => [['FIXTURE_PHP_OUTPUT_END_IN' => 'record', 'FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => '3'], "$record\n"],
         ];
         foreach ($cases as $name => [$env, $expected]) {
             @unlink($shutdown);
@@ -609,6 +625,22 @@ final class RunCommandTest extends TestCase
             // The record worker ran it once; the mutate worker after the record worker, which ended normally.
             self::assertSame(str_starts_with($name, 'mutate') ? "ran\nran\n" : "ran\n", (string) @file_get_contents($shutdown), $name);
         }
+    }
+
+    /**
+     * A mutation phase that fails once its warm-up has used up every descriptor (the worker can open nothing, also not
+     * the copy of its report descriptor it opens for each write) still says why: the worker writes over the one copy it
+     * keeps for that. Which class PHPUnit then cannot load differs by major.
+     */
+    public function testAFailureWithNoFreeDescriptorIsStillReported(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+
+        [$code, $out, $err] = $this->strain(['--no-progress'], $dir, ['FIXTURE_PHP_OUTPUT_END' => 'exhaust']);
+
+        self::assertSame([2, ''], [$code, $out], $err);
+        self::assertMatchesRegularExpression('/^Mutation run failed: \S.*\n\z/', $err);
     }
 
     /** @param list<string> $args */

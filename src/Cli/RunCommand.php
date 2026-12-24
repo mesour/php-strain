@@ -12,6 +12,7 @@ use Strain\Report\Scores;
 use Strain\Runtime\FallbackCommand;
 use Strain\Runtime\FallbackTests;
 use Strain\Runtime\MutationPlan;
+use Strain\Runtime\RecordRun;
 
 /**
  * `strain`: reads the Infection configuration, runs compile, record and mutate as subprocesses and reports. The tests
@@ -82,7 +83,7 @@ final class RunCommand
             }
         }
 
-        $missing = \Strain\Runtime\RecordRun::missingExtensions($this->loadedExtensions ?? get_loaded_extensions());
+        $missing = RecordRun::missingExtensions($this->loadedExtensions ?? get_loaded_extensions());
         if ($missing !== []) {
             return $this->fail(
                 'Missing PHP extension(s): ' . implode(', ', $missing)
@@ -112,7 +113,7 @@ final class RunCommand
         }
         // The workers load the project's classes and PHPUnit from there and from nowhere else.
         if (!is_file($config->projectDir . '/vendor/autoload.php')) {
-            return $this->fail(\Strain\Runtime\RecordRun::autoloaderMissingMessage($config->projectDir) . "\n", 3);
+            return $this->fail(RecordRun::autoloaderMissingMessage($config->projectDir) . "\n", 3);
         }
 
         $sources = $config->sourceFiles;
@@ -179,7 +180,8 @@ final class RunCommand
             return $this->fail("The recording run was ended by signal $signal\n", 2);
         }
         if ($code !== 0) {
-            return $code === 3 ? 3 : 2;
+            // A shutdown function of the project may leave its own exit code after the worker named an early end.
+            return $code === 3 && !self::endedEarly($err, RecordRun::EARLY_END_RECORD) ? 3 : 2;
         }
         $recording = $this->readJson($cacheDir . '/recording.json');
         if (!is_array($recording['tests'] ?? null)) {
@@ -275,6 +277,10 @@ final class RunCommand
         @unlink($cacheDir . '/results.json');
         @unlink($cacheDir . '/fallback-mutants.json');
         [$code, , $err, $signal] = $this->exec([...$command, '--report-fd=' . self::REPORT_FD], $showStderr, true);
+        // A shutdown function of the project may leave its own exit code after the worker named an early end.
+        if ($code !== 0 && self::endedEarly($err, RecordRun::EARLY_END_MUTATE)) {
+            $code = 2;
+        }
         if ($signal !== null) {
             ($this->write)("The mutation run was ended by signal $signal\n", true);
         }
@@ -444,6 +450,12 @@ final class RunCommand
         return 'Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS]'
             . ' [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm]'
             . ' [--fallback=PATTERN]... [--fallback-all] [--fallback-record=test|class] [--show-fallback]' . "\n";
+    }
+
+    /** Whether a worker's report has the line that names an early end of it, starting with $line. */
+    private static function endedEarly(string $report, string $line): bool
+    {
+        return preg_match('/^' . preg_quote($line, '/') . '/m', $report) === 1;
     }
 
     /**

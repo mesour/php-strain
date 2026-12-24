@@ -6,7 +6,8 @@
      STDERR and a subprocess that writes to its stderr. OK on every major, exit 0. With FIXTURE_PHP_OUTPUT_END=fatal
      (a fatal error), =exit (exit(3)) or =kill (SIGKILL to itself) testAdd ends the process in the mutate worker (its
      first argument is "mutate"), that is in the warm-up of its parent, or with FIXTURE_PHP_OUTPUT_END_IN=record in the
-     record worker. FIXTURE_PHP_OUTPUT_SHUTDOWN: see bootstrap-error-handler.php. -->
+     record worker; with =exhaust it uses up every descriptor of the process there, so that the run cannot go on.
+     FIXTURE_PHP_OUTPUT_SHUTDOWN: see bootstrap-error-handler.php. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="bootstrap-error-handler.php"

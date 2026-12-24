@@ -562,9 +562,11 @@ Fallback run: 0 tests; 1 tests excluded (PHPT: 1)
 a process was started with. Put a setting the tests need into an ini file, for example in a directory added to
 `PHP_INI_SCAN_DIR`.
 
-**What still ends with exit code 3.** A PHPUnit version other than those under Requirements, a test that is neither
-a test case nor a PHPT test, an invalid `--fallback` pattern or `--fallback-record` value, and a missing `pcntl` or
-`posix` extension. Anything the shared process cannot run goes to the fallback run instead.
+**What still ends with exit code 3.** Of the test suite: a PHPUnit version other than those under Requirements and
+a test that is neither a test case nor a PHPT test; anything else the shared process cannot run goes to the fallback
+run instead. Of the run: an invalid `--fallback` pattern or `--fallback-record` value and the other cases under Exit
+codes (a missing `pcntl` or `posix` extension, an invalid or missing configuration file, no `vendor/autoload.php`
+next to it, and so on).
 
 PHPUnit extensions are bootstrapped as PHPUnit bootstraps them, with their parameters, after the bootstrap scripts
 (on PHPUnit 10.5, as there, also after the test suite is loaded, so a test file cannot use what an extension
@@ -645,9 +647,9 @@ exit code 2. Some cases where this matters:
 - **PHPT tests are excluded.** They are not run, and a mutant only they reach is `uncovered`.
 - **`-d` settings do not reach the tests.** `php -d … vendor/bin/strain` passes its `-d` settings to no worker and no
   fallback process; use an ini file.
-- **The report descriptor.** The mutation phase reports over descriptor 9, which the tests in php-strain's own process
-  inherit (a fallback run's processes do not). A test that writes to descriptor 9 without opening it writes into
-  php-strain's output.
+- **The report descriptor.** The mutation phase reports over descriptor 9, and keeps one copy of it on a lower
+  number for a write when no descriptor is free. The tests in php-strain's own process inherit both (a fallback run's
+  processes do not). A test that writes to either without opening it writes into php-strain's output.
 - **Code outside of tests.** Mutants in code that runs only while files load, in data providers or in class-level
   hooks of a class with tests in php-strain's process are `out-of-reach`: they are not run and not counted. The
   class-level hooks of a class whose tests all are fallback tests run only in its fallback runs, so what they reach

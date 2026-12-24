@@ -19,11 +19,12 @@ declare(strict_types=1);
 // Each test the worker itself moves to the fallback run (whole suite, --fallback, at run time) is named on its report.
 // What the worker itself has to say (its messages and, in mutate, the progress) goes to stderr, or in mutate with
 // --report-fd=N to the open file descriptor N. bin/strain starts mutate with its standard streams on /dev/null and its
-// report on descriptor 9 (RunCommand::REPORT_FD), which the fallback runs close before PHPUnit starts: whatever the
-// project prints there (PHP's display and log of errors, error_log(), writes to STDOUT and STDERR, subprocesses) goes
-// nowhere, in the parent and in every child, which keep the streams they got, and PHP's configuration is the
-// project's own, as in record and in PHPUnit's own run. Run directly, as a development
-// aid, the worker and its children print what the project prints to the streams it was given.
+// report on descriptor 9 (RunCommand::REPORT_FD), which the fallback runs close before PHPUnit starts, as they close
+// the copy of it the worker keeps (see $say below): whatever the project prints there (PHP's display and log of
+// errors, error_log(), writes to STDOUT and STDERR, subprocesses) goes nowhere, in the parent and in every child,
+// which keep the streams they got, and PHP's configuration is the project's own, as in record and in PHPUnit's own
+// run. Run directly, as a development aid, the worker and its children print what the project prints to the streams
+// it was given. bin/strain ends a run whose report names an early end (RecordRun::EARLY_END_*) with exit code 2.
 // With a random order the recording holds its seed (randomSeed) and mutate orders the tests by it; a recording without
 // one (an older one, or an order that is not random) leaves the order to the configuration.
 // Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
@@ -69,8 +70,9 @@ foreach ($options as $name => $value) {
     $optionsValid = $optionsValid && isset($allowed[$name]) && $allowed[$name] === ($value !== null);
 }
 // Where the worker's own messages and progress go; checked first, so that even a usage error is reported there. The
-// descriptor is opened for each write and closed after it (php://fd/N opens a copy, at the lowest free number): between
-// writes the report is on descriptor N only, which a child, a test and a fallback run inherit as it is.
+// descriptor is opened for each write and closed after it (php://fd/N opens a copy, at the lowest free number). One
+// copy opened here stays, for a write when no descriptor is free (the project used them all up); it sits on a low
+// number, below 10, which the fallback runs close before PHPUnit starts as they close N.
 $say = static function (string $text): void {
     fwrite(STDERR, $text);
 };
@@ -80,12 +82,15 @@ if ($mode === 'mutate' && isset($options['report-fd'])) {
     if ($stream === false) {
         fwrite(STDERR, "Cannot write to the report descriptor {$options['report-fd']}.\n");
     } else {
-        fclose($stream);
-        $say = static function (string $text) use ($fd): void {
-            // Should the copy not open (no free descriptor), the text goes where the standard streams go.
-            $stream = @fopen('php://fd/' . $fd, 'w');
-            fwrite($stream ?: STDERR, $text);
-            $stream && fclose($stream);
+        $say = static function (string $text) use ($fd, $stream): void {
+            $copy = @fopen('php://fd/' . $fd, 'w');
+            if ($copy === false) {
+                fwrite($stream, $text);
+
+                return;
+            }
+            fwrite($copy, $text);
+            fclose($copy);
         };
     }
     $optionsValid = $optionsValid && $stream !== false;
@@ -197,9 +202,7 @@ register_shutdown_function(static function () use (&$finished, &$midLine, $pid, 
         $error = error_get_last();
         $fatal = $error !== null && ($error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_PARSE)) !== 0;
         $say(($midLine ? "\n" : '')
-            . ($mode === 'record'
-                ? 'Recording run failed: the PHP process ended before the recording was complete'
-                : 'Mutation run failed: the PHP process ended before the run was complete')
+            . ($mode === 'record' ? RecordRun::EARLY_END_RECORD : RecordRun::EARLY_END_MUTATE)
             . ' (exit() or a fatal error in the bootstrap, a test or the code it runs).'
             . ($fatal ? sprintf(' Fatal error: %s in %s on line %d.', $error['message'], $error['file'], $error['line']) : '')
             . "\n");
