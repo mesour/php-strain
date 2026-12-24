@@ -438,14 +438,13 @@ medians. php-strain was slower than Infection in every run:
   The same shared run of php-strain took 7.25 s and 17.57 s on the day of this measurement, against the medians
   of 3.53 s and 6.33 s above, so the fallback figures are pessimistic by an amount that was not measured.
 - Each fallback run starts PHP and PHPUnit and builds the whole suite: in the recording run a fallback test took a
-  median of 0.78 s (9 processes), and the mutation phase started roughly 1,800 PHPUnit processes, about 2 test
-  classes per mutant.
+  median of 0.78 s (9 processes), and the mutation phase started roughly 1,800 PHPUnit processes.
 - `--fallback-record=class` made the recording run considerably cheaper (2.4–10× in three paired runs, for example
   13.58 s against 3.12 s with 9 processes). The mutation phase did not change by more than the load did, and the
   total stayed slower than Infection either way: the fastest run with it took 85.46 s (9 processes) and 216.23 s
   (1 process).
-- Every mutant got the same state as in the shared run (all 2,453 compared, in every run, with either recording
-  granularity), and the states agreed with Infection's on all 2,161 common mutants.
+- Every mutant got the same state as in the shared run (all 2,453 mutants of the module compared, run or decided without a
+  run, in every run, with either recording granularity), and the states agreed with Infection's on all 2,161 common mutants.
 
 ## What is refused or handled specially, per PHPUnit version
 

@@ -78,7 +78,7 @@ Nothing has been released yet; this section describes the tool as it stands, as 
   and re-run of timed-out runs as other tests. A run that reaches its limit is killed with every process it started.
   Mutants that only a bootstrap script or a data provider reaches stay `out-of-reach`.
 - Fallback runs use the recording run's random-order seed, start from the environment the worker was started with,
-  and write nothing into the project: no result cache or test run history, none of the logs or coverage reports the
+  and write no result cache or test run history into the project, and none of the logs or coverage reports the
   PHPUnit configuration names.
 - Before the mutation phase one line counts the tests in the fallback run and the excluded ones by reason
   (`Fallback run: 7 tests (process isolation: 7)`), with a hint of `--fallback-record=class` when more than 200 tests
