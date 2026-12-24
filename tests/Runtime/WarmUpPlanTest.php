@@ -117,6 +117,37 @@ final class WarmUpPlanTest extends TestCase
         self::assertArrayNotHasKey('A', $selected);
     }
 
+    /** Fallback tests run in PHPUnit processes of their own, never in the shared process: the warm-up leaves them out. */
+    public function testFallbackTestsAreLeftOut(): void
+    {
+        $recording = self::recording([
+            'A::shared' => self::test('A', 1.0),
+            'A::isolated' => self::test('A', 300.0) + ['fallback' => 'process isolation'],
+            'B::isolated' => self::test('B', 300.0) + ['fallback' => 'process isolation'],
+        ]);
+
+        self::assertSame(['A' => ['A::shared']], WarmUpPlan::select($recording));
+    }
+
+    /** The checks run the shared tests only: the fallback recording checked the fallback ones with no mutant active. */
+    public function testChecksLeaveOutTheFallbackTestsOfThePlan(): void
+    {
+        $recording = self::recording([
+            'A::shared' => self::test('A', 1.0),
+            'F::isolated' => self::test('F', 300.0) + ['fallback' => 'process isolation'],
+        ]);
+        $recording['tests']['A::shared']['points'] = [1];
+        $recording['tests']['F::isolated']['points'] = [1, 2];
+        $plan = MutationPlan::build([
+            ['id' => 1, 'probe' => 0, 'state' => 'ok'],
+            ['id' => 2, 'probe' => 0, 'state' => 'ok'],
+        ], $recording, false, 10.0);
+
+        $checks = WarmUpPlan::checks($recording, $plan['toRun'], WarmUpPlan::select($recording));
+
+        self::assertSame([['id' => 0, 'timeout' => 60.01, 'classes' => [['class' => 'A', 'tests' => ['A::shared']]], 'alone' => null]], $checks);
+    }
+
     public function testAnEmptyRecordingSelectsNothing(): void
     {
         self::assertSame([], WarmUpPlan::select(['tests' => [], 'classes' => [], 'outsidePoints' => []]));

@@ -15,29 +15,44 @@ final class MutationPlan
      * recording, plus a fixed reserve of one second, at most $maxTimeout. `recorded` is that recorded time in
      * seconds, before the factor and the cap: the runner re-runs only a timed-out mutant that fits in its timeout.
      *
+     * Tests whose recording entry has `fallback` run in fallback runs, a PHPUnit process per class (FallbackRunner):
+     * `classes`, `timeout` and `recorded` are of the shared tests only (`classes` is empty for a mutant only fallback
+     * tests reach), and `fallback` lists the classes of the fallback tests that reach the mutant, each with those
+     * tests and the tests they depend on (of any class, shared ones too), cheapest first; `fallbackTimeouts` and
+     * `fallbackRecorded` hold, per entry of `fallback`, its timeout by the same rule and its recorded time (a fallback
+     * test's time is that of its whole process). The recording's outside points do not count as reached by a fallback
+     * test: every PHPUnit process runs the bootstrap and the data providers again, which the shared process ran outside
+     * of any test, so a mutant there that no shared test reaches stays out-of-reach in both.
+     *
      * @param list<array<string, mixed>> $mutants manifest['mutants']
      * @param array<string, mixed> $recording recording.json
      * @return array{
      *   decided: array<int, string>,
-     *   toRun: list<array{id: int, timeout: float, recorded: float, classes: list<array{class: string, tests: list<string>}>}>
+     *   toRun: list<array{id: int, timeout: float, recorded: float, classes: list<array{class: string, tests: list<string>}>, fallback: list<array{class: string, tests: list<string>}>, fallbackTimeouts: list<float>, fallbackRecorded: list<float>}>
      * }
      */
     public static function build(array $mutants, array $recording, bool $precise, float $maxTimeout): array
     {
         $index = self::index($recording);
-        $byPoint = []; // mutant id => list<testId>
+        $outside = array_fill_keys($recording['outsidePoints'] ?? [], true);
+        $byPoint = []; // mutant id => list<testId> of the shared tests
+        $byPointFallback = []; // mutant id => list<testId> of the fallback tests
         $probeHit = []; // probe id => true
 
         foreach (($recording['tests'] ?? []) as $testId => $test) {
             $testId = (string) $testId;
+            $fallback = isset($test['fallback']);
             foreach ($test['points'] ?? [] as $point) {
-                $byPoint[$point][] = $testId;
+                if (!$fallback) {
+                    $byPoint[$point][] = $testId;
+                } elseif (!isset($outside[$point])) {
+                    $byPointFallback[$point][] = $testId;
+                }
             }
             foreach ($test['probes'] ?? [] as $probe) {
                 $probeHit[$probe] = true;
             }
         }
-        $outside = array_fill_keys($recording['outsidePoints'] ?? [], true);
 
         $decided = [];
         $toRun = [];
@@ -48,7 +63,8 @@ final class MutationPlan
                 continue;
             }
             $hits = $byPoint[$id] ?? null;
-            if ($hits === null) {
+            $fallbackHits = $byPointFallback[$id] ?? [];
+            if ($hits === null && $fallbackHits === []) {
                 if (isset($outside[$id])) {
                     $decided[$id] = 'out-of-reach';
                 } elseif (!$precise && $mutant['probe'] !== 0 && isset($probeHit[$mutant['probe']])) {
@@ -59,17 +75,52 @@ final class MutationPlan
                 continue;
             }
 
-            $group = self::group($hits, $index, $recording);
+            $group = self::group($hits ?? [], $index, $recording);
+            $fallback = self::fallbackClasses($fallbackHits, $index, $recording);
 
             $toRun[] = [
                 'id' => $id,
-                'timeout' => min($maxTimeout, 5 * $group['ms'] / 1000 + 1.0),
+                'timeout' => self::timeout($group['ms'], $maxTimeout),
                 'recorded' => $group['ms'] / 1000,
                 'classes' => $group['classes'],
+                'fallback' => array_map(static fn (array $class): array => ['class' => $class['class'], 'tests' => $class['tests']], $fallback),
+                'fallbackTimeouts' => array_map(static fn (array $class): float => self::timeout($class['ms'], $maxTimeout), $fallback),
+                'fallbackRecorded' => array_map(static fn (array $class): float => $class['ms'] / 1000, $fallback),
             ];
         }
 
         return ['decided' => $decided, 'toRun' => $toRun];
+    }
+
+    private static function timeout(float $ms, float $maxTimeout): float
+    {
+        return min($maxTimeout, 5 * $ms / 1000 + 1.0);
+    }
+
+    /**
+     * The fallback runs of one mutant: per class of the given fallback tests (in the order of the recording), those
+     * tests and their recorded dependencies, in the order group() gives them, and the recorded time of them all plus
+     * the overhead of their classes; cheapest first (stable).
+     *
+     * @param list<string> $testIds fallback tests
+     * @param array{order: array<string, int>, class: array<string, string>, ms: array<string, float>, depends: array<string, list<string>>} $index
+     * @param array<string, mixed> $recording
+     * @return list<array{class: string, tests: list<string>, ms: float}>
+     */
+    private static function fallbackClasses(array $testIds, array $index, array $recording): array
+    {
+        $byClass = [];
+        foreach ($testIds as $testId) {
+            $byClass[$index['class'][$testId] ?? ''][] = $testId;
+        }
+        $classes = [];
+        foreach ($byClass as $class => $ids) {
+            $group = self::group($ids, $index, $recording);
+            $classes[] = ['class' => (string) $class, 'tests' => array_merge([], ...array_column($group['classes'], 'tests')), 'ms' => $group['ms']];
+        }
+        usort($classes, static fn (array $a, array $b): int => $a['ms'] <=> $b['ms']);
+
+        return $classes;
     }
 
     /**

@@ -15,11 +15,12 @@ final class WarmUpPlan
     public const MAX_TEST_SECONDS = 1.0;
 
     /**
-     * Leaves out every test whose recorded time is over the threshold, every test that depends on a
-     * left-out test (also through other tests) and every test of a class whose recorded overhead is over
-     * it. A class with no test left is not in the result; the order of the recording is kept.
+     * Leaves out every fallback test (one the recording marks `fallback`: it runs in a PHPUnit process of its
+     * own, never in the shared process), every test whose recorded time is over the threshold, every test that
+     * depends on a left-out test (also through other tests) and every test of a class whose recorded overhead is
+     * over it. A class with no test left is not in the result; the order of the recording is kept.
      *
-     * @param array{tests?: array<string, array{class?: string, ms?: float, depends?: list<string>}>, classes?: array<string, array{overheadMs?: float}>} $recording
+     * @param array{tests?: array<string, array{class?: string, ms?: float, depends?: list<string>, fallback?: string}>, classes?: array<string, array{overheadMs?: float}>} $recording
      * @return array<string, list<string>> class => test ids
      */
     public static function select(array $recording, float $maxTestSeconds = self::MAX_TEST_SECONDS): array
@@ -31,7 +32,8 @@ final class WarmUpPlan
         $left = []; // test id => true when the warm-up leaves it out
         foreach ($tests as $id => $test) {
             $class = (string) ($test['class'] ?? '');
-            if ((float) ($test['ms'] ?? 0.0) > $maxMs || (float) ($classes[$class]['overheadMs'] ?? 0.0) > $maxMs) {
+            if (isset($test['fallback'])
+                || (float) ($test['ms'] ?? 0.0) > $maxMs || (float) ($classes[$class]['overheadMs'] ?? 0.0) > $maxMs) {
                 $left[(string) $id] = true;
             }
         }
@@ -67,7 +69,8 @@ final class WarmUpPlan
     /**
      * The runs of the tests nobody else checks, each in a child with no mutant active, the way a mutant
      * covered only by that test would run it. A "selected" test is one that is in the classes of at least
-     * one element of $toRun. Element 0 (`alone` null, first) runs every selected test the warm-up ran, in
+     * one element of $toRun: a shared test (the fallback tests of a mutant are not in its classes; the fallback recording
+     * ran them with no mutant active). Element 0 (`alone` null, first) runs every selected test the warm-up ran, in
      * the order of first appearance in $toRun, and is missing when there is none. Every other selected test
      * has an element of its own (`alone` = its id, classes as MutationPlan::classesFor gives them), numbered
      * -1, -2, ... from the longest timeout (recording order on a tie). A timeout is ten times the recorded

@@ -256,4 +256,117 @@ final class MutationPlanTest extends TestCase
 
         self::assertSame([['class' => 'A', 'tests' => ['A::t']]], $plan['classes']);
     }
+
+    /**
+     * @param list<int> $points
+     * @param list<string> $depends
+     * @return array<string, mixed>
+     */
+    private static function fallbackTest(string $class, float $ms, array $points, array $depends = []): array
+    {
+        return self::test($class, $ms, $points, [], $depends) + ['fallback' => 'process isolation'];
+    }
+
+    /**
+     * A mutant reached by shared and fallback tests gets both lists: `classes` and its timeout hold the shared tests only;
+     * `fallback` one entry per class of fallback tests, cheapest first, each with its timeout by the same rule from
+     * that class's recorded time (the time of its fallback processes) and that time, before the factor and the cap.
+     */
+    public function testAMutantReachedBySharedAndFallbackTestsHasBothLists(): void
+    {
+        $recording = ['tests' => [
+            'S::a' => self::test('S', 10.0, [1]),
+            'F::a' => self::fallbackTest('F', 400.0, [1]),
+            'G::a' => self::fallbackTest('G', 300.0, [1]),
+            'F::b' => self::fallbackTest('F', 500.0, [1]),
+            'F::c' => self::fallbackTest('F', 500.0, [2]),
+        ], 'classes' => ['S' => ['overheadMs' => 20.0], 'F' => ['overheadMs' => 0.0], 'G' => ['overheadMs' => 0.0]], 'outsidePoints' => []];
+
+        $plan = MutationPlan::build([self::mutant(1)], $recording, false, 10.0);
+
+        self::assertSame([], $plan['decided']);
+        $mutant = $plan['toRun'][0];
+        self::assertSame([['class' => 'S', 'tests' => ['S::a']]], $mutant['classes']);
+        self::assertEqualsWithDelta(5 * 30 / 1000 + 1.0, $mutant['timeout'], 1e-9);
+        self::assertEqualsWithDelta(0.03, $mutant['recorded'], 1e-9);
+        self::assertSame([['class' => 'G', 'tests' => ['G::a']], ['class' => 'F', 'tests' => ['F::a', 'F::b']]], $mutant['fallback']);
+        self::assertEqualsWithDelta([5 * 0.3 + 1.0, 5 * 0.9 + 1.0], $mutant['fallbackTimeouts'], 1e-9);
+        self::assertEqualsWithDelta([0.3, 0.9], $mutant['fallbackRecorded'], 1e-9);
+    }
+
+    public function testTheTimeoutOfAFallbackClassIsCappedByMax(): void
+    {
+        $recording = ['tests' => ['F::a' => self::fallbackTest('F', 30000.0, [1])], 'outsidePoints' => []];
+
+        $plan = MutationPlan::build([self::mutant(1)], $recording, false, 10.0);
+
+        self::assertSame([10.0], $plan['toRun'][0]['fallbackTimeouts']);
+        self::assertEqualsWithDelta([30.0], $plan['toRun'][0]['fallbackRecorded'], 1e-9);
+    }
+
+    /** A mutant only fallback tests reach runs no shared child: its `classes` is empty. */
+    public function testAMutantReachedOnlyByFallbackTestsHasNoSharedClasses(): void
+    {
+        $recording = ['tests' => ['S::a' => self::test('S', 10.0, [2]), 'F::a' => self::fallbackTest('F', 400.0, [1])], 'outsidePoints' => []];
+
+        $plan = MutationPlan::build([self::mutant(1), self::mutant(2)], $recording, false, 10.0);
+
+        self::assertSame([], $plan['toRun'][0]['classes']);
+        self::assertSame([['class' => 'F', 'tests' => ['F::a']]], $plan['toRun'][0]['fallback']);
+        self::assertSame([], $plan['toRun'][1]['fallback']);
+        self::assertSame([], $plan['toRun'][1]['fallbackTimeouts']);
+        self::assertSame([], $plan['toRun'][1]['fallbackRecorded']);
+    }
+
+    /**
+     * A fallback test runs with the tests it depends on, shared ones or fallback ones of another class, in its class's
+     * process; their recorded times count for that process's timeout.
+     */
+    public function testAFallbackClassRunsWithTheDependenciesOfItsTests(): void
+    {
+        $recording = ['tests' => [
+            'S::a' => self::test('S', 10.0, []),
+            'G::a' => self::fallbackTest('G', 300.0, []),
+            'F::a' => self::fallbackTest('F', 400.0, [1], ['S::a', 'G::a']),
+        ], 'outsidePoints' => []];
+
+        $plan = MutationPlan::build([self::mutant(1)], $recording, false, 10.0);
+
+        self::assertSame([], $plan['toRun'][0]['classes']);
+        self::assertSame([['class' => 'F', 'tests' => ['S::a', 'G::a', 'F::a']]], $plan['toRun'][0]['fallback']);
+        self::assertEqualsWithDelta([0.71], $plan['toRun'][0]['fallbackRecorded'], 1e-9);
+    }
+
+    /**
+     * What a fallback process reaches outside of tests (the bootstrap and the data providers, which every PHPUnit
+     * process runs again) is the recording's outside points: a mutant there reached by no shared test stays
+     * out-of-reach, as it is when the same test runs in the shared process, and its fallback tests are not run for it.
+     */
+    public function testOutsidePointsDoNotCountForFallbackTests(): void
+    {
+        $recording = ['tests' => [
+            'S::a' => self::test('S', 10.0, [2]),
+            'F::a' => self::fallbackTest('F', 400.0, [1, 2, 3]),
+        ], 'outsidePoints' => [1, 2]];
+
+        $plan = MutationPlan::build([self::mutant(1), self::mutant(2), self::mutant(3)], $recording, false, 10.0);
+
+        self::assertSame([1 => 'out-of-reach'], $plan['decided']);
+        $toRun = array_column($plan['toRun'], null, 'id');
+        self::assertSame([['class' => 'S', 'tests' => ['S::a']]], $toRun[2]['classes']);
+        self::assertSame([], $toRun[2]['fallback']);
+        self::assertSame([], $toRun[3]['classes']);
+        self::assertSame([['class' => 'F', 'tests' => ['F::a']]], $toRun[3]['fallback']);
+    }
+
+    /** An excluded test (PHPT) is not a test of the recording: a mutant only it reaches is uncovered. */
+    public function testExcludedTestsReachNothing(): void
+    {
+        $recording = ['tests' => ['S::a' => self::test('S', 10.0, [2])], 'excluded' => ['/p/t.phpt' => 'PHPT: runs in a process that cannot see mutants'], 'outsidePoints' => []];
+
+        $plan = MutationPlan::build([self::mutant(1), self::mutant(2)], $recording, false, 10.0);
+
+        self::assertSame([1 => 'uncovered'], $plan['decided']);
+        self::assertSame([2], array_column($plan['toRun'], 'id'));
+    }
 }
