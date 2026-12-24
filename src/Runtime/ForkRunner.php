@@ -439,15 +439,17 @@ final class ForkRunner
     private function spawnFallback(array $mutant, int $stage): void
     {
         $alive = count($this->live);
-        ['pid' => $pid, 'job' => $job] = $this->fallback?->start($mutant['id'], $mutant['fallback'][$stage])
-            ?? throw new \LogicException('No FallbackRunner.');
+        $limit = max(1, (int) ceil($mutant['fallbackTimeouts'][$stage]));
+        // Taken before the fork: the run's own alarm, counted from its start, comes after this deadline.
         $now = self::now();
+        ['pid' => $pid, 'job' => $job] = $this->fallback?->start($mutant['id'], $mutant['fallback'][$stage], $limit)
+            ?? throw new \LogicException('No FallbackRunner.');
         $this->live[$pid] = [
             'id' => $mutant['id'],
             'kind' => 'fallback',
             'stage' => $stage,
             'job' => $job,
-            'deadline' => $now + max(1, (int) ceil($mutant['fallbackTimeouts'][$stage])),
+            'deadline' => $now + $limit,
             'verdict' => null,
             'heard' => '',
             'closed' => true,
@@ -750,9 +752,12 @@ final class ForkRunner
                 if ($waited !== $pid) {
                     throw new RuntimeException(sprintf('The fallback run of mutant #%d is gone without a status.', $child['id']));
                 }
-                $killed = $child['deadlineKill'] && pcntl_wifsignaled($status) && pcntl_wtermsig($status) === SIGKILL;
+                $signal = pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : null;
+                // As a shared child's: the deadline's kill, or the alarm the run arms past the deadline (FallbackJob's
+                // alarm) when this process could not kill it then. Any other end is the run's to say (finish()).
+                $timeout = $signal === SIGALRM || ($signal === SIGKILL && $child['deadlineKill']);
                 $finished[$child['id']] = [
-                    'state' => $killed ? 'timeout' : (string) $this->fallback?->finish($child['job'], $status),
+                    'state' => $timeout ? 'timeout' : (string) $this->fallback?->finish($child['job'], $status),
                     'stage' => $child['stage'],
                 ];
                 continue;

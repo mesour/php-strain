@@ -338,6 +338,31 @@ final class FallbackRunTest extends TestCase
     }
 
     /**
+     * PHPUnit's own process of a fallback run ended by a signal, with the mutant active, ends that mutant as a shared
+     * child that ends so: killed by a signal it gets (a crash; SIGTERM here, SIGSEGV alike), error by a SIGKILL the
+     * mutation run did not send (the out-of-memory killer's). The run goes on; the other mutants are decided as usual.
+     */
+    public function testAFallbackRunEndedByASignalEndsItsMutantAsASharedChildWould(): void
+    {
+        $this->record();
+        $twice = $this->mutantOn('return $n * 2;', 'DecrementInteger');
+
+        foreach ([SIGTERM => 'killed', SIGKILL => 'error'] as $signal => $state) {
+            $results = $this->mutate(['--jobs=2'], [
+                'FIXTURE_FALLBACK_DIR' => $this->tmp . '/hooks',
+                'FIXTURE_FALLBACK_MODE' => 'signal',
+                'FIXTURE_FALLBACK_SIGNAL' => (string) $signal,
+                'FIXTURE_FALLBACK_TEST' => 'IsolatedClassTest::testTwice',
+                'FIXTURE_FALLBACK_IDS' => (string) $twice,
+            ]);
+
+            self::assertSame(array_replace($this->expected(), [$twice => $state]), $results, "signal $signal");
+            self::assertCount(1, $this->hooks("fallback.$twice.IsolatedClassTest::testTwice"), "signal $signal");
+            array_map(unlink(...), glob($this->tmp . '/hooks/*') ?: []);
+        }
+    }
+
+    /**
      * A probe that only the bootstrap or a data provider hits counts for no test, also when a test runs in a fallback run:
      * its process runs both again, but what they reach is left out of what the run's tests reached, probes as points. So
      * a mutant on such a line that no test reaches is uncovered, as in the same suite without process isolation, not

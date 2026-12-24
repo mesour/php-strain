@@ -13,7 +13,10 @@ namespace Fixture\TestsFallbackMutate;
  * - FIXTURE_FALLBACK_KILL set: SharedTest::testAdd ends its process with SIGKILL;
  * - the test FIXTURE_FALLBACK_TEST (<Class>::<method>), for the mutants FIXTURE_FALLBACK_IDS (comma-separated), acts by
  *   FIXTURE_FALLBACK_MODE: `once` sleeps 120 s on its first run for the mutant and runs normally on the next; `hang`
- *   starts a background process (sleep 120), writes `session.<pid>` ({"pid", "sid", "background"}) and sleeps 120 s.
+ *   starts a background process (sleep 120), writes `session.<pid>` ({"pid", "sid", "background"}) and sleeps 120 s;
+ *   `signal` sends the signal FIXTURE_FALLBACK_SIGNAL (a number) to the leader of its session, PHPUnit's own process of
+ *   the fallback run, and sleeps 120 s;
+ *   `sleep` sleeps 120 s.
  */
 final class Hooks
 {
@@ -57,6 +60,11 @@ final class Hooks
                 sprintf('%s/session.%d', $dir, getmypid()),
                 json_encode(['pid' => getmypid(), 'sid' => posix_getsid(0), 'background' => (int) ($background[0] ?? 0)]),
             );
+            sleep(120);
+        } elseif ($mode === 'signal') {
+            posix_kill(posix_getsid(0), (int) getenv('FIXTURE_FALLBACK_SIGNAL'));
+            sleep(120);
+        } elseif ($mode === 'sleep') {
             sleep(120);
         }
     }

@@ -25,6 +25,12 @@ final class FallbackRunner
     /** Closes the inherited descriptors 3 to 9, then replaces itself with the command ($3…), stdout in $1, stderr in $2. */
     private const EXEC = 'exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; out=$1; err=$2; shift 2; exec "$@" </dev/null >"$out" 2>"$err"';
 
+    /**
+     * How long past its limit a process of a run ends itself by its alarm (see start()): long enough that the caller,
+     * which kills the run at the limit, comes first also on a loaded host.
+     */
+    public const ALARM_MARGIN_SECONDS = 5;
+
     /** @var array<int, int> mutant id => how many runs it started */
     private array $runs = [];
 
@@ -62,12 +68,18 @@ final class FallbackRunner
      * Forks the fallback run of one class of the mutant's fallback tests. The child never returns: it starts a session
      * of its own and execs PHPUnit, or, when that fails, leaves an error file in the run's directory and kills itself.
      *
+     * Every process of the run ends itself by its alarm ALARM_MARGIN_SECONDS after $limit, counted from its own start
+     * (FallbackJob's alarm), which bounds the run when the caller is gone. The caller takes its deadline before calling
+     * this, $limit seconds on, and kills the run there: the alarm of PHPUnit's process comes later, and that of each
+     * child it starts later still, so an alarm ends a run only when the caller did not kill it at its deadline.
+     *
      * @param array{class: string, tests: list<string>} $class the class and the tests to run, those of other classes
      *                                                       it depends on included
+     * @param int $limit seconds, the run's time limit
      * @return array{pid: int, job: FallbackJob}
      * @throws \RuntimeException when the run's directory or job cannot be written, or the fork fails
      */
-    public function start(int $mutant, array $class): array
+    public function start(int $mutant, array $class, int $limit): array
     {
         if ($this->iniDir === null) {
             $this->prepare();
@@ -88,7 +100,7 @@ final class FallbackRunner
         foreach ($class['tests'] as $test) {
             $tests[(string) strstr($test, '::', true)][] = $test;
         }
-        $job = new FallbackJob('mutate', $mutant, $this->mapFile, $outDir, $this->projectDir, $this->phpunitXml, $tests);
+        $job = new FallbackJob('mutate', $mutant, $this->mapFile, $outDir, $this->projectDir, $this->phpunitXml, $tests, alarm: $limit + self::ALARM_MARGIN_SECONDS);
         $jobFile = "$dir/$n.job.json";
         $job->toFile($jobFile);
         ['argv' => $argv, 'env' => $env] = FallbackCommand::for($job, $jobFile, (string) $this->iniDir, $this->major, $this->randomSeed);
@@ -105,11 +117,14 @@ final class FallbackRunner
     }
 
     /**
-     * The state of the mutant by the run that ended with $waitStatus (not one the caller killed at its deadline, which
-     * is a timeout): `killed` when the run failed, `escaped` when its tests passed.
+     * The state of the mutant by the run that ended with $waitStatus (not one the caller killed at its deadline, nor one
+     * that its alarm ended, which are timeouts): `killed` when the run failed, `escaped` when its tests passed. PHPUnit's
+     * own process ended by a signal, after the prepend file ran in it with the mutant active, is what a shared child
+     * ended so is: `killed` (a crash), or `error` for a SIGKILL, which the caller did not send (the system's, such as
+     * the out-of-memory killer's).
      *
      * @param int $waitStatus the status of PHPUnit's process as pcntl_waitpid() gives it
-     * @return 'killed'|'escaped'
+     * @return 'killed'|'escaped'|'error'
      * @throws \RuntimeException when the run cannot say what the tests did (FallbackResult's tool-error), naming the
      *                           files that hold what PHPUnit printed
      */
@@ -118,6 +133,14 @@ final class FallbackRunner
         // The child could not start PHPUnit and killed itself.
         foreach (glob($job->outDir . '/error.*.exec') ?: [] as $file) {
             throw new \RuntimeException('Fallback run: ' . trim((string) @file_get_contents($file)) . " (mutant #{$job->mutant})");
+        }
+        if (
+            pcntl_wifsignaled($waitStatus)
+            && $job->mutant > 0
+            && (glob($job->outDir . '/started.*') ?: []) !== []
+            && (glob($job->outDir . '/error.*') ?: []) === []
+        ) {
+            return pcntl_wtermsig($waitStatus) === SIGKILL ? 'error' : 'killed';
         }
         $result = FallbackResult::read($job, $waitStatus);
 
