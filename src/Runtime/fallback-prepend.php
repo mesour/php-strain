@@ -7,13 +7,14 @@ declare(strict_types=1);
 // environment variable STRAIN_FALLBACK_JOB names, it makes PHP load the job's variant of the compiled sources and sets
 // the active mutant (in mutate mode arming the job's alarm), then creates <outDir>/started.<tag>; at the end of the
 // process, in record mode, it writes the mutants (N) and probes (-P) the process reached to <outDir>/hits.<tag>.json.
-// The tag is the PID of the process that writes the file and 8 random hex digits: a PID the system gives again to a later child of the run must not replace a
-// file of an earlier one, nor a process a test forks (it inherits the shutdown function) a file of its parent. What
-// keeps it from doing that (an unreadable job or map, opcache on for the CLI, a source loaded past it) is written to
-// <outDir>/error.<tag> when the job names outDir, and to stderr; a process it cannot set up ends with exit code 2
-// before the project runs. Then it requires the auto_prepend_file the job recorded, which the tool's replaced. Without
-// the variable (or with it empty) it does nothing at all: any PHP process inheriting the ini directory loads it. Like
-// the worker, it loads only the runtime, by path, never an autoloader of the tool.
+// The tag is the PID of the process that writes the file and 8 random hex digits: a PID the system gives again to a
+// later child of the run must not replace a file of an earlier one, nor a process a test forks (it inherits the
+// shutdown function) a file of its parent. What keeps it from doing that (an unreadable job or map, opcache on for the
+// CLI, a source loaded past it) is written to <outDir>/error.<tag> when the job names outDir, and to stderr; a process
+// it cannot set up ends with exit code 2 before the project runs. Then it requires the auto_prepend_file the job
+// recorded, which the tool's replaced. Without the variable (or with it empty) it does nothing at all: any PHP process
+// inheriting the ini directory loads it. Like the worker, it loads only the runtime, by path, never an autoloader of
+// the tool.
 
 if ((string) getenv('STRAIN_FALLBACK_JOB') !== '') {
     // Required in the global scope, as PHP runs an auto_prepend_file; with none recorded, this file, which
