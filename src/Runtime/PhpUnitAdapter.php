@@ -771,7 +771,8 @@ final class PhpUnitAdapter
     /**
      * The tests of the last build() the shared process does not run: they run through the project's own PHPUnit, in a
      * process of their own (a fallback run). Each with its reason, one of the FallbackTests constants: process
-     * isolation, #[Repeat] or #[Retry] on PHPUnit 13, or a dependency on such a test.
+     * isolation, #[Repeat] or #[Retry] on PHPUnit 13, or a dependency on such a test; after fallbackAll() every other
+     * test too, with the reason given there.
      *
      * @return array<string, string> test id => reason, in PHPUnit order
      */
