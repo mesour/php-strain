@@ -29,6 +29,9 @@ final class FallbackCommand
     /** The environment variable naming the job file; without it the prepend file does nothing. */
     public const JOB_ENV = 'STRAIN_FALLBACK_JOB';
 
+    /** @var array<string, string>|null see keepEnvironment() */
+    private static ?array $environment = null;
+
     /**
      * @param string $jobFile where the job was written (FallbackJob::toFile())
      * @param string $iniDir from prepareIniDir()
@@ -103,10 +106,22 @@ final class FallbackCommand
         return ['argv' => $argv, 'env' => self::environment($jobFile, $iniDir)];
     }
 
-    /** @return array<string, string> this process's environment with the job and the ini directory */
+    /**
+     * Keeps this process's environment as it is now, for every fallback run it starts later; the worker calls it at its
+     * start, before any code of the project runs. A fallback run then starts from the environment the worker was given,
+     * as PHPUnit's own run starts, not from what the bootstrap or the shared tests run before it changed with putenv()
+     * (in the recording run, and in the mutation phase's parent, whose warm-up runs shared tests). Without it, the
+     * environment at the start of each fallback run is taken.
+     */
+    public static function keepEnvironment(): void
+    {
+        self::$environment ??= getenv();
+    }
+
+    /** @return array<string, string> the kept environment (keepEnvironment()) or this process's, with the job and the ini directory */
     private static function environment(string $jobFile, string $iniDir): array
     {
-        $env = getenv();
+        $env = self::$environment ?? getenv();
         $env[self::JOB_ENV] = $jobFile;
         // Unset, PHP scans its compiled-in directory: a leading empty element keeps it. Set but empty, PHP scans none,
         // and adding an element must not turn the compiled-in one back on.

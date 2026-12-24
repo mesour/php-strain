@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A shared test that sets an environment variable with putenv() and an isolated test that must not see it, over
+     src-fallback/MixedSubject.php (tests/Cli/FallbackRunTest.php): a fallback run starts with the environment the
+     worker started with, not with what the shared tests run before it did to it. PHPUnit runs IsolatedEnvTest first
+     (the files in name order), so its own run passes too: OK on every major, exit 0. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests-fallback/bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="fallback-env">
+            <directory>tests-fallback/env</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src-fallback</directory>
+        </include>
+    </source>
+</phpunit>

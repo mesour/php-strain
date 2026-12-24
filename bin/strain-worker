@@ -140,6 +140,8 @@ if ($unusable !== null) {
     $say("$unusable\n");
     exit(3);
 }
+// Before any code of the project runs: the fallback runs start from the environment the worker was given.
+FallbackCommand::keepEnvironment();
 
 [$projectDir, $phpunitXml, $cacheDir] = $positional;
 

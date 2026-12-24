@@ -323,6 +323,25 @@ final class FallbackRunTest extends TestCase
         }
     }
 
+    /**
+     * A fallback run gets the environment the worker started with: a variable a shared test sets with putenv(), before
+     * the fallback runs of the recording and, in the mutation phase, in the warm-up of the parent that starts them, is not
+     * in it (phpunit.fallback-env.xml). Were it there, the isolated test would fail the recording run, and kill the
+     * mutants of twice() that escape it.
+     */
+    public function testAFallbackRunDoesNotSeeWhatASharedTestPutIntoTheEnvironment(): void
+    {
+        $config = 'phpunit.fallback-env.xml';
+        $this->record([], $config);
+        self::assertSame('process isolation', $this->recording()['tests']['Fixture\TestsFallbackEnv\IsolatedEnvTest::testTwiceWithoutTheVariableOfTheSharedTest']['fallback'] ?? null);
+
+        $results = $this->mutate(['--jobs=2'], config: $config);
+        self::assertSame('killed', $results[$this->mutantOn('return $a + $b;', 'Plus')]);
+        foreach (['DecrementInteger', 'IncrementInteger'] as $mutator) {
+            self::assertSame('escaped', $results[$this->mutantOn('return $n * 2;', $mutator)], $mutator);
+        }
+    }
+
     /** The logs a configuration names (here junit and testdoxText) are written by no fallback run, in record and mutate. */
     public function testAFallbackRunWritesNoLogOfTheConfiguration(): void
     {
