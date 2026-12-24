@@ -67,12 +67,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   process either still ends the run with exit code 2.
 - A suite with a PHPUnit extension that requires code coverage collection is no longer refused with exit code 3:
   every test runs in the fallback run, where PHPUnit collects the coverage.
+- Command-line options `--fallback=PATTERN` (repeatable: the tests whose `Class::method` a regular expression
+  matches run in the fallback run; an invalid pattern exits with code 3), `--fallback-all` (every test does),
+  `--fallback-record=test|class` (the recording run starts a PHPUnit process per fallback test, the default, or per
+  class) and `--show-fallback` (names every fallback and excluded test with its reason).
+- Before the mutation phase one line counts the tests in the fallback run and the excluded ones by reason
+  (`Fallback run: 7 tests (process isolation: 7)`), with a hint of `--fallback-record=class` when more than 200 tests
+  were each recorded in a process of their own. The summary counts the mutants a fallback run decided (`Decided in
+  the fallback run: 6 mutants`), and `fallback.json` in the work directory names the tests, the excluded ones and
+  those the mutation phase moved included, with their reasons, and the ids of those mutants.
+- A recording run or mutation phase ended by a signal is named (`The mutation run was ended by signal 9`, exit code
+  2). An early end with no mutant active (an `exit()`, a fatal error) lets the project's own shutdown functions run,
+  and is still named with exit code 2.
+- The mutation phase reports over descriptor 9 instead of 3, which the fallback runs close before PHPUnit starts.
 
 ### Known limitations
 
-- Fallback tests (process isolation, `#[Repeat]`/`#[Retry]` on PHPUnit 13, tests moved there by their check) cost
-  a new PHPUnit process per test class for every mutant they decide. A suite with a PHPUnit extension that requires
-  code coverage collection runs wholly in fallback runs, each collecting coverage.
+- Fallback tests (process isolation, `#[Repeat]`/`#[Retry]` on PHPUnit 13, tests moved there by their check or
+  chosen with `--fallback` or `--fallback-all`) cost a new PHPUnit process per test in the recording run and per test
+  class for every mutant they decide. A suite with a PHPUnit extension that requires code coverage collection runs
+  wholly in fallback runs, each collecting coverage.
+- The `-d` settings of `php -d … bin/strain` reach neither the workers nor the fallback processes; ini files do.
+- Tests in php-strain's own process inherit the report descriptor 9.
 - Some mutants cannot be written as switches and are reported as `unsupported`. `ArrayItem`, `Catch_`, `Finally_`
   and `ElseIfNegation` are unsupported by construction. Method visibility and array spreads were only seen as
   unsupported in the measured project, and others are unsupported in some positions.

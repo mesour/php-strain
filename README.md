@@ -128,8 +128,10 @@ php-strain changes one PHP setting, `opcache.enable_cli=0`, in the processes it 
 the mutation phase and PHPUnit's own run see the same settings, for example the same `ini_get('error_log')`.
 
 An `exit()` or a fatal error with no mutant active (in the bootstrap or the warm-up) is named, the fatal error with
-its message, file and line. A mutation phase that is killed by a signal ends with exit code 2 and no message. The recording run's output
-(its stderr, including what the project printed there) is shown only when the recording run fails.
+its message, file and line; the project's own shutdown functions still run. A recording run or mutation phase that is
+killed by a signal ends with exit code 2 and says so, for example `The mutation run was ended by signal 9`. The
+recording run's output (its stderr, including what the project printed there) is shown only when the recording run
+fails.
 
 To see what survived, add `--show-mutations` (the absolute path is shortened here):
 
@@ -161,7 +163,8 @@ Baseline tests failed:
    mutants it reaches and how long it takes. The run must pass the way PHPUnit's run would. That includes the
    configuration's `failOn*` settings, its PHPUnit baseline and its deprecation triggers. Risky tests and warnings
    also fail it, unless `phpunit.xml` sets `failOnRisky` or `failOnWarning` itself, because Infection adds both
-   settings when they are missing.
+   settings when they are missing. Tests that cannot run in that process (*fallback tests*, see below) are recorded
+   after the others, each through the project's own PHPUnit in a process of its own.
 3. **Mutate.** One process builds the suite and runs it once as a warm-up, which loads the code. It then forks one
    child per mutant, up to `--threads` at a time. A child switches its mutant on and runs only the tests that reach
    it, with their declared dependencies, in the recorded order within each class. The classes run cheapest
@@ -222,13 +225,17 @@ The configuration file must be in the project's root directory, next to `vendor/
 | `--tmp-dir=DIR` | the work directory. Overrides `tmpDir` |
 | `--no-warm` | no warm-up: every child builds and runs its tests cold. Nothing is checked in this mode, so no test moves to the fallback run while the mutants run (see Known limitations) |
 | `--check-warm` | after the normal run, run every mutant again without the warm-up and compare the states. Prints `Warm and cold runs agree on every mutant.` or lists the mutants that differ (exit code 1). Cannot be combined with `--no-warm` |
+| `--fallback=PATTERN` | run the tests whose `Class::method` (without the data set) the regular expression PATTERN matches in the fallback run, with the tests that depend on them. PATTERN has no delimiters, as `preg_match()` takes it between them. Can be given more than once |
+| `--fallback-all` | run every test in the fallback run |
+| `--fallback-record=test`, `--fallback-record=class` | how the recording run runs the fallback tests: one PHPUnit process per test (`test`, the default) or per test class (`class`) |
+| `--show-fallback` | name every test in the fallback run and every excluded test, with its reason |
 
 Options take their value after `=` (`--threads=4`, not `--threads 4`). An unknown option, a positional argument or
 a malformed value stops the run with exit code 3, for example:
 
 ```
 Unknown or malformed option --bogus
-Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS] [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm]
+Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS] [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm] [--fallback=PATTERN]... [--fallback-all] [--fallback-record=test|class] [--show-fallback]
 ```
 
 Infection's other options do not exist here. There is no `--git-diff-filter` or other git-based selection, no
@@ -240,8 +247,8 @@ Infection's other options do not exist here. There is no `--git-diff-filter` or 
 |---|---|
 | 0 | the run finished and no minimum was missed |
 | 1 | the MSI or the covered code MSI is below the required minimum, or `--check-warm` found differences. The summary and the JSON report are still written |
-| 2 | the tests failed with no mutant active (`Baseline tests failed:` and the tests), a check of left-out tests failed, or a step of the tool failed. No scores are reported |
-| 3 | a missing extension, an invalid configuration file or command line, no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused feature of the suite (see below), or a work directory or report file that cannot be written |
+| 2 | the tests failed with no mutant active (`Baseline tests failed:` and the tests), a check of left-out tests failed, a step of the tool failed, or the recording run or the mutation phase ended early (an `exit()`, a fatal error, a signal). No scores are reported |
+| 3 | a missing extension, an invalid configuration file or command line (an invalid `--fallback` pattern included), no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused part of the suite (see below), or a work directory or report file that cannot be written |
 
 ## Reading the output
 
@@ -277,6 +284,45 @@ also in the JSON report.
 **Other lines in the summary.** `N ignored by ignoreSourceCodeByRegex (not generated)` counts mutants that Infection
 would skip because of `ignoreSourceCodeByRegex`. `N file(s) skipped by the compiler` lists files that could not be
 parsed or read, and their mutants are not counted.
+
+**Fallback run.** When the recording put tests in the fallback run or excluded some, one line before the mutation
+phase counts them by reason, the reason with most tests first. The summary counts the mutants whose state a fallback
+run gave. For example, on php-strain's fixture project with `phpunit.fallback-mutate.xml`
+(`--threads=2 --no-progress --filter=MixedSubject.php`):
+
+```
+Fallback run: 7 tests (process isolation: 7)
+
+12 mutants counted
+  9 killed, 2 escaped, 1 timed out, 0 errors, 0 not covered
+  6 unsupported:
+    6 x shape
+  3 out-of-reach
+Decided in the fallback run: 6 mutants
+
+Mutation Score Indicator (MSI):   83.33% (precise 83.33%)
+Mutation Code Coverage:          100.00% (precise 100.00%)
+Covered Code MSI:                 83.33% (precise 83.33%)
+(precise counting in parentheses)
+```
+
+`--show-fallback` names each test after that line, `  fallback: <test> (<reason>)` or `  excluded: <file> (<reason>)`.
+A test the mutation phase moves to the fallback run is named when it moves (see Known limitations). The work
+directory's `fallback.json` holds all of them, those the mutation phase moved included, and the ids of the mutants a
+fallback run decided (the ids of the work directory's `cache/manifest.json`); without a result of the mutation phase
+it has no `mutants`. On the fixture project with `phpunit.warm.xml`, where one test moves:
+
+```json
+{
+    "tests": {
+        "Fixture\\TestsWarm\\WarmTest::testAddRegistersOnce": "fails when run again in the same process"
+    },
+    "excluded": {},
+    "mutants": [
+        65537
+    ]
+}
+```
 
 **JSON report** (`logs.json` or `--log-json`). It has the shape of Infection's `logs.json`: a `stats` object and the
 lists `escaped`, `timeouted`, `killed`, `errored` and `uncovered`. Each entry has `mutator.mutatorName`,
@@ -378,52 +424,30 @@ whole suite, because Infection never finished:
 
 ## What is refused or handled specially, per PHPUnit version
 
-php-strain runs the tests inside its own process. Tests it cannot run there the way PHPUnit runs them are
-*fallback tests*: they run through the project's own `vendor/bin/phpunit`, in a new process over the compiled
-sources, both in the recording run, which notes what they reach, and in the mutation phase.
+php-strain runs the tests inside its own process, the *shared process*. Tests it cannot run there the way PHPUnit
+runs them are *fallback tests*: they run in the *fallback run*, through the project's own `vendor/bin/phpunit` in a
+new process over the compiled sources, both in the recording run, which notes what they reach, and in the mutation
+phase. A mutant gets the same state whichever way its tests run.
 
-A mutant is decided by its other tests first, in a child of the warm process as usual: `killed`, `timeout` and
-`error` there are final. Only when those tests let it escape do its fallback tests run: one PHPUnit process per test
-class (the class's fallback tests that reach the mutant, with the tests they depend on), one class after another,
-cheapest first, until one fails (`killed`); when all pass, the mutant has `escaped`. A mutant that only fallback
-tests reach runs them right away. The state is the one the same tests give in the shared process. That holds also
-when a mutant makes PHPUnit's own process of a fallback run end by a signal, as it does for a child of the warm
-process: a crash is `killed`, and a SIGKILL that php-strain did not send (for example the system's out-of-memory
-killer's) is `error`.
+**What runs in the fallback run, and why.** Each fallback test has a reason, which the output counts (see Reading
+the output) and `recording.json` keeps under `fallback`:
 
-What a fallback run costs: a new PHP and PHPUnit process, with the bootstrap and the building of the whole suite
-(data providers included), for every class and every mutant that gets that far: typically a few hundred
-milliseconds each, where a child of the warm process takes milliseconds. Each such process takes one of the
-`--threads` slots. Its time limit follows the same rule as a child's, from the recorded time of the class's fallback
-tests, which includes the start of their processes: five times that plus 1 s, at most `timeout`. At the limit the
-whole process group is killed, PHPUnit's own children for isolated tests and whatever a test started included (but a
-process that put itself into a session or process group of its own, such as a daemonizing server), and the mutant
-has timed out; with two or more threads, a class that timed out although it fits in its limit runs once more at the
-end, alone. Should php-strain itself be gone by then (killed, or out of memory), each PHP process of the run ends
-itself by an alarm 5 s past the limit, where the `pcntl` extension is loaded. A suite that replaces or cancels that
-alarm (its own `pcntl_alarm()` or SIGALRM handler, PHPUnit's `enforceTimeLimit` with php-invoker) takes this bound
-away. A fallback run that cannot say what its tests did (for example a test of the recording that PHPUnit no longer
-finds) ends the run with exit code 2 and a message naming the files with PHPUnit's output.
-
-Mutants in code that only a bootstrap script or a data provider reaches stay `out-of-reach`, also when the tests
-around them are fallback tests: every PHPUnit process runs that code again while it starts, outside of any test.
-What it reaches there counts for no fallback test, the probes of the non-precise mode too (the recording keeps them
-as `outsideProbes`, from one PHPUnit process that lists the tests and runs none, and from php-strain's own process).
-The class-level hooks (`setUpBeforeClass()`, `tearDownAfterClass()`) of a class with tests in php-strain's process
-run there, outside of any test, so what they reach is `out-of-reach` too, also for the class's fallback tests. Those
-of a class whose tests all are fallback tests run only in that class's fallback runs, so what they reach is run and
-decided by them.
-
-PHPT tests take no part in mutation testing: PHPUnit starts the process of a PHPT test with
-`-d auto_prepend_file=`, so it cannot be made to run the compiled sources, and it would pass with any mutant. They
-are not run; `recording.json` lists them under `excluded` with that reason, and a mutant only they reach is
-`uncovered`.
-
-A suite that php-strain's process cannot run at all, because an extension of the configuration requires code
-coverage collection (see below), runs wholly in the fallback run: every test is a fallback test, nothing runs in
-php-strain's own process (there is no warm-up and no check), and each test's reason names the extensions. PHPUnit then
-collects coverage in every fallback run, as in its own run, which needs a coverage driver (PCOV, Xdebug) as its own run
-does; each run writes its PHP report into the work directory, never where the configuration's `<coverage>` says.
+- `process isolation`: PHPUnit runs the test in a process of its own (`processIsolation="true"`,
+  `#[RunInSeparateProcess]`, `#[RunTestsInSeparateProcesses]`, `#[RunClassInSeparateProcess]` up to PHPUnit 12, and
+  the annotations up to 11), so it may rely on starting from a fresh process.
+- `#[Repeat]`, `#[Retry]`: PHPUnit 13 runs the test more than once and decides by all its runs.
+- `depends on a fallback test`: in the shared process PHPUnit would skip it, as the test it depends on does not run
+  there.
+- `selected by --fallback`, `--fallback-all`: you chose it (see Choosing tests below).
+- `shared process not usable: …`: the shared process cannot run the suite at all, because an extension of the
+  configuration requires code coverage collection, which php-strain does not do (see below). Every test of the suite
+  runs in the fallback run, with this one reason, which names the extensions. Nothing runs in the shared process
+  then: there is no warm-up and no check. PHPUnit collects coverage in every fallback run, as in its own run, which
+  needs a coverage driver (PCOV, Xdebug) as its own run does; each run writes its PHP report into the work directory,
+  never where the configuration's `<coverage>` says.
+- `fails when run again in the same process`, `skipped when run again after the warm-up`, `fails its check without a
+  mutant`: the mutation phase moved the test there, because it did not pass its check with no mutant active (see Known
+  limitations).
 
 | | 10.5 | 11.5 | 12 | 13.5+ |
 |---|---|---|---|---|
@@ -436,15 +460,111 @@ does; each run writes its PHP report into the work directory, never where the co
 | a test that depends on a fallback test (`#[Depends]`) | fallback | fallback | fallback | fallback |
 | a test that does not pass its check with no mutant active in the mutation phase | moved to fallback | moved to fallback | moved to fallback | moved to fallback |
 
-Each fallback test has its entry in `recording.json` like any other test, with its reason under `fallback`
-(`process isolation`, `#[Repeat]`, `#[Retry]`, `depends on a fallback test`, `shared process not usable: …`, and for
-the tests the mutation phase moves there `fails when run again in the same process`, `skipped when run again after
-the warm-up` or `fails its check without a mutant`). The recording run starts one PHPUnit
-process per fallback test (each data set is a test), `--threads` of them at a time, after the other tests; a
-fallback test runs together with the tests it depends on. Everything such a process reaches counts for its test,
-also what its bootstrap and data providers reach, as the process ran for that test alone; the time of the test is
-the time of its whole process, PHP's and PHPUnit's start included. A fallback test that fails with no mutant active
-fails the recording run with exit code 2, as any other test does.
+**How a mutant is decided there.** A mutant is decided by its shared tests first, in a child of the warm process as
+usual: `killed`, `timeout` and `error` there are final. Only when those tests let it escape do its fallback tests
+run: one PHPUnit process per test class (the class's fallback tests that reach the mutant, with the tests they depend
+on), one class after another, cheapest first, until one fails (`killed`); when all pass, the mutant has `escaped`. A
+mutant that only fallback tests reach runs them right away. The state is the one the same tests give in the shared
+process. That holds also when a mutant makes PHPUnit's own process of a fallback run end by a signal, as it does for
+a child of the warm process: a crash is `killed`, and a SIGKILL that php-strain did not send (for example the system's
+out-of-memory killer's) is `error`.
+
+**What it costs.** Every fallback run is a new PHP and PHPUnit process, with the bootstrap and the building of the
+whole suite (data providers included): typically a few hundred milliseconds each, where a child of the warm process
+takes milliseconds. Each takes one of the `--threads` slots.
+
+- The recording run starts one PHPUnit process per fallback test (each data set is a test), `--threads` of them at a
+  time, after the other tests; a fallback test runs together with the tests it depends on. Everything such a process
+  reaches counts for its test, also what its bootstrap and data providers reach, as the process ran for that test
+  alone. The time of the test is the time of its whole process, PHP's and PHPUnit's start included. A fallback test
+  that fails with no mutant active fails the recording run with exit code 2, as any other test does.
+- The mutation phase starts one PHPUnit process per class of fallback tests for every mutant that gets that far. Its
+  time limit follows the same rule as a child's, from the recorded time of the class's fallback tests, which includes
+  the start of their processes: five times that plus 1 s, at most `timeout`. At the limit the whole process group is
+  killed, PHPUnit's own children for isolated tests and whatever a test started included (but a process that put
+  itself into a session or process group of its own, such as a daemonizing server), and the mutant has timed out;
+  with two or more threads, a class that timed out although it fits in its limit runs once more at the end, alone.
+- Should php-strain itself be gone by then (killed, or out of memory), each PHP process of a fallback run ends itself
+  by an alarm 5 s past the limit, where the `pcntl` extension is loaded. A suite that replaces or cancels that alarm
+  (its own `pcntl_alarm()` or SIGALRM handler, PHPUnit's `enforceTimeLimit` with php-invoker) takes this bound away.
+- A fallback run that cannot say what its tests did (for example a test of the recording that PHPUnit no longer
+  finds) ends the run with exit code 2 and a message naming the files with PHPUnit's output.
+
+**Choosing tests.** `--fallback=PATTERN` puts the tests whose `Class::method` (without the data set) the regular
+expression PATTERN matches in the fallback run, with the tests that depend on them; give it once per pattern. Use it
+for tests that pass in PHPUnit's own run but not in a process that ran other tests before them, so that they need not
+first fail their check in the mutation phase. `--fallback-all` puts every test there, the slowest way; it can be
+combined with `--no-warm`, which then changes nothing. `--fallback-record=class` makes the recording run start one
+PHPUnit process per class of fallback tests instead of one per test. Each test of the class then counts as reaching
+everything its class's process reached, and gets an equal share of the process's time, so in the mutation phase the
+class's fallback tests run for more mutants; php-strain's own tests found the same states both ways. With
+`--fallback-all`, or a suite the shared process cannot run, and more than 200 tests recorded one by one, a line after
+`Fallback run:` starting with `Hint:` suggests `--fallback-record=class`.
+
+For example, on php-strain's fixture project with `phpunit.fallback-mutate.xml`, a suite with seven isolated tests
+(the `Fallback run:` lines and the summary go to stdout, the progress line to stderr):
+
+```
+$ php /path/to/php-strain/bin/strain --threads=2 --filter=MixedSubject.php '--fallback=SharedTest::testAdd$' --show-fallback
+Fallback run: 8 tests (process isolation: 7, selected by --fallback: 1)
+  fallback: Fixture\TestsFallbackMutate\IsolatedClassTest::testAdd (process isolation)
+  fallback: Fixture\TestsFallbackMutate\IsolatedClassTest::testIsNegative (process isolation)
+  fallback: Fixture\TestsFallbackMutate\IsolatedClassTest::testTwice (process isolation)
+  fallback: Fixture\TestsFallbackMutate\IsolatedClassTest::testCountdown (process isolation)
+  fallback: Fixture\TestsFallbackMutate\IsolatedClassTest::testPrevious (process isolation)
+  fallback: Fixture\TestsFallbackMutate\IsolatedMethodTest::testIsNegativeAtZero (process isolation)
+  fallback: Fixture\TestsFallbackMutate\IsolatedMethodTest::testTwice (process isolation)
+  fallback: Fixture\TestsFallbackMutate\SharedTest::testAdd (selected by --fallback)
+...M..M....T
+
+12 mutants counted
+  9 killed, 2 escaped, 1 timed out, 0 errors, 0 not covered
+  6 unsupported:
+    6 x shape
+  3 out-of-reach
+Decided in the fallback run: 7 mutants
+
+Mutation Score Indicator (MSI):   83.33% (precise 83.33%)
+Mutation Code Coverage:          100.00% (precise 100.00%)
+Covered Code MSI:                 83.33% (precise 83.33%)
+(precise counting in parentheses)
+```
+
+A pattern that is not a valid regular expression stops the run with exit code 3 before any work:
+
+```
+The --fallback pattern SharedTest::( is not a valid regular expression: Compilation failed: missing closing parenthesis at offset 13.
+```
+
+**Code outside of tests.** Mutants in code that only a bootstrap script or a data provider reaches stay
+`out-of-reach`, also when the tests around them are fallback tests: every PHPUnit process runs that code again while
+it starts, outside of any test. What it reaches there counts for no fallback test, the probes of the non-precise mode
+too (the recording keeps them as `outsideProbes`, from one PHPUnit process that lists the tests and runs none, and
+from php-strain's own process). The class-level hooks (`setUpBeforeClass()`, `tearDownAfterClass()`) of a class with
+tests in php-strain's process run there, outside of any test, so what they reach is `out-of-reach` too, also for the
+class's fallback tests. Those of a class whose tests all are fallback tests run only in that class's fallback runs, so
+what they reach is run and decided by them.
+
+**PHPT tests are excluded.** PHPT tests take no part in mutation testing: PHPUnit starts the process of a PHPT test
+with `-d auto_prepend_file=`, so it cannot be made to run the compiled sources, and it would pass with any mutant.
+They are not run; `recording.json` lists them under `excluded` with that reason, the output counts them, and a mutant
+only they reach is `uncovered` (the path shortened):
+
+```
+Fallback run: 0 tests; 1 tests excluded (PHPT: 1)
+  excluded: /path/to/project/tests-fallback/phpt/triple.phpt (PHPT: runs in a process that cannot see mutants)
+```
+
+**PHP settings of fallback processes.** A fallback process reads the same ini files as the workers (`php.ini`,
+`PHPRC`, `PHP_INI_SCAN_DIR`, which it inherits) and gets the one setting php-strain starts every worker with,
+`opcache.enable_cli=0`; so do the children PHPUnit starts for isolated tests. The `-d` settings of
+`php -d … vendor/bin/strain` reach neither the workers nor the fallback processes: PHP gives no list of the `-d` values
+a process was started with. Put a setting the tests need into an ini file, for example in a directory added to
+`PHP_INI_SCAN_DIR`.
+
+**What still ends with exit code 3.** A PHPUnit version other than those under Requirements, a test that is neither
+a test case nor a PHPT test, an invalid `--fallback` pattern or `--fallback-record` value, and a missing `pcntl` or
+`posix` extension. Anything the shared process cannot run goes to the fallback run instead.
 
 PHPUnit extensions are bootstrapped as PHPUnit bootstraps them, with their parameters, after the bootstrap scripts
 (on PHPUnit 10.5, as there, also after the test suite is loaded, so a test file cannot use what an extension
@@ -465,9 +585,12 @@ the suites above the test classes (the configuration's and each `<testsuite>`) a
 `Application\Started` and `Application\Finished`. What an extension asks of PHPUnit's output (`replaceOutput()`,
 `replaceProgressOutput()`, `replaceResultOutput()`) changes nothing, because php-strain prints none of PHPUnit's
 output, and whatever an extension prints is discarded. php-strain collects no code coverage, so a suite with an
-extension that requires its collection runs wholly in the fallback run (see above). `recording.json` gives each test
-the reason, for example `shared process not usable: the PHPUnit extension App\CoverageExtension, which requires code
-coverage collection`.
+extension that requires its collection runs wholly in the fallback run (see above), and the one line before the
+mutation phase names the reason, for example on php-strain's fixture project with `phpunit.extension-coverage.xml`:
+
+```
+Fallback run: 3 tests (shared process not usable: the PHPUnit extension Fixture\Extension\RequiresCoverage, which requires code coverage collection; the PHPUnit extension Fixture\Extension\AlsoRequiresCoverage, which requires code coverage collection: 3)
+```
 
 These parts of the configuration are honoured as PHPUnit honours them:
 
@@ -510,11 +633,17 @@ exit code 2. Some cases where this matters:
   functions and polyfills (for example `thecodingmachine/safe` and the Symfony polyfills) are visible to the
   project's tests, as with any development tool installed in the same `vendor/`. Running the tool from a separate
   clone avoids both.
-- **Fallback tests are slow.** Tests with process isolation, and on PHPUnit 13 with `#[Repeat]`/`#[Retry]`, run
-  in a new PHPUnit process for every mutant that reaches them and survives its other tests, see above. A suite with
-  a PHPUnit extension that requires code coverage collection runs wholly in fallback runs, each collecting coverage.
-  See the table above.
+- **Fallback tests are slow.** The recording run starts a PHPUnit process for every fallback test (or, with
+  `--fallback-record=class`, for every class of them), and the mutation phase one for every class of fallback tests
+  of every mutant that reaches them and survives its other tests, see above. A suite with a PHPUnit extension that
+  requires code coverage collection, and a run with `--fallback-all`, run wholly in fallback runs; the former collect
+  coverage in each.
 - **PHPT tests are excluded.** They are not run, and a mutant only they reach is `uncovered`.
+- **`-d` settings do not reach the tests.** `php -d … vendor/bin/strain` passes its `-d` settings to no worker and no
+  fallback process; use an ini file.
+- **The report descriptor.** The mutation phase reports over descriptor 9, which the tests in php-strain's own process
+  inherit (a fallback run's processes do not). A test that writes to descriptor 9 without opening it writes into
+  php-strain's output.
 - **Code outside of tests.** Mutants in code that runs only while files load, in data providers or in class-level
   hooks of a class with tests in php-strain's process are `out-of-reach`: they are not run and not counted. The
   class-level hooks of a class whose tests all are fallback tests run only in its fallback runs, so what they reach
@@ -564,19 +693,19 @@ exit code 2. Some cases where this matters:
   on the output:
 
   ```
-  Moved to the fallback run: App\Tests\CartTest::testTotal (fails when run again in the same process)
+  Moved to the fallback run: Fixture\TestsWarm\WarmTest::testAddRegistersOnce (fails when run again in the same process)
   ```
 
   It is recorded in a PHPUnit process of its own with no mutant active and written into `recording.json` as a
-  fallback test. Every mutant whose tests change that way is decided again from the start, and no mutant's state is
-  reported before every check has ended. A moved test that fails or is skipped in its own PHPUnit process too ends
-  the run with exit code 2, writes no results and names the test. Most likely it depends on another test without
-  declaring it: declare the dependency (`#[Depends]` / `@depends`) and run again. When every test of a class moves
-  this way, a mutant that only its class-level hooks reach stays `out-of-reach`, as the recording saw the hooks run
-  outside of tests in php-strain's process, where the same class with process isolation would run and decide it in
-  its fallback runs. A check that ends without naming
-  its tests (it runs out of its time, or its process ends) or in which PHPUnit reports a test runner issue still ends
-  the run with exit code 2.
+  fallback test, and `fallback.json` names it with its reason. Every mutant whose tests change that way is decided
+  again from the start, and no mutant's state is reported before every check has ended. A moved test that fails or is
+  skipped in its own PHPUnit process too ends the run with exit code 2, writes no results and names the test. Most
+  likely it depends on another test without declaring it: declare the dependency (`#[Depends]` / `@depends`) and run
+  again, or name it with `--fallback` so that it runs in the fallback run from the start. When every test of a class
+  moves this way, a mutant that only its class-level hooks reach stays `out-of-reach`, as the recording saw the hooks
+  run outside of tests in php-strain's process, where the same class with process isolation would run and decide it
+  in its fallback runs. A check that ends without naming its tests (it runs out of its time, or its process ends) or in
+  which PHPUnit reports a test runner issue still ends the run with exit code 2.
 - **When the checks run.** The checks start at the beginning of the mutation phase, at most threads − 1 at a time:
   with two or more threads, one slot stays with the mutants. With `--threads=1` they run one after another before
   any mutant. On a project with long left-out tests, the first mutants run while the checks load the machine.
