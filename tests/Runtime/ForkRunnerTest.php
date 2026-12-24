@@ -515,7 +515,7 @@ final class ForkRunnerTest extends TestCase
         self::assertStringContainsString(
             '(runner issue)), although the recording run passed. Something the warm-up leaves behind in the process causes'
             . ' it, and it would decide every mutant those tests cover. If the tests can run only once per process, run with'
-            . ' --no-warm: each child then builds and runs its tests cold, and nothing checks them.',
+            . ' --no-warm: each child then runs its tests in a process where no test ran before, and nothing checks them.',
             $err,
         );
         self::assertStringNotContainsString('skipped', $err);

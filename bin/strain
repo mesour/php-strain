@@ -6,8 +6,8 @@ declare(strict_types=1);
 // Usage: strain [--configuration=FILE] [--threads=N|max] [--min-msi=N] [--min-covered-msi=N] [--filter=PATHS]
 //               [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm]
 //               [--fallback=PATTERN]... [--fallback-all] [--fallback-record=test|class] [--show-fallback]
-// Exit codes: 0 ok, 1 score below the minimum, 2 baseline tests failed or a step failed, 3 missing extension or invalid
-// configuration.
+// Exit codes: 0 ok, 1 score below the minimum (or --check-warm found mutants whose states differ), 2 baseline tests
+// failed or a step failed, 3 missing extension or invalid configuration.
 
 // The autoloader that knows this tool's classes: the one Composer's bin proxy (vendor/bin/strain) names, otherwise
 // this checkout's (vendor/ next to bin/) or, installed as a dependency in <project>/vendor/mesour/php-strain, the project's.

@@ -223,7 +223,7 @@ The configuration file must be in the project's root directory, next to `vendor/
 | `--precise` | count only the "precise" states (see below); the summary then has no values in parentheses |
 | `--log-json=FILE` | write the JSON report there. Overrides `logs.json`; a relative path is taken from the current directory |
 | `--tmp-dir=DIR` | the work directory. Overrides `tmpDir` |
-| `--no-warm` | no warm-up: every child builds and runs its tests cold. Nothing is checked in this mode, so no test moves to the fallback run while the mutants run (see Known limitations) |
+| `--no-warm` | no warm-up: the main process builds the suite and runs no test, so every child runs its tests in a process where no test ran before. Nothing is checked in this mode, so no test moves to the fallback run while the mutants run (see Known limitations) |
 | `--check-warm` | after the normal run, run every mutant again without the warm-up and compare the states. Prints `Warm and cold runs agree on every mutant.` or lists the mutants that differ (exit code 1). Cannot be combined with `--no-warm` |
 | `--fallback=PATTERN` | run the tests whose `Class::method` (without the data set) the regular expression PATTERN matches in the fallback run, with the tests that depend on them. PATTERN has no delimiters, as `preg_match()` takes it between them. Can be given more than once |
 | `--fallback-all` | run every test in the fallback run |
@@ -370,6 +370,9 @@ On the benchmark project, 12 % of all mutants (9,291 of 77,489) were unsupported
 
 ## Performance
 
+Everything in this section but its last part is about the shared process. The fallback run is much slower, see
+**The fallback run** at the end of the section.
+
 Only one measurement exists: one private project (a PHP 8.4 application tested with PHPUnit 11.5.53), measured in
 December 2026 against Infection 0.35.16 with the same `@default` mutators. The machine was a laptop (Apple M4,
 10 cores) running Docker Desktop, with a VM of 10 CPUs and 9.7 GiB. Other containers were running on the same
@@ -422,12 +425,35 @@ whole suite, because Infection never finished:
   not measured. The first attempt of the 46th used its whole limit as CPU time (2.00 s in 2.02 s). The 89
   re-runs took 109.3 s in all.
 
+**The fallback run**, on the same module (299 tests), with every test in the fallback run (`--fallback-all`), so
+that every one of the 1,369 mutants run was decided there. Each configuration ran three times; the table gives the
+medians. php-strain was slower than Infection in every run:
+
+| processes | Infection | php-strain `--fallback-all` | ratio |
+|---|---|---|---|
+| 1 | 131.18 s | 462.04 s | 3.5× slower |
+| 9 | 56.16 s | 170.26 s | 3.0× slower |
+
+- Infection was not measured again: its figures are from an earlier day, when the machine was under lower load.
+  The same shared run of php-strain took 7.25 s and 17.57 s on the day of this measurement, against the medians
+  of 3.53 s and 6.33 s above, so the fallback figures are pessimistic by an amount that was not measured.
+- Each fallback run starts PHP and PHPUnit and builds the whole suite: in the recording run a fallback test took a
+  median of 0.78 s (9 processes), and the mutation phase started roughly 1,800 PHPUnit processes, about 2 test
+  classes per mutant.
+- `--fallback-record=class` made the recording run considerably cheaper (2.4–10× in three paired runs, for example
+  13.58 s against 3.12 s with 9 processes). The mutation phase did not change by more than the load did, and the
+  total stayed slower than Infection either way: the fastest run with it took 85.46 s (9 processes) and 216.23 s
+  (1 process).
+- Every mutant got the same state as in the shared run (all 2,453 compared, in every run, with either recording
+  granularity), and the states agreed with Infection's on all 2,161 common mutants.
+
 ## What is refused or handled specially, per PHPUnit version
 
 php-strain runs the tests inside its own process, the *shared process*. Tests it cannot run there the way PHPUnit
 runs them are *fallback tests*: they run in the *fallback run*, through the project's own `vendor/bin/phpunit` in a
 new process over the compiled sources, both in the recording run, which notes what they reach, and in the mutation
-phase. A mutant gets the same state whichever way its tests run.
+phase. A mutant gets the same state whichever way its tests run, but in the cases Known limitations lists (code
+outside of tests, an isolated test killed from outside or ended by its own alarm).
 
 **What runs in the fallback run, and why.** Each fallback test has a reason, which the output counts (see Reading
 the output) and `recording.json` keeps under `fallback`:
@@ -465,13 +491,16 @@ usual: `killed`, `timeout` and `error` there are final. Only when those tests le
 run: one PHPUnit process per test class (the class's fallback tests that reach the mutant, with the tests they depend
 on), one class after another, cheapest first, until one fails (`killed`); when all pass, the mutant has `escaped`. A
 mutant that only fallback tests reach runs them right away. The state is the one the same tests give in the shared
-process. That holds also when a mutant makes PHPUnit's own process of a fallback run end by a signal, as it does for
-a child of the warm process: a crash is `killed`, and a SIGKILL that php-strain did not send (for example the system's
-out-of-memory killer's) is `error`.
+process, but in the cases Known limitations lists (code outside of tests, an isolated test killed from outside or
+ended by its own alarm). That holds also when a mutant makes PHPUnit's own process of a fallback run end by a
+signal, as it does for a child of the warm process: a crash is `killed`, and a SIGKILL that php-strain did not send
+(for example the system's out-of-memory killer's) is `error`.
 
 **What it costs.** Every fallback run is a new PHP and PHPUnit process, with the bootstrap and the building of the
 whole suite (data providers included): typically a few hundred milliseconds each, where a child of the warm process
-takes milliseconds. Each takes one of the `--threads` slots.
+takes milliseconds. Each takes one of the `--threads` slots. The fallback run does not have the speed of the shared
+process: on one module of one private project run wholly in the fallback run (`--fallback-all`), php-strain was
+about 3× slower than Infection, see Performance.
 
 - The recording run starts one PHPUnit process per fallback test (each data set is a test), `--threads` of them at a
   time, after the other tests; a fallback test runs together with the tests it depends on. Everything such a process
@@ -557,10 +586,15 @@ Fallback run: 0 tests; 1 tests excluded (PHPT: 1)
 
 **PHP settings of fallback processes.** A fallback process reads the same ini files as the workers (`php.ini`,
 `PHPRC`, `PHP_INI_SCAN_DIR`, which it inherits) and gets the one setting php-strain starts every worker with,
-`opcache.enable_cli=0`; so do the children PHPUnit starts for isolated tests. The `-d` settings of
-`php -d … vendor/bin/strain` reach neither the workers nor the fallback processes: PHP gives no list of the `-d` values
-a process was started with. Put a setting the tests need into an ini file, for example in a directory added to
-`PHP_INI_SCAN_DIR`.
+`opcache.enable_cli=0`; so do the children PHPUnit starts for isolated tests. Two settings differ from PHPUnit's own
+run there: `PHP_INI_SCAN_DIR` gets one more directory, php-strain's, whose ini file sets `auto_prepend_file` to
+php-strain's prepend file (the project's own `auto_prepend_file` is still loaded, right after it). So in a fallback
+process `ini_get('auto_prepend_file')` names php-strain's file and `php_ini_scanned_files()` lists one more file. The
+`-d` settings of `php -d … vendor/bin/strain` reach neither the workers nor the fallback processes: PHP gives no list
+of the `-d` values a process was started with. Put a setting the tests need into an ini file, for example in a
+directory added to `PHP_INI_SCAN_DIR`. A fallback process gets the environment the worker was started with, as
+PHPUnit's own run does; what the bootstrap or the tests in php-strain's process change with `putenv()` does not reach
+it.
 
 **What still ends with exit code 3.** Of the test suite: a PHPUnit version other than those under Requirements and
 a test that is neither a test case nor a PHPT test; anything else the shared process cannot run goes to the fallback
@@ -647,7 +681,15 @@ exit code 2. Some cases where this matters:
   `--fallback-record=class`, for every class of them), and the mutation phase one for every class of fallback tests
   of every mutant that reaches them and survives its other tests, see above. A suite with a PHPUnit extension that
   requires code coverage collection, and a run with `--fallback-all`, run wholly in fallback runs; the former collect
-  coverage in each.
+  coverage in each. Run wholly that way, one module of one private project took about 3× as long as with Infection
+  (see Performance).
+- **The coverage report of a fallback run is untested with a coverage driver.** For a suite whose PHPUnit extension
+  requires code coverage collection, each fallback run asks PHPUnit for a PHP coverage report in the work directory
+  (`--coverage-php`). That path has never been run with a coverage driver (PCOV, Xdebug) loaded.
+- **Very large selections (not measured).** A fallback run names its tests in one `--filter` pattern on PHPUnit's
+  command line. A class with several hundred data sets with long names, all reaching one mutant, may exceed the
+  size limit of a pattern or of a command line. The run then ends with exit code 2; such a mutant never gets a state
+  from it.
 - **PHPT tests are excluded.** They are not run, and a mutant only they reach is `uncovered`.
 - **`-d` settings do not reach the tests.** `php -d … vendor/bin/strain` passes its `-d` settings to no worker and no
   fallback process; use an ini file.

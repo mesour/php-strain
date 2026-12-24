@@ -91,7 +91,7 @@ final class ForkRunner
      * every failure, as --no-warm checks nothing and the failure would then decide the mutants unseen.
      */
     private const ONCE_PER_PROCESS = 'If the tests can run only once per process, run with --no-warm: each child then'
-        . ' builds and runs its tests cold, and nothing checks them.';
+        . ' runs its tests in a process where no test ran before, and nothing checks them.';
 
     /** Signals whose handlers the warm-up could have changed and the runner relies on. */
     private const RESET_SIGNALS = [SIGCHLD, SIGALRM, SIGINT, SIGTERM];
