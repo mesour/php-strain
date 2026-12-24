@@ -287,9 +287,12 @@ final class RunCommand
         $results = $code === 0 ? $this->readJson($cacheDir . '/results.json') : null;
         $ids = $this->readJson($cacheDir . '/fallback-mutants.json');
         if ($results === null || $ids === null || !array_is_list($ids)) {
-            // An early end the worker named, after which a shutdown function of the project ended the process with 0.
             if ($code === 0) {
-                ($this->write)(($showStderr ? '' : $err) . "The mutation run wrote no results.\n", true);
+                ($this->write)(($showStderr ? '' : $err) . ($results === null
+                    // An early end the worker named, after which a shutdown function of the project ended the process with 0.
+                    ? "The mutation run wrote no results.\n"
+                    // The worker writes it before the results; something else wrote over it, or removed it, after.
+                    : sprintf("The mutation run ended with exit code 0, but its list of the mutants decided in the fallback run, %s, is not a JSON list of mutant ids.\n", $cacheDir . '/fallback-mutants.json')), true);
             }
 
             return null;

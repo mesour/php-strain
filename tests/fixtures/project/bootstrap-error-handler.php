@@ -15,8 +15,10 @@ set_error_handler(static function (int $level, string $message, string $file, in
 });
 
 // With FIXTURE_PHP_OUTPUT_SHUTDOWN (phpunit.php-output.xml), a shutdown function of the project's, registered before
-// PHPUnit registers any: it appends "ran" to that file and, with FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT, calls exit() with it
-// in the worker that FIXTURE_PHP_OUTPUT_END_IN names (default: mutate), the one the test ends.
+// PHPUnit registers any: it appends "ran" to that file and, in the worker that FIXTURE_PHP_OUTPUT_END_IN names (default:
+// mutate), the one the test ends, with FIXTURE_PHP_OUTPUT_SHUTDOWN_FALLBACK_MUTANTS writes that text over the worker's
+// <cacheDir>/fallback-mutants.json (its fourth argument is the cache directory) and with
+// FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT calls exit() with that code.
 if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN') !== false) {
     $pid = getmypid();
     register_shutdown_function(static function () use ($pid): void {
@@ -24,8 +26,13 @@ if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN') !== false) {
             return;
         }
         file_put_contents((string) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN'), "ran\n", FILE_APPEND);
-        if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT') !== false
-            && ($_SERVER['argv'][1] ?? null) === (getenv('FIXTURE_PHP_OUTPUT_END_IN') ?: 'mutate')) {
+        if (($_SERVER['argv'][1] ?? null) !== (getenv('FIXTURE_PHP_OUTPUT_END_IN') ?: 'mutate')) {
+            return;
+        }
+        if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_FALLBACK_MUTANTS') !== false) {
+            file_put_contents($_SERVER['argv'][4] . '/fallback-mutants.json', (string) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_FALLBACK_MUTANTS'));
+        }
+        if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT') !== false) {
             exit((int) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT'));
         }
     });

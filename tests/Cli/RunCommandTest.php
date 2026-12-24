@@ -628,6 +628,31 @@ final class RunCommandTest extends TestCase
     }
 
     /**
+     * A mutation run that ended with exit code 0 and wrote its results, but whose list of the mutants a fallback run
+     * decided cannot be read (here a shutdown function of the project wrote over it), is named as such, exit 2.
+     */
+    public function testAnUnreadableListOfFallbackMutantsIsNamed(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+
+        foreach (['{"not": "a list"}', 'not json'] as $content) {
+            [$code, $out, $err] = $this->strain(['--no-progress'], $dir, [
+                'FIXTURE_PHP_OUTPUT_SHUTDOWN' => $this->tmp . '/shutdown',
+                'FIXTURE_PHP_OUTPUT_SHUTDOWN_FALLBACK_MUTANTS' => $content,
+            ]);
+
+            self::assertSame(2, $code, $content);
+            self::assertSame('', $out, $content);
+            self::assertMatchesRegularExpression(
+                '~^The mutation run ended with exit code 0, but its list of the mutants decided in the fallback run, \S+/fallback-mutants\.json, is not a JSON list of mutant ids\.\n\z~',
+                $err,
+                $content,
+            );
+        }
+    }
+
+    /**
      * A mutation phase that fails once its warm-up has used up every descriptor (the worker can open nothing, also not
      * the copy of its report descriptor it opens for each write) still says why: the worker writes over the one copy it
      * keeps for that. Which class PHPUnit then cannot load differs by major.
