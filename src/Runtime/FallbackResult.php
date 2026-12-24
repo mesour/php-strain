@@ -170,7 +170,7 @@ final class FallbackResult
             return $toolError($mismatch);
         }
 
-        return $result('failed', sprintf('PHPUnit exited %d with every selected test passing in its JUnit log (an issue the run fails on, such as a risky test or a warning).', $exit), $tests);
+        return $result('failed', sprintf('PHPUnit exited %d with every selected test passing in its JUnit log: an issue PHPUnit fails the run on (see its output).', $exit), $tests);
     }
 
     /**

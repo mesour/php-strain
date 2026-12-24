@@ -6,6 +6,7 @@ namespace Strain\Tests\Runtime;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Strain\Runtime\FallbackCommand;
 use Strain\Runtime\FallbackJob;
 use Strain\Runtime\FallbackResult;
 use Strain\Tests\Support\FixturePhpunit;
@@ -430,7 +431,7 @@ final class FallbackRunTest extends TestCase
         yield 'exit 0 with a failure' => [['junit.xml' => $log($failing)], 0, 'tool-error', 'failed tests: T::testA'];
         yield 'exit 0 without a log' => [[], 0, 'tool-error', 'no JUnit log'];
         yield 'unreadable log' => [['junit.xml' => '<testsuites><testcase'], 1 << 8, 'tool-error', 'cannot read the JUnit log'];
-        yield 'exit 1 with every test passing (e.g. failOnWarning)' => [['junit.xml' => $log($passing)], 1 << 8, 'failed', 'every selected test passing'];
+        yield 'exit 1 with every test passing (e.g. failOnWarning)' => [['junit.xml' => $log($passing)], 1 << 8, 'failed', 'every selected test passing in its JUnit log: an issue PHPUnit fails the run on (see its output).'];
         yield 'exit 1 with no test run' => [['junit.xml' => $log()], 1 << 8, 'tool-error', 'selected tests did not run'];
         yield 'exit 255 without a log (a fatal error)' => [[], 255 << 8, 'failed', 'exited 255'];
         // No mutant can have ended PHPUnit before its log.
@@ -527,6 +528,50 @@ final class FallbackRunTest extends TestCase
         file_put_contents("$outDir/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="T"><testcase name="testA" class="T" time="0.25"/></testsuite></testsuites>');
         $result = FallbackResult::read(new FallbackJob('record', 0, '/m.json', $outDir, '/p', '/p/phpunit.xml', ['T' => ['T::testA']], ''), 0);
         self::assertSame([5, 9], $result['hits'], $result['message']);
+    }
+
+    /**
+     * A process a test forks inherits the prepend file's shutdown function: what it writes is named by its own PID, so
+     * it does not replace the file of the process it was forked from.
+     */
+    public function testAProcessForkedByATestNamesItsFilesByItsOwnPid(): void
+    {
+        if (!function_exists('pcntl_fork')) {
+            self::markTestSkipped('needs pcntl in the fallback process');
+        }
+        $log = $this->tmp . '/fork.log';
+        $run = $this->fallback(
+            $this->job('record', 0, 'phpunit.isolation-fork.xml', ['Fixture\TestsIsolation\ForkingTest' => null]),
+            editEnv: static fn (array $env): array => $env + ['STRAIN_FIXTURE_FORK_LOG' => $log],
+        );
+
+        self::assertSame('passed', $run['result']['outcome'], $run['diagnostics']);
+        $child = (int) file_get_contents($log);
+        $hits = glob($run['outDir'] . '/hits.*.json') ?: [];
+        self::assertSame([$child], array_values(array_filter(self::pidsOf($hits), static fn (int $pid): bool => $pid === $child)), $run['diagnostics']);
+        self::assertCount(2, $hits, $run['diagnostics']);
+        // The child reached add(), the parent only max().
+        self::assertContains($this->mutantOn('return $a + $b;', 'Plus'), $run['result']['hits']);
+    }
+
+    /**
+     * An empty PHP_INI_SCAN_DIR turns PHP's compiled-in scan directory off; a fallback process keeps it off. (proc_open()
+     * drops a variable with an empty value, so the command is built here, in this process.)
+     */
+    public function testAnEmptyIniScanDirectoryStaysWithoutTheCompiledInOne(): void
+    {
+        $job = new FallbackJob('mutate', 0, '/m.json', $this->tmp, '/p', '/p/phpunit.xml', ['T' => null], '');
+        $previous = getenv('PHP_INI_SCAN_DIR');
+        try {
+            putenv('PHP_INI_SCAN_DIR=');
+            self::assertSame('/ini', FallbackCommand::for($job, '/job.json', '/ini', FixturePhpunit::major())['env']['PHP_INI_SCAN_DIR']);
+            putenv('PHP_INI_SCAN_DIR');
+            self::assertSame(':/ini', FallbackCommand::for($job, '/job.json', '/ini', FixturePhpunit::major())['env']['PHP_INI_SCAN_DIR']);
+            putenv('PHP_INI_SCAN_DIR=/a:/b');
+            self::assertSame('/a:/b:/ini', FallbackCommand::for($job, '/job.json', '/ini', FixturePhpunit::major())['env']['PHP_INI_SCAN_DIR']);
+        } finally {
+            putenv($previous === false ? 'PHP_INI_SCAN_DIR' : "PHP_INI_SCAN_DIR=$previous");
+        }
     }
 
     public function testTheHitsAreTheUnionOfTheHitFilesAndTheTimesComeFromTheLog(): void

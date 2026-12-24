@@ -63,8 +63,9 @@ final class FallbackCommand
 
         $env = getenv();
         $env[self::JOB_ENV] = $jobFile;
-        // A leading empty element keeps PHP's compiled-in scan directory.
-        $env['PHP_INI_SCAN_DIR'] = ($env['PHP_INI_SCAN_DIR'] ?? '') . ':' . $iniDir;
+        // Unset, PHP scans its compiled-in directory: a leading empty element keeps it. Set but empty, PHP scans none,
+        // and adding an element must not turn the compiled-in one back on.
+        $env['PHP_INI_SCAN_DIR'] = ($env['PHP_INI_SCAN_DIR'] ?? null) === '' ? $iniDir : ($env['PHP_INI_SCAN_DIR'] ?? '') . ':' . $iniDir;
 
         return ['argv' => $argv, 'env' => $env];
     }
