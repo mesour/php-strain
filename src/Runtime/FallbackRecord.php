@@ -57,7 +57,8 @@ final class FallbackRecord
      *                                       (one missing is taken from the test id)
      * @param array<string, list<string>> $dependencies test id => the test ids it depends on, transitively
      * @return array{tests: array<string, array{class: string, ms: float, points: list<int>, probes: list<int>, depends: list<string>, fallback: string}>, classes: array<string, array{overheadMs: float}>, skipped: list<string>}
-     * @throws BaselineFailed naming the tests of each process that failed with no mutant
+     * @throws BaselineFailed naming the tests of each process that failed with no mutant, and the files that hold what
+     *                        its PHPUnit printed
      * @throws \RuntimeException when a fallback run cannot say what its tests did (FallbackResult's tool-error), naming
      *                           the files that hold what its PHPUnit printed
      */
@@ -132,7 +133,13 @@ final class FallbackRecord
                 continue;
             }
             if ($result['outcome'] === 'failed') {
-                $failures[] = sprintf('%s (in a separate PHPUnit process: %s)', implode(', ', $unit), $result['message']);
+                $failures[] = sprintf(
+                    '%1$s (in a separate PHPUnit process: %2$s PHPUnit printed to %3$s/%4$d.stdout and %3$s/%4$d.stderr.)',
+                    implode(', ', $unit),
+                    $result['message'],
+                    $dir,
+                    $n,
+                );
                 continue;
             }
             foreach ($unit as $id) {

@@ -227,8 +227,18 @@ final class FallbackRecordTest extends TestCase
 
         self::assertSame(2, $code, "$out\n$err");
         self::assertStringStartsWith("Baseline tests failed:\n", $err);
-        self::assertStringContainsString('Fixture\TestsFallbackRisky\RiskyTest::testAssertsNothing (in a separate PHPUnit process', $err);
-        self::assertStringContainsString('Fixture\TestsFallbackRisky\RiskyTest::testWarns (in a separate PHPUnit process', $err);
+        // Each names where its PHPUnit printed what made the run fail.
+        foreach (['testAssertsNothing', 'testWarns'] as $test) {
+            self::assertMatchesRegularExpression(
+                '~^  Fixture\\\\TestsFallbackRisky\\\\RiskyTest::' . $test . ' \(in a separate PHPUnit process: PHPUnit exited 1 with every'
+                . ' selected test passing in its JUnit log: an issue PHPUnit fails the run on \(see its output\)\. PHPUnit printed to'
+                . ' (\S+)/(\d+)\.stdout and \1/\2\.stderr\.\)$~m',
+                $err,
+            );
+            preg_match('~RiskyTest::' . $test . ' .* PHPUnit printed to (\S+)\.stdout and~', $err, $m);
+            self::assertFileExists($m[1] . '.stdout');
+            self::assertFileExists($m[1] . '.stderr');
+        }
         self::assertStringNotContainsString('testPasses', $err);
         self::assertFileDoesNotExist($this->tmp . '/cache/recording.json');
 
