@@ -20,7 +20,36 @@ final class RecordRun
 
     public const EARLY_END_MUTATE = 'Mutation run failed: the PHP process ended before the run was complete';
 
+    /** The longest part of a fatal error's message a report gives (its first line only). */
+    private const FATAL_MESSAGE_MAX = 1000;
+
     public function __construct(private readonly PhpUnitAdapter $adapter) {}
+
+    /**
+     * Whether $error, as error_get_last() returns it, is a fatal error, one that ended the process.
+     *
+     * @param array{type: int, message: string, file: string, line: int}|null $error
+     */
+    public static function isFatal(?array $error): bool
+    {
+        return $error !== null && ($error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_PARSE)) !== 0;
+    }
+
+    /**
+     * ` Fatal error: <message> in <file> on line <line>.` of a fatal error as error_get_last() returns it: the first line
+     * of its message only (an uncaught exception's carries its stack trace), at most FATAL_MESSAGE_MAX bytes of it.
+     *
+     * @param array{type: int, message: string, file: string, line: int} $error
+     */
+    public static function fatalErrorText(array $error): string
+    {
+        $message = (string) strtok($error['message'], "\n");
+        if (strlen($message) > self::FATAL_MESSAGE_MAX) {
+            $message = substr($message, 0, self::FATAL_MESSAGE_MAX) . '…';
+        }
+
+        return sprintf(' Fatal error: %s in %s on line %d.', $message, $error['file'], $error['line']);
+    }
 
     /**
      * Extensions the worker needs that are missing from $loaded.

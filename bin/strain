@@ -7,7 +7,7 @@ declare(strict_types=1);
 //               [--show-mutations] [--no-progress] [--precise] [--log-json=FILE] [--tmp-dir=DIR] [--no-warm] [--check-warm]
 //               [--fallback=PATTERN]... [--fallback-all] [--fallback-record=test|class] [--show-fallback]
 // Exit codes: 0 ok, 1 score below the minimum (or --check-warm found mutants whose states differ), 2 baseline tests
-// failed or a step failed, 3 missing extension or invalid configuration.
+// failed, a step failed or this process ended with a fatal error, 3 missing extension or invalid configuration.
 
 // The autoloader that knows this tool's classes: the one Composer's bin proxy (vendor/bin/strain) names, otherwise
 // this checkout's (vendor/ next to bin/) or, installed as a dependency in <project>/vendor/mesour/php-strain, the project's.
@@ -20,6 +20,18 @@ if ($autoload === null) {
     exit(3);
 }
 require $autoload;
+
+// A fatal error of this process (out of memory, an uncaught exception) ends it with exit code 2, as a failed step does,
+// rather than PHP's 255, and is named (what PHP prints of it depends on display_errors and log_errors). The class is
+// loaded now: out of memory, loading it then could fail.
+class_exists(Strain\Runtime\RecordRun::class);
+register_shutdown_function(static function (): void {
+    $error = error_get_last();
+    if (Strain\Runtime\RecordRun::isFatal($error)) {
+        fwrite(STDERR, 'php-strain failed:' . Strain\Runtime\RecordRun::fatalErrorText($error) . "\n");
+        exit(2);
+    }
+});
 
 // The compile step is started from bin/ of the directory this file resolves to, which may be a clone behind a
 // symlinked Composer `path` install and so have no autoloader of its own that knows the tool: it gets this one.

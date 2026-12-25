@@ -128,7 +128,14 @@ php-strain changes one PHP setting, `opcache.enable_cli=0`, in the processes it 
 the mutation phase and PHPUnit's own run see the same settings, for example the same `ini_get('error_log')`.
 
 An `exit()` or a fatal error with no mutant active (in the bootstrap or the warm-up) is named, the fatal error with
-its message, file and line; the project's own shutdown functions still run. A recording run or mutation phase that is
+its message (its first line), file and line; the project's own shutdown functions still run. So is a fatal error after
+the tests ran, before the result was written (for example out of memory while the recording is written):
+`Recording run failed: the PHP process ended before the recording was complete (a fatal error after the tests ran).
+Fatal error: …`. A recording run or mutation phase that ends with no word of its own (for example a fatal error in a
+shutdown function of the project after the result was written) is named by its exit code, `The recording run ended
+with exit code 255 without a message of its own.`, followed for the recording run by the last lines (at most 20) of
+what it printed on its stdout. A fatal error of `bin/strain` itself ends the run with exit code 2 and
+`php-strain failed: Fatal error: …`. A recording run or mutation phase that is
 killed by a signal ends with exit code 2 and says so, for example `The mutation run was ended by signal 9`. The
 recording run's output (its stderr, including what the project printed there) is shown only when the recording run
 fails.
@@ -247,7 +254,7 @@ Infection's other options do not exist here. There is no `--git-diff-filter` or 
 |---|---|
 | 0 | the run finished and no minimum was missed |
 | 1 | the MSI or the covered code MSI is below the required minimum, or `--check-warm` found differences. The summary and the JSON report are still written |
-| 2 | the tests failed with no mutant active (`Baseline tests failed:` and the tests), a check of left-out tests failed, a step of the tool failed, or the recording run or the mutation phase ended early (an `exit()`, a fatal error, a signal). No scores are reported |
+| 2 | the tests failed with no mutant active (`Baseline tests failed:` and the tests), a check of left-out tests failed, a step of the tool failed, the recording run or the mutation phase ended early (an `exit()`, a fatal error, a signal, an exit code of its own), or `bin/strain` itself ended with a fatal error. No scores are reported |
 | 3 | a missing extension, an invalid configuration file or command line (an invalid `--fallback` pattern included), no configuration file, no `vendor/autoload.php` next to the configuration file, no source files to mutate, `phpunit.xml` not found, an unsupported PHPUnit version or a refused part of the suite (see below), php-strain installed under a path with a line break or a NUL byte (no ini file can name its prepend file), or a work directory or report file that cannot be written |
 
 ## Reading the output
@@ -695,7 +702,8 @@ exit code 2. Some cases where this matters:
 - **The report descriptor.** The mutation phase reports over descriptor 9. When one of the descriptors 0 to 8 is free
   as it starts, it also keeps one copy of it there, for a write when no descriptor is free; when php-strain was
   started with descriptors 3 to 8 all open, it keeps none, and a message it has to write once the tests have used up
-  every descriptor can be lost (the run still ends with exit code 2). The tests in php-strain's own process inherit
+  every descriptor can be lost (the run still ends with exit code 2, and says `The mutation run ended with exit code 2
+  without a message of its own.`). The tests in php-strain's own process inherit
   descriptor 9 and the copy (a fallback run's processes get neither). A test that writes to either without opening it
   writes into php-strain's output.
 - **Code outside of tests.** Mutants in code that runs only while files load, in data providers or in class-level

@@ -18,7 +18,8 @@ set_error_handler(static function (int $level, string $message, string $file, in
 // PHPUnit registers any: it appends "ran" to that file and, in the worker that FIXTURE_PHP_OUTPUT_END_IN names (default:
 // mutate), the one the test ends, with FIXTURE_PHP_OUTPUT_SHUTDOWN_FALLBACK_MUTANTS writes that text over the worker's
 // <cacheDir>/fallback-mutants.json (its fourth argument is the cache directory) and with
-// FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT calls exit() with that code.
+// FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT calls exit() with that code, or with `fatal` ends the process with a fatal error
+// (memory exhausted) after PHP printed a line of its own on stdout.
 if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN') !== false) {
     $pid = getmypid();
     register_shutdown_function(static function () use ($pid): void {
@@ -31,6 +32,11 @@ if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN') !== false) {
         }
         if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_FALLBACK_MUTANTS') !== false) {
             file_put_contents($_SERVER['argv'][4] . '/fallback-mutants.json', (string) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_FALLBACK_MUTANTS'));
+        }
+        if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT') === 'fatal') {
+            echo "fixture: the last line before the fatal error\n";
+            ini_set('memory_limit', '32M');
+            str_repeat('x', 64 * 1024 * 1024);
         }
         if (getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT') !== false) {
             exit((int) getenv('FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT'));

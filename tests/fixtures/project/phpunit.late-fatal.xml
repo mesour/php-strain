@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A data set whose name is not UTF-8. The test passes on every major; the recording that names it cannot be encoded
+     as JSON, so the record worker ends with a fatal error (an uncaught JsonException) after the tests ran, a point where
+     it reports nothing of its own otherwise. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="late-fatal">
+            <directory>tests-late-fatal</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

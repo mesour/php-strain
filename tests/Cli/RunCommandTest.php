@@ -680,6 +680,65 @@ final class RunCommandTest extends TestCase
     }
 
     /**
+     * A fatal error of the worker after the tests ran, before it wrote its result (phpunit.late-fatal.xml: the recording
+     * cannot be encoded), is named by the worker, with exit code 2, on every configuration.
+     */
+    public function testAFatalErrorOfTheWorkerAfterTheTestsIsNamed(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.late-fatal.xml');
+        foreach (['display_errors=1' => "display_errors=1\nlog_errors=0\n", 'log_errors=1' => "display_errors=0\nlog_errors=1\nerror_log=\n"] as $name => $ini) {
+            [$code, $out, $err] = $this->strain(['--no-progress'], $dir, [], $ini);
+
+            self::assertSame([2, ''], [$code, $out], "$name:\n$err");
+            self::assertMatchesRegularExpression(
+                '~^Recording run failed: the PHP process ended before the recording was complete \(a fatal error after the'
+                    . ' tests ran\)\. Fatal error: Uncaught JsonException: Malformed UTF-8 characters, possibly incorrectly'
+                    . ' encoded in \S+/bin/strain-worker:\d+ in \S+/bin/strain-worker on line \d+\.$~m',
+                $err,
+                $name,
+            );
+        }
+    }
+
+    /**
+     * A worker that ends with an exit code of its own and no word of its own (here a fatal error in a shutdown function
+     * of the project, after the worker wrote its result) is named by the step, with exit code 2; of the recording run,
+     * the end of what it printed is shown.
+     */
+    public function testAWorkerThatEndsWithoutAWordIsNamed(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+        $env = ['FIXTURE_PHP_OUTPUT_SHUTDOWN' => $this->tmp . '/shutdown', 'FIXTURE_PHP_OUTPUT_SHUTDOWN_EXIT' => 'fatal'];
+
+        [$code, $out, $err] = $this->strain(['--no-progress'], $dir, [...$env, 'FIXTURE_PHP_OUTPUT_END_IN' => 'record']);
+        self::assertSame([2, ''], [$code, $out], $err);
+        self::assertStringContainsString("The recording run ended with exit code 255 without a message of its own. The end of its output:\n", $err);
+        self::assertStringContainsString('fixture: the last line before the fatal error', $err);
+        self::assertStringContainsString('Allowed memory size of 33554432 bytes exhausted', $err);
+
+        [$code, $out, $err] = $this->strain(['--no-progress'], $dir, $env);
+        self::assertSame([2, '', "The mutation run ended with exit code 255 without a message of its own.\n"], [$code, $out, $err]);
+    }
+
+    /** A fatal error of bin/strain itself ends the run with exit code 2 and names the error. */
+    public function testAFatalErrorOfTheFrontEndEndsWithExitCode2(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+
+        [$code, , $err] = $this->strain(['--no-progress'], $dir, [], 'auto_prepend_file=' . dirname(__DIR__) . "/fixtures/front-end/fatal-prepend.php\n");
+
+        self::assertSame(2, $code, $err);
+        self::assertMatchesRegularExpression(
+            '~^php-strain failed: Fatal error: Uncaught Error: Call to undefined method Strain\\\\Config\\\\InfectionConfig::load\(\)'
+                . ' in \S+/src/Cli/RunCommand\.php:\d+ in \S+/src/Cli/RunCommand\.php on line \d+\.$~m',
+            $err,
+        );
+    }
+
+    /**
      * A mutation run that ended with exit code 0 and wrote its results, but whose list of the mutants a fallback run
      * decided cannot be read (here a shutdown function of the project wrote over it), is named as such, exit 2.
      */
@@ -710,7 +769,8 @@ final class RunCommandTest extends TestCase
      * keeps for that. Which class PHPUnit then cannot load differs by major. The worker keeps that copy only below 9,
      * that is when one of descriptors 0 to 8 is free at its start; with 3 to 8 taken (inherited, as on CI) it keeps
      * none, and the message may be lost (it still comes when a descriptor is free again by the time it is written), as
-     * the README says: the run still ends with exit code 2 either way.
+     * the README says: the run still ends with exit code 2 either way, and bin/strain then says that the step ended
+     * without a message.
      */
     public function testAFailureWithNoFreeDescriptorIsStillReported(): void
     {
@@ -720,7 +780,8 @@ final class RunCommandTest extends TestCase
         $reported = static function (array $result, bool $mayBeLost): void {
             [$code, $out, $err] = $result;
             self::assertSame([2, ''], [$code, $out], $err);
-            if (!$mayBeLost || $err !== '') {
+            // A lost message leaves bin/strain's own word that the step ended without one.
+            if (!$mayBeLost || $err !== "The mutation run ended with exit code 2 without a message of its own.\n") {
                 self::assertMatchesRegularExpression('/^Mutation run failed: \S.*\n\z/', $err);
             }
         };

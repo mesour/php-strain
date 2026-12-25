@@ -24,7 +24,8 @@ declare(strict_types=1);
 // errors, error_log(), writes to STDOUT and STDERR, subprocesses) goes nowhere, in the parent and in every child,
 // which keep the streams they got, and PHP's configuration is the project's own, as in record and in PHPUnit's own
 // run. Run directly, as a development aid, the worker and its children print what the project prints to the streams
-// it was given. bin/strain ends a run whose report names an early end (RecordRun::EARLY_END_*) with exit code 2.
+// it was given. bin/strain ends a run whose report names an early end (RecordRun::EARLY_END_*) with exit code 2, and
+// names a worker that ended with another exit code than 0, 2 or 3 (those it ends with after a message of its own).
 // With a random order the recording holds its seed (randomSeed) and mutate orders the tests by it; a recording without
 // one (an older one, or an order that is not random) leaves the order to the configuration.
 // Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
@@ -215,24 +216,29 @@ SourceInterceptor::enable($map);
 // by the first shutdown function; the exit code 2 is set by one it adds at the end of the queue, so the shutdown
 // functions the project registered still run before it (an exit() in this one would end PHP's shutdown). One of the
 // project's that calls exit() itself leaves its own exit code, and bin/strain still ends with exit code 2: the run
-// wrote no result.
+// wrote no result. A fatal error after the tests ran (once $finished is set), before the worker wrote its result (out of
+// memory as it encodes it), is named the same way.
 $finished = false;
 // Progress characters were printed since the last newline.
 $midLine = false;
 $pid = getmypid();
 register_shutdown_function(static function () use (&$finished, &$midLine, $pid, $mode, $say): void {
-    if (!$finished && getmypid() === $pid) {
-        $error = error_get_last();
-        $fatal = $error !== null && ($error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_PARSE)) !== 0;
-        $say(($midLine ? "\n" : '')
-            . ($mode === 'record' ? RecordRun::EARLY_END_RECORD : RecordRun::EARLY_END_MUTATE)
-            . ' (exit() or a fatal error in the bootstrap, a test or the code it runs).'
-            . ($fatal ? sprintf(' Fatal error: %s in %s on line %d.', $error['message'], $error['file'], $error['line']) : '')
-            . "\n");
-        register_shutdown_function(static function (): never {
-            exit(2);
-        });
+    if (getmypid() !== $pid) {
+        return;
     }
+    $error = error_get_last();
+    $fatal = RecordRun::isFatal($error);
+    if ($finished && !$fatal) {
+        return;
+    }
+    $say(($midLine ? "\n" : '')
+        . ($mode === 'record' ? RecordRun::EARLY_END_RECORD : RecordRun::EARLY_END_MUTATE)
+        . ($finished ? ' (a fatal error after the tests ran).' : ' (exit() or a fatal error in the bootstrap, a test or the code it runs).')
+        . ($fatal ? RecordRun::fatalErrorText($error) : '')
+        . "\n");
+    register_shutdown_function(static function (): never {
+        exit(2);
+    });
 });
 
 // bin/strain checks this before any worker starts; the guard keeps a direct run from a raw fatal error.

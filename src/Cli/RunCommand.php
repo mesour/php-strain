@@ -37,6 +37,12 @@ final class RunCommand
     /** Above this many tests a recording of every test, one PHPUnit process each, gets the hint of --fallback-record=class. */
     private const FALLBACK_HINT_TESTS = 200;
 
+    /** Of a worker that ended without a message of its own, at most this many of the last lines of its output are shown. */
+    private const OUTPUT_TAIL_LINES = 20;
+
+    /** … and at most this many bytes of them. */
+    private const OUTPUT_TAIL_BYTES = 4000;
+
     /** @var callable(string, bool): void */
     private $write;
 
@@ -175,13 +181,18 @@ final class RunCommand
         foreach ($patterns as $pattern) {
             $record[] = '--fallback=' . $pattern;
         }
-        [$code, , $err, $signal] = $this->exec($record, false);
+        [$code, $out, $err, $signal] = $this->exec($record, false);
         if ($signal !== null) {
             return $this->fail("The recording run was ended by signal $signal\n", 2);
         }
         if ($code !== 0) {
             // A shutdown function of the project may leave its own exit code after the worker named an early end.
-            return $code === 3 && !self::endedEarly($err, RecordRun::EARLY_END_RECORD) ? 3 : 2;
+            $early = self::endedEarly($err, RecordRun::EARLY_END_RECORD);
+            if (!$early && self::saidNothing($code, $err)) {
+                ($this->write)(self::unnamedEnd('recording', $code, $out), true);
+            }
+
+            return $code === 3 && !$early ? 3 : 2;
         }
         $recording = $this->readJson($cacheDir . '/recording.json');
         if (!is_array($recording['tests'] ?? null)) {
@@ -283,6 +294,10 @@ final class RunCommand
         }
         if ($signal !== null) {
             ($this->write)("The mutation run was ended by signal $signal\n", true);
+        } elseif ($code !== 0 && self::saidNothing($code, $err)) {
+            // Its standard streams are /dev/null: there is no output of it to show.
+            ($this->write)(self::unnamedEnd('mutation', $code, null), true);
+            $code = 2;
         }
         $results = $code === 0 ? $this->readJson($cacheDir . '/results.json') : null;
         $ids = $this->readJson($cacheDir . '/fallback-mutants.json');
@@ -462,6 +477,36 @@ final class RunCommand
     private static function endedEarly(string $report, string $line): bool
     {
         return str_contains($report, $line);
+    }
+
+    /**
+     * Whether a worker that ended with $code (not 0, not by a signal) and reported $report said nothing of why: it ends
+     * with 2 or 3 only after a message of its own, so another code is one it did not choose (a fatal error where it
+     * reports nothing itself, or the exit code of a shutdown function of the project), as is a report with no more
+     * than progress characters.
+     */
+    private static function saidNothing(int $code, string $report): bool
+    {
+        return !in_array($code, [2, 3], true) || trim($report, ".MTE \n") === '';
+    }
+
+    /**
+     * The message of a worker of $step that ended with $code and said nothing of why, with the end of what it printed on
+     * its standard output, $output (null: not kept), at most OUTPUT_TAIL_LINES lines and OUTPUT_TAIL_BYTES bytes of it.
+     */
+    private static function unnamedEnd(string $step, int $code, ?string $output): string
+    {
+        $text = sprintf('The %s run ended with exit code %d without a message of its own.', $step, $code);
+        if ($output === null) {
+            return "$text\n";
+        }
+        $lines = array_slice(explode("\n", rtrim($output, "\n")), -self::OUTPUT_TAIL_LINES);
+        $tail = substr(implode("\n", $lines), -self::OUTPUT_TAIL_BYTES);
+        if (trim($tail) === '') {
+            return "$text It printed nothing on its standard output.\n";
+        }
+
+        return "$text The end of its output:\n$tail\n";
     }
 
     /**
