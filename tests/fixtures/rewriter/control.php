@@ -1,6 +1,7 @@
 <?php
 // Loops, branches, switch, match, try/catch/finally, throw and early returns. Every loop has a guard,
 // so a mutant that breaks its condition or its step ends anyway (only one mutant is active at a time).
+// pick() has a break inside a switch, in a loop and outside one, which Infection mutates into a continue.
 class F
 {
     public static function f($a, $b, $c)
@@ -65,6 +66,7 @@ class F
         };
         $r[] = self::guarded($a, $b);
         $r[] = self::classify($c);
+        $r[] = self::pick($a, $b);
         return $r;
     }
 
@@ -84,6 +86,33 @@ class F
             $log .= ':done';
         }
         return $log;
+    }
+
+    private static function pick(int $a, int $b): array
+    {
+        $picked = [];
+        foreach ([1, 2, 3] as $v) {
+            switch ($v % 2) {
+                case 0:
+                    if ($v > $a) {
+                        break;
+                    }
+                    $picked[] = 'even';
+                    break;
+                default:
+                    $picked[] = 'odd';
+            }
+            $picked[] = $v;
+        }
+        switch ($b) {
+            case 1:
+            case 5:
+                if ($a > 0) {
+                    break;
+                }
+                $picked[] = 'one or five';
+        }
+        return $picked;
     }
 
     private static function isMid(int $a): bool

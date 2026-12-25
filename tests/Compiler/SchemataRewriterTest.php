@@ -117,7 +117,13 @@ final class SchemataRewriterTest extends TestCase
             if ($m->state !== 'ok') {
                 continue;
             }
-            $direct = $this->load($this->applyDirectly($code, $sites[$i]));
+            // Infection's own Break_ mutant of a break in a switch warns as it is compiled; the variant does not.
+            set_error_handler(static fn (int $no, string $message): bool => str_starts_with($message, '"continue" targeting switch'), E_WARNING);
+            try {
+                $direct = $this->load($this->applyDirectly($code, $sites[$i]));
+            } finally {
+                restore_error_handler();
+            }
             foreach (self::INPUTS as $in) {
                 M::$id = 0;
                 $expected = self::outcome(static fn () => $direct::f(...$in));
@@ -162,6 +168,37 @@ final class SchemataRewriterTest extends TestCase
         self::assertStringContainsString('break 2;', $r->mutateCode);
         $this->load($r->mutateCode);
         $this->load($r->recordCode);
+    }
+
+    /**
+     * Infection turns a `break` that targets a switch into `continue`, which PHP runs as `break` and warns
+     * about each time it compiles the file. The variant runs the mutant as the `break` it is, without the
+     * warning, which PHPUnit would otherwise attribute to the test that includes the file.
+     */
+    public function testContinueTargetingASwitchIsSwitchedAsBreak(): void
+    {
+        $code = (string) file_get_contents(dirname(__DIR__) . '/fixtures/rewriter/control.php');
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $inSwitch = array_filter($r->mutants, static fn (MutantRecord $m): bool => $m->mutator === 'Break_' && in_array($m->line, [98, 111], true));
+        self::assertCount(2, $inSwitch);
+        foreach ($inSwitch as $m) {
+            self::assertSame(MutantRecord::OK, $m->state);
+            self::assertStringContainsString("\n+", $m->diff);
+            self::assertStringContainsString('continue;', $m->diff);
+        }
+        self::assertSame([], self::compileDiagnostics($r->mutateCode));
+    }
+
+    /**
+     * Compiling a variant raises no warning or deprecation the original does not raise.
+     */
+    #[DataProvider('fixtures')]
+    public function testVariantsCompileWithoutDiagnosticsOfTheirOwn(string $code): void
+    {
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $original = self::compileDiagnostics($code);
+        self::assertSame([], array_values(array_diff(self::compileDiagnostics($r->mutateCode), $original)), 'mutate variant');
+        self::assertSame([], array_values(array_diff(self::compileDiagnostics($r->recordCode), $original)), 'record variant');
     }
 
     public function testRecordVariantReportsPointsAndProbes(): void
@@ -956,6 +993,32 @@ final class SchemataRewriterTest extends TestCase
         } finally {
             restore_error_handler();
         }
+    }
+
+    /**
+     * What PHP reports when it compiles the code (`php -l` with every error shown), without file and line.
+     *
+     * @return list<string>
+     */
+    private static function compileDiagnostics(string $code): array
+    {
+        $file = tempnam(sys_get_temp_dir(), 'strain-lint-');
+        file_put_contents($file, $code);
+        try {
+            exec(PHP_BINARY . ' -d error_reporting=-1 -d display_errors=stdout -d log_errors=0 -l ' . escapeshellarg($file) . ' 2>&1', $out, $exit);
+        } finally {
+            unlink($file);
+        }
+        self::assertSame(0, $exit, implode("\n", $out));
+        $messages = [];
+        foreach ($out as $line) {
+            if (preg_match('/^(?:PHP )?(\w[\w ]*):\s+(.*) in \S+ on line \d+$/', $line, $m)) {
+                $messages[] = $m[1] . ': ' . $m[2];
+            }
+        }
+        sort($messages);
+
+        return $messages;
     }
 
     /** @return list<MutationSite> */

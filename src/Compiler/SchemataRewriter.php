@@ -427,6 +427,7 @@ final class SchemataRewriter
 
         $branches = [];
         foreach ($mutants as $id => $mutated) {
+            $mutated = $this->continueTargetingSwitchAsBreak($mutated);
             $branches[] = [$this->isActive($id), is_array($mutated) ? $mutated : [$mutated]];
         }
         [$cond, $stmts] = array_shift($branches);
@@ -436,6 +437,39 @@ final class SchemataRewriter
             'elseifs' => array_map(fn (array $b) => new Stmt\ElseIf_($b[0], $b[1]), $branches),
             'else' => new Stmt\Else_([$original]),
         ])];
+    }
+
+    /**
+     * A `continue` whose target is a switch (Infection's Break_ mutant of a `break` inside a case) runs as
+     * `break`, and PHP warns about it each time it compiles the file; the mutant is given as that `break`.
+     * The target is the loop or switch as many levels out as the statement says, counted from the
+     * statement being replaced (the last node of the path), up to the function or class it is in.
+     *
+     * @param Node|list<Node> $mutated
+     * @return Node|list<Node>
+     */
+    private function continueTargetingSwitchAsBreak(Node|array $mutated): Node|array
+    {
+        if (is_array($mutated)) {
+            return array_map(fn (Node $stmt): Node => $this->continueTargetingSwitchAsBreak($stmt), $mutated);
+        }
+        if (!$mutated instanceof Stmt\Continue_ || ($mutated->num !== null && !$mutated->num instanceof Int_)) {
+            return $mutated;
+        }
+
+        $levels = $mutated->num === null ? 1 : $mutated->num->value;
+        for ($i = count($this->path) - 2; $i >= 0; $i--) {
+            $ancestor = $this->path[$i][0];
+            if ($ancestor instanceof Node\FunctionLike || $ancestor instanceof Stmt\ClassLike) {
+                break;
+            }
+            if (self::isAnyOf($ancestor, [Stmt\For_::class, Stmt\Foreach_::class, Stmt\While_::class, Stmt\Do_::class, Stmt\Switch_::class])
+                && --$levels === 0) {
+                return $ancestor instanceof Stmt\Switch_ ? new Stmt\Break_($mutated->num, $mutated->getAttributes()) : $mutated;
+            }
+        }
+
+        return $mutated;
     }
 
     /**
