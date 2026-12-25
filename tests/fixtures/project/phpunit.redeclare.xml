@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tests that pass once per process, OK on every major. Each data set of testDeclaresAClass (FIXTURE_REDECLARE_MANY of
+     them, default 1) declares a class of its own with eval(): run again in the same process, it ends the process with a
+     fatal error. testRegistersOnce, after them, fails when run again. With FIXTURE_REDECLARE_HOOK=1 setUpBeforeClass
+     declares a class too, so that run again in the same process the class ends the process before any of its tests. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         cacheResult="false">
+    <testsuites>
+        <testsuite name="redeclare">
+            <directory>tests-redeclare</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

@@ -21,10 +21,10 @@ Nothing has been released yet; this section describes the tool as it stands, as 
   precise counting.
 - A warm-up that leaves out slow tests. Those tests are checked on their own with no mutant active before any
   results are trusted.
-- A test that does not pass its check with no mutant active in the mutation phase (it fails or is skipped when it
-  runs again after the warm-up, or, left out of the warm-up, fails its own check) moves to the fallback run (see
-  below) with the tests that depend on it, is named on the output with its reason, and is recorded in a PHPUnit
-  process of its own, which `recording.json` keeps. Every mutant whose tests change is decided again, and no state is
+- A test that does not pass its check with no mutant active in the mutation phase (it fails, is skipped or ends the
+  process when it runs again after the warm-up, or, left out of the warm-up, fails its own check or ends its process)
+  moves to the fallback run (see below) with the tests that depend on it, is named on the output with its reason,
+  and is recorded in a PHPUnit process of its own, which `recording.json` keeps. Every mutant whose tests change is decided again, and no state is
   reported before every check has ended. A moved test that does not pass in its own process either ends the run with
   exit code 2.
 - With two or more threads, a mutant that timed out although its recorded tests fit in its limit is re-run once,

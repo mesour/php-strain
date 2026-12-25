@@ -51,6 +51,12 @@ final class FallbackTests
     /** The test, left out of the warm-up, did not pass its own check in the mutation phase. */
     public const FAILS_CHECK = 'fails its check without a mutant';
 
+    /** The process of the check after the warm-up (check 0) ended while the test ran (exit(), a fatal error). */
+    public const ENDS_PROCESS_AGAIN = 'ends the process when run again after the warm-up';
+
+    /** The process of a check of a test left out of the warm-up ended while the test, or one it depends on, ran. */
+    public const ENDS_PROCESS_CHECK = 'ends the process in its check without a mutant';
+
     /** PHPUnit starts the process of a PHPT test with -d auto_prepend_file=, so the fallback run's prepend file never runs there. */
     public const PHPT = 'PHPT: runs in a process that cannot see mutants';
 

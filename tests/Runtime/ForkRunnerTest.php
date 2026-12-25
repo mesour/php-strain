@@ -1113,6 +1113,95 @@ final class ForkRunnerTest extends TestCase
     }
 
     /**
+     * A test that ends the process when run again after the warm-up (it declares a class with eval()) ends the check's
+     * process: it moves to the fallback run with a reason of its own, and the check runs again for the rest of its
+     * tests, where the next test that cannot run twice fails and moves too. The mutants get the states of the cold run;
+     * those only the moved test reaches are decided in the fallback run.
+     */
+    public function testATestThatEndsTheCheckProcessMovesToTheFallbackRunAndTheCheckGoesOn(): void
+    {
+        $config = 'phpunit.redeclare.xml';
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--timeout=10'], config: $config);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame(
+            "Moved to the fallback run: Fixture\\TestsRedeclare\\RedeclareTest::testDeclaresAClass with data set \"class 1\" (ends the process when run again after the warm-up)\n"
+            . "Moved to the fallback run: Fixture\\TestsRedeclare\\RedeclareTest::testRegistersOnce (fails when run again in the same process)\n",
+            $err,
+        );
+        $tests = $this->recording()['tests'];
+        self::assertSame('ends the process when run again after the warm-up', $tests['Fixture\TestsRedeclare\RedeclareTest::testDeclaresAClass with data set "class 1"']['fallback']);
+        self::assertSame('fails when run again in the same process', $tests['Fixture\TestsRedeclare\RedeclareTest::testRegistersOnce']['fallback']);
+        self::assertArrayNotHasKey('fallback', $tests['Fixture\TestsRedeclare\RedeclareTest::testAdd']);
+        $warm = $this->results();
+        $max = $this->mutantOn('if ($a > $b) {', 'GreaterThanNegotiation');
+        self::assertSame('killed', $warm[$max]);
+        self::assertContains($max, json_decode((string) file_get_contents($this->cache . '/cache/fallback-mutants.json'), true));
+
+        [$code, $out, $err] = $this->worker(['record'], config: $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+        self::assertSame($this->mutate(['--no-warm', '--timeout=10'], config: $config), $warm);
+    }
+
+    /**
+     * A check whose process ends outside of any test (here in a class-level hook that cannot run twice) cannot move a
+     * test: the run ends and names the fatal error.
+     */
+    public function testACheckProcessEndingOutsideOfATestAbortsTheRunAndNamesTheError(): void
+    {
+        $config = 'phpunit.redeclare.xml';
+        $env = ['FIXTURE_REDECLARE_HOOK' => '1'];
+        [$code, $out, $err] = $this->worker(['record'], $env, $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--timeout=10'], $env, $config);
+
+        self::assertSame(2, $code, $err);
+        self::assertMatchesRegularExpression(
+            '~^Mutation run failed: RuntimeException: With no mutant active, tests fail when run again in a child after the'
+                . ' warm-up \(the process ended while they ran, outside of any test: Fatal error: Cannot (re)?declare class'
+                . ' Fixture\\\\TestsRedeclare\\\\DeclaredInHook.* in \S+/tests-redeclare/RedeclareTest\.php\(\d+\) : eval\(\)\'d code'
+                . ' on line 1\), although they passed in the recording run\. .* --no-warm.*\n\z~',
+            $err,
+        );
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /**
+     * At most 20 tests move to the fallback run because they ended a check's process; the next one ends the run, named
+     * with its fatal error.
+     */
+    public function testTheTwentyFirstTestThatEndsTheCheckProcessAbortsTheRun(): void
+    {
+        $config = 'phpunit.redeclare.xml';
+        $env = ['FIXTURE_REDECLARE_MANY' => '21'];
+        [$code, $out, $err] = $this->worker(['record'], $env, $config);
+        self::assertSame(0, $code, "record failed:\n$out\n$err");
+
+        [$code, , $err] = $this->worker(['mutate', '--jobs=2', '--no-progress', '--timeout=10'], $env, $config);
+
+        self::assertSame(2, $code, $err);
+        $lines = explode("\n", rtrim($err, "\n"));
+        $last = array_pop($lines);
+        $moved = [];
+        for ($n = 1; $n <= 20; $n++) {
+            $moved[] = "Moved to the fallback run: Fixture\\TestsRedeclare\\RedeclareTest::testDeclaresAClass with data set \"class $n\" (ends the process when run again after the warm-up)";
+        }
+        self::assertSame($moved, $lines);
+        self::assertMatchesRegularExpression(
+            '~^Mutation run failed: RuntimeException: With no mutant active, tests fail when run again in a child after the'
+                . ' warm-up \(the process ended while Fixture\\\\TestsRedeclare\\\\RedeclareTest::testDeclaresAClass with data set'
+                . ' "class 21" ran: Fatal error: Cannot (re)?declare class Fixture\\\\TestsRedeclare\\\\Declared21.*; 20 tests that'
+                . ' ended it before moved to the fallback run, the most one run moves that way\), although~',
+            $last,
+        );
+        self::assertFileDoesNotExist($this->cache . '/cache/results.json');
+    }
+
+    /**
      * A quick test declaring a dependency on a slow test of another class: the cheaper class would go first and
      * PHPUnit would skip the dependent, so a selection with a dependency across classes keeps the recording order.
      */

@@ -17,14 +17,18 @@ use RuntimeException;
  * by something other than the mutant. Given a Reassignment, the tests it names as not passed move to the fallback run
  * (Reassignment::move()): from check 0 each test that failed (FallbackTests::FAILS_AGAIN) or was skipped
  * (FallbackTests::SKIPPED_AGAIN), and the tests of a class whose class-level hook errored; from a check of one test
- * that test (FallbackTests::FAILS_CHECK). Every mutant whose plan changes with that starts again from its new plan
- * (its child or fallback run killed, its stages and re-run dropped), and the checks of moved tests are dropped. A check
- * that does not pass otherwise aborts the run, also after every mutant has ended: without a Reassignment, when its
- * child ended without naming the tests (it timed out, or the process ended), or when PHPUnit reported a test runner
- * issue there. No mutant's state is reported (the callback, the result) while a check is queued or running: until then
- * a test it ran could still move. Checks are queued before the mutants and at most max(1, jobs - 1) of them run at a
- * time, so with two jobs or more one slot is always left to the mutants; with one job the checks run one by one before
- * any mutant. The run does not return while a check is queued or running. With no mutant that has shared tests, there
+ * that test (FallbackTests::FAILS_CHECK). A check whose process ends (exit(), a fatal error) says in its shutdown which
+ * test was running and with which fatal error; that test moves (FallbackTests::ENDS_PROCESS_AGAIN from check 0,
+ * ENDS_PROCESS_CHECK from a check of one test), and check 0 runs again, as a new child, for the tests it has left; at most
+ * MAX_PROCESS_ENDS tests move that way in one run. Every mutant whose plan changes with that starts again from its new
+ * plan (its child or fallback run killed, its stages and re-run dropped), and the checks of moved tests are dropped. A
+ * check that does not pass otherwise aborts the run, also after every mutant has ended: without a Reassignment, when its
+ * child ended without naming the tests (it timed out, its process ended outside of a test or without a word, or a
+ * further test ended it after MAX_PROCESS_ENDS had moved), or when PHPUnit reported a test runner issue there; the
+ * message names the test and the fatal error the process ended with, when the child said them. No mutant's state is
+ * reported (the callback, the result) while a check is queued or running: until then a test it ran could still move.
+ * Checks are queued before the mutants and at most max(1, jobs - 1) of them run at a time, so with two jobs or more one
+ * slot is always left to the mutants; with one job the checks run one by one before any mutant. The run does not return while a check is queued or running. With no mutant that has shared tests, there
  * is no warm-up and no check, and the suite is not built in this process at all (every test is a fallback test).
  *
  * A timeout can come from what runs beside a mutant (the load of its siblings on the machine). With two jobs or
@@ -41,7 +45,9 @@ use RuntimeException;
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
  * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; a
  * check's 'k' is followed by a JSON list of what did not pass, see checkFailures()) and
- * then kills itself with SIGKILL, skipping PHP's shutdown (exit with 1, 0 or 2 is only a fallback).
+ * then kills itself with SIGKILL, skipping PHP's shutdown (exit with 1, 0 or 2 is only a fallback). A check's child
+ * that PHP ends before (exit(), a fatal error) writes 'f' followed by a JSON object instead, in its shutdown: the test
+ * that was running (null: none) and the fatal error (null: none).
  * The parent decides by that byte, never by how the child ended, because the code under test can
  * call exit() with any code. A tool failure aborts the whole run, it is never scored. A child that
  * ends without a verdict was ended by the code under test: a normal exit (exit(), fatal error) or a
@@ -70,6 +76,10 @@ final class ForkRunner
     private const KILLED = 'k';
     private const ESCAPED = 'e';
     private const ERROR = 'x';
+    private const ENDED = 'f';
+
+    /** Most tests that move to the fallback run because a check's process ended while they ran, in one run. */
+    public const MAX_PROCESS_ENDS = 20;
 
     /** Extra time past a mutant's timeout before the parent kills its child. */
     private const GRACE_SECONDS = 2.0;
@@ -118,6 +128,17 @@ final class ForkRunner
 
     /** @var array<int, string> mutant or check id => what its child wrote after the verdict byte */
     private array $messages = [];
+
+    /**
+     * check id => what its child said as PHP ended it (ENDED): the test that was running and the fatal error, each null
+     * when there was none; only of the check that ended last that way
+     *
+     * @var array<int, array{test: ?string, error: ?string}>
+     */
+    private array $ends = [];
+
+    /** How many tests moved because a check's process ended while they ran, in this run. */
+    private int $processEnds = 0;
 
     /** Signal number of a SIGINT or SIGTERM received while children run. */
     private ?int $interrupted = null;
@@ -173,6 +194,8 @@ final class ForkRunner
         $trace = getenv('STRAIN_TRACE');
         $this->trace = is_string($trace) && $trace !== '' ? ($trace[0] === '/' ? $trace : getcwd() . '/' . $trace) : null;
         $this->ended = [];
+        $this->ends = [];
+        $this->processEnds = 0;
 
         // Only fallback tests: the suite is not built here, it may not even be buildable (PhpUnitAdapter::build()).
         $shared = array_filter($toRun, static fn (array $mutant): bool => $mutant['classes'] !== []) !== [];
@@ -256,9 +279,14 @@ final class ForkRunner
 
                 $finished = $this->reap();
                 $moving = []; // test id => why it moves to the fallback run
+                $again = []; // check id => check 0, whose process a test ended, to run again for the tests it has left
                 foreach ($finished as $id => ['state' => $state]) {
                     if ($id <= 0) {
-                        $moving += $this->checkFailures($state, $this->messages[$id] ?? '', $open[$id]);
+                        $failures = $this->checkFailures($state, $this->messages[$id] ?? '', $open[$id]);
+                        if ($failures !== [] && isset($this->ends[$id]) && $open[$id]['alone'] === null) {
+                            $again[$id] = $open[$id];
+                        }
+                        $moving += $failures;
                         unset($open[$id]);
                     }
                 }
@@ -322,6 +350,15 @@ final class ForkRunner
                             $this->cancel($checkId);
                             unset($open[$checkId]);
                             $queued = array_values(array_filter($queued, static fn (array $queuedCheck): bool => $queuedCheck['id'] !== $checkId));
+                        }
+                    }
+                    // A check a test ended runs again, first of the checks, for its tests that did not move: what they did
+                    // before the end was not said.
+                    foreach ($again as $checkId => $check) {
+                        $rest = self::withoutTests($check, $moved);
+                        if ($rest !== null) {
+                            $open[$checkId] = $rest;
+                            array_unshift($queued, $rest);
                         }
                     }
                 }
@@ -552,6 +589,13 @@ final class ForkRunner
         if ($state === 'escaped') {
             return [];
         }
+        $end = $this->ends[$check['id']] ?? null;
+        if ($this->reassignment !== null && $state === 'killed' && $end !== null && $end['test'] !== null
+            && $this->processEnds < self::MAX_PROCESS_ENDS) {
+            $this->processEnds++;
+
+            return [$end['test'] => $check['alone'] === null ? FallbackTests::ENDS_PROCESS_AGAIN : FallbackTests::ENDS_PROCESS_CHECK];
+        }
         $items = $message === '' ? [] : json_decode($message, true);
         $items = is_array($items) ? $items : [];
         $runnerIssue = in_array('runner issue', array_column($items, 1), true);
@@ -602,7 +646,7 @@ final class ForkRunner
         $who = $test === null ? 'they' : 'it';
         $why = match ($state) {
             'timeout' => sprintf('%s did not finish within %.1f s', $who, $check['timeout']),
-            'killed' => sprintf('the process ended while %s ran', $who),
+            'killed' => $this->processEnd($who, $this->ends[$check['id']] ?? null),
             default => 'the child ended without a verdict',
         };
         // The child lists skipped tests after the others, so a real failure is always among those named.
@@ -643,6 +687,48 @@ final class ForkRunner
                 $why,
             ),
         });
+    }
+
+    /**
+     * How a check's process ended that named no test it could move: in which test or outside of any, with the fatal
+     * error, as far as its child said ($end, null: nothing), and why the test it names did not move.
+     *
+     * @param array{test: ?string, error: ?string}|null $end
+     */
+    private function processEnd(string $who, ?array $end): string
+    {
+        if ($end === null) {
+            return sprintf('the process ended while %s ran', $who);
+        }
+        $error = $end['error'] !== null ? ': ' . $end['error'] : '';
+        if ($end['test'] === null) {
+            return sprintf('the process ended while %s ran, outside of any test%s', $who, $error);
+        }
+
+        return sprintf('the process ended while %s ran%s', $end['test'], $error) . ($this->processEnds >= self::MAX_PROCESS_ENDS
+            ? sprintf('; %d tests that ended it before moved to the fallback run, the most one run moves that way', $this->processEnds)
+            : '');
+    }
+
+    /**
+     * $check without the tests in $tests (test id => anything), its classes left without a test dropped; null when no
+     * test is left.
+     *
+     * @param array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string} $check
+     * @param array<string, mixed> $tests
+     * @return array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>, alone: ?string}|null
+     */
+    private static function withoutTests(array $check, array $tests): ?array
+    {
+        $classes = [];
+        foreach ($check['classes'] as $group) {
+            $left = array_values(array_filter($group['tests'], static fn (string $test): bool => !array_key_exists($test, $tests)));
+            if ($left !== []) {
+                $classes[] = ['class' => $group['class'], 'tests' => $left] + $group;
+            }
+        }
+
+        return $classes === [] ? null : ['classes' => $classes] + $check;
     }
 
     private static function afterWarmUp(string $what, bool $skippedOnly = false, bool $runnerIssue = false): string
@@ -810,6 +896,20 @@ final class ForkRunner
             // A check (id 0 or below) runs with no mutant active.
             $check = $mutant['id'] <= 0;
             M::$id = $check ? 0 : $mutant['id'];
+            // The test a check runs now; when PHP ends the process before a verdict (exit(), a fatal error), its shutdown
+            // says which, and the fatal error (not in a process a test started: it is not this one).
+            $current = null;
+            if ($check) {
+                $pid = getmypid();
+                register_shutdown_function(static function () use (&$current, $verdict, $pid): void {
+                    if (getmypid() !== $pid) {
+                        return;
+                    }
+                    $error = error_get_last();
+                    $end = ['test' => $current, 'error' => RecordRun::isFatal($error) ? substr(RecordRun::fatalErrorText($error), 1, -1) : null];
+                    @fwrite($verdict, self::ENDED . json_encode($end, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES));
+                });
+            }
             pcntl_alarm(max(1, (int) ceil($mutant['timeout'])));
 
             // A check runs everything and names every test that did not pass; a mutant stops at the first failure.
@@ -820,8 +920,12 @@ final class ForkRunner
             $failures = [];
             $skipped = [];
             $noop = static function (): void {};
-            $onEnd = static function (string $id, Outcome $outcome) use ($finish, $check, &$failures, &$skipped): void {
+            $onStart = $check ? static function (string $id) use (&$current): void {
+                $current = $id;
+            } : $noop;
+            $onEnd = static function (string $id, Outcome $outcome) use ($finish, $check, &$failures, &$skipped, &$current): void {
                 if ($check) {
+                    $current = null;
                     if ($outcome === Outcome::Skipped) {
                         $skipped[] = [$id, $outcome->value];
                     } elseif ($outcome !== Outcome::Pass) {
@@ -832,7 +936,7 @@ final class ForkRunner
                 }
             };
             foreach ($mutant['classes'] as $group) {
-                if (!$this->adapter->runClass($group['class'], $group['tests'], $noop, $onEnd)) {
+                if (!$this->adapter->runClass($group['class'], $group['tests'], $onStart, $onEnd)) {
                     if ($check) {
                         $failures[] = [$group['class'], 'class-level hook errored'];
                     } else {
@@ -893,7 +997,15 @@ final class ForkRunner
             $this->listen($pid);
             $heard = $this->live[$pid]['heard'];
             $byte = $heard === '' ? null : $heard[0];
-            $this->messages[$child['id']] = substr($heard, 1);
+            $this->messages[$child['id']] = $byte === self::ENDED ? '' : substr($heard, 1);
+            unset($this->ends[$child['id']]);
+            if ($byte === self::ENDED) {
+                $end = json_decode(substr($heard, 1), true);
+                $this->ends[$child['id']] = [
+                    'test' => is_string($end['test'] ?? null) ? $end['test'] : null,
+                    'error' => is_string($end['error'] ?? null) ? $end['error'] : null,
+                ];
+            }
             $deadlineKill = $this->live[$pid]['deadlineKill'];
             fclose($child['verdict']);
             unset($this->live[$pid]);
@@ -1050,7 +1162,7 @@ final class ForkRunner
             }
             unset($this->live[$pid]);
         }
-        unset($this->ended[$id], $this->messages[$id]);
+        unset($this->ended[$id], $this->messages[$id], $this->ends[$id]);
     }
 
     /** Kills and reaps every live child, so none is left behind as a zombie or an orphan. */

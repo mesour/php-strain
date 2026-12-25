@@ -756,10 +756,12 @@ exit code 2. Some cases where this matters:
     mutant covered only by it runs it;
   - the other selected tests are checked together in one shared check after the warm-up.
 
-  A test that fails or is skipped in a check moves to the fallback run, with the tests that depend on it, and the
-  run goes on. Its reason is `fails when run again in the same process` or `skipped when run again after the
-  warm-up` (the shared check) or `fails its check without a mutant` (a check of its own), and each moved test is named
-  on the output:
+  A test that fails or is skipped in a check, or ends the check's process (an `exit()`, a fatal error such as
+  `Cannot redeclare class` of a test that declares a class with `eval()` and so cannot run twice in a process), moves
+  to the fallback run, with the tests that depend on it, and the run goes on. Its reason is `fails when run again in
+  the same process`, `skipped when run again after the warm-up` or `ends the process when run again after the
+  warm-up` (the shared check), or `fails its check without a mutant` or `ends the process in its check without a
+  mutant` (a check of its own), and each moved test is named on the output:
 
   ```
   Moved to the fallback run: Fixture\TestsWarm\WarmTest::testAddRegistersOnce (fails when run again in the same process)
@@ -773,8 +775,16 @@ exit code 2. Some cases where this matters:
   again, or name it with `--fallback` so that it runs in the fallback run from the start. When every test of a class
   moves this way, a mutant that only its class-level hooks reach stays `out-of-reach`, as the recording saw the hooks
   run outside of tests in php-strain's process, where the same class with process isolation would run and decide it
-  in its fallback runs. A check that ends without naming its tests (it runs out of its time, or its process ends) or in
-  which PHPUnit reports a test runner issue still ends the run with exit code 2.
+  in its fallback runs. After a test ended the shared check's process, the shared check runs again, in a new child,
+  for its tests that did not move. At most 20 tests move to the fallback run because they ended a check's process; a
+  21st ends the run, named with its fatal error. A check that ends without naming its tests (it runs out of its time,
+  or its process ends outside of any test, for example in a class-level hook, or without a word, for example killed
+  by a signal) or in which PHPUnit reports a test runner issue still ends the run with exit code 2; the message names
+  the fatal error the process ended with, when there was one:
+
+  ```
+  Mutation run failed: RuntimeException: With no mutant active, tests fail when run again in a child after the warm-up (the process ended while they ran, outside of any test: Fatal error: Cannot redeclare class Example\Declared …), although they passed in the recording run. …
+  ```
 - **When the checks run.** The checks start at the beginning of the mutation phase, at most threads − 1 at a time:
   with two or more threads, one slot stays with the mutants. With `--threads=1` they run one after another before
   any mutant. On a project with long left-out tests, the first mutants run while the checks load the machine.
