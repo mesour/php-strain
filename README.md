@@ -697,6 +697,13 @@ exit code 2. Some cases where this matters:
   size limit of a pattern or of a command line. The run then ends with exit code 2; such a mutant never gets a state
   from it.
 - **PHPT tests are excluded.** They are not run, and a mutant only they reach is `uncovered`.
+- **Memory.** The recording run's worker holds the recording (the mutation points and probes every test reached) in
+  memory until it writes it at the end, and the mutation phase's worker reads it whole, so on a large suite the
+  workers need much more memory than the suite alone. On the public libraries of the validation, brick/math (whose
+  plain suite peaks below 100 MB) ran out at 128M and at 256M; it, Valinor and libphonenumber-for-php needed
+  `memory_limit=512M`. The workers run with the `memory_limit` of PHP's ini files, as the tests do, and `-d` does not
+  reach them: raise it in an ini file (see "PHP settings of fallback processes"). A worker that runs out of memory
+  says so, with that advice. `bin/strain` itself raises its own limit to 1536M when it is lower, as Composer does.
 - **`-d` settings do not reach the tests.** `php -d … vendor/bin/strain` passes its `-d` settings to no worker and no
   fallback process; use an ini file.
 - **The report descriptor.** The mutation phase reports over descriptor 9. When one of the descriptors 0 to 8 is free

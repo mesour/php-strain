@@ -1875,7 +1875,10 @@ $err");
             self::assertSame(2, $code, "$name:\n$err");
             self::assertMatchesRegularExpression(
                 '~^' . preg_quote($prefix, '~') . ' Fatal error: Allowed memory size of 33554432 bytes exhausted'
-                    . ' \(tried to allocate \d+ bytes\) in \S+/tests-php-output/PhpOutputTest\.php on line \d+\.\n\z~',
+                    . ' \(tried to allocate \d+ bytes\) in \S+/tests-php-output/PhpOutputTest\.php on line \d+\.'
+                    . ' The workers run with the memory_limit of PHP\'s ini files: php -d memory_limit=\S+ vendor/bin/strain does'
+                    . ' not reach them\. Raise it in an ini file, for example memory_limit=512M in a file of a directory'
+                    . ' added with PHP_INI_SCAN_DIR=:/that/directory \(see "PHP settings of fallback processes" in the README\)\.\n\z~',
                 $err,
                 $name,
             );

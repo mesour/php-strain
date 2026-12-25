@@ -20,6 +20,15 @@ final class RecordRun
 
     public const EARLY_END_MUTATE = 'Mutation run failed: the PHP process ended before the run was complete';
 
+    /**
+     * What a worker's report adds to a fatal error that is out of memory (see memoryHint()): the workers' limit is the
+     * project's PHP configuration, which `-d` of bin/strain's command line does not change (README, "PHP settings of
+     * fallback processes").
+     */
+    public const MEMORY_HINT = 'The workers run with the memory_limit of PHP\'s ini files: php -d memory_limit=… vendor/bin/strain'
+        . ' does not reach them. Raise it in an ini file, for example memory_limit=512M in a file of a directory added'
+        . ' with PHP_INI_SCAN_DIR=:/that/directory (see "PHP settings of fallback processes" in the README).';
+
     /** The longest part of a fatal error's message a report gives (its first line only). */
     private const FATAL_MESSAGE_MAX = 1000;
 
@@ -33,6 +42,73 @@ final class RecordRun
     public static function isFatal(?array $error): bool
     {
         return $error !== null && ($error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_PARSE)) !== 0;
+    }
+
+    /**
+     * Writes $data as JSON (JSON_UNESCAPED_SLASHES and $flags), the same bytes json_encode() gives, into $target through a
+     * temporary file next to it that is renamed. The JSON is written in pieces, each value of the top two levels on its
+     * own (each test of a recording), so that it is never held whole: next to a large recording, the whole of it could
+     * be more than the memory left.
+     *
+     * @param array<mixed> $data
+     * @return bool false when the file cannot be written (the temporary file is removed)
+     * @throws \JsonException when a value cannot be encoded
+     */
+    public static function writeJson(string $target, array $data, int $flags = 0): bool
+    {
+        $flags |= JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES;
+        $tmp = $target . '.' . getmypid() . '.tmp';
+        $stream = @fopen($tmp, 'w');
+        if ($stream === false) {
+            return false;
+        }
+        $ok = true;
+        $write = static function (string $piece) use ($stream, &$ok): void {
+            $ok = $ok && @fwrite($stream, $piece) === strlen($piece);
+        };
+        try {
+            self::writeJsonPieces($data, $flags, 2, $write);
+        } catch (\Throwable $e) {
+            @fclose($stream);
+            @unlink($tmp);
+            throw $e;
+        }
+        $ok = @fclose($stream) && $ok;
+        if (!$ok || !@rename($tmp, $target)) {
+            @unlink($tmp);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param array<mixed> $data
+     * @param \Closure(string): void $write
+     */
+    private static function writeJsonPieces(array $data, int $flags, int $levels, \Closure $write): void
+    {
+        // As json_encode(): a list is an array (an empty array included) unless JSON_FORCE_OBJECT, anything else an object.
+        $list = array_is_list($data) && ($flags & JSON_FORCE_OBJECT) === 0;
+        $write($list ? '[' : '{');
+        $first = true;
+        foreach ($data as $key => $value) {
+            $write(($first ? '' : ',') . ($list ? '' : json_encode((string) $key, $flags) . ':'));
+            $first = false;
+            if (is_array($value) && $levels > 1) {
+                self::writeJsonPieces($value, $flags, $levels - 1, $write);
+            } else {
+                $write(json_encode($value, $flags));
+            }
+        }
+        $write($list ? ']' : '}');
+    }
+
+    /** Whether $text holds PHP's message of a fatal error for an exhausted memory_limit. */
+    public static function outOfMemory(string $text): bool
+    {
+        return preg_match('/Allowed memory size of \d+ bytes exhausted/', $text) === 1;
     }
 
     /**

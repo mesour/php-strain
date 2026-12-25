@@ -318,7 +318,11 @@ final class RunCommandTest extends TestCase
             self::assertSame('', $out, $name);
             self::assertMatchesRegularExpression(
                 '~^' . preg_quote($prefix, '~') . ' Fatal error: Allowed memory size of 33554432 bytes exhausted \(tried to'
-                    . ' allocate \d+ bytes\) in \S+/tests-php-output/PhpOutputTest\.php on line \d+\.\n\z~',
+                    . ' allocate \d+ bytes\) in \S+/tests-php-output/PhpOutputTest\.php on line \d+\.'
+                    // Out of memory: how to give the workers more.
+                    . ' The workers run with the memory_limit of PHP\'s ini files: php -d memory_limit=\S+ vendor/bin/strain does'
+                    . ' not reach them\. Raise it in an ini file, for example memory_limit=512M in a file of a directory'
+                    . ' added with PHP_INI_SCAN_DIR=:/that/directory \(see "PHP settings of fallback processes" in the README\)\.\n\z~',
                 $err,
                 $name,
             );
@@ -717,9 +721,35 @@ final class RunCommandTest extends TestCase
         self::assertStringContainsString("The recording run ended with exit code 255 without a message of its own. The end of its output:\n", $err);
         self::assertStringContainsString('fixture: the last line before the fatal error', $err);
         self::assertStringContainsString('Allowed memory size of 33554432 bytes exhausted', $err);
+        // Out of memory: how to give the workers more.
+        self::assertStringContainsString('Raise it in an ini file, for example memory_limit=512M', $err);
 
         [$code, $out, $err] = $this->strain(['--no-progress'], $dir, $env);
         self::assertSame([2, '', "The mutation run ended with exit code 255 without a message of its own.\n"], [$code, $out, $err]);
+    }
+
+    /**
+     * bin/strain raises its own memory_limit to 1536M when it is lower, as Composer does: it reads the whole recording,
+     * which can need more than the tests. The workers keep the project's, which is part of how its tests behave.
+     */
+    public function testTheFrontEndRaisesItsOwnMemoryLimitOnly(): void
+    {
+        $dir = $this->tmp . '/project';
+        $this->linkProject($dir, 'phpunit.php-output.xml');
+        $log = $this->tmp . '/memory-limit';
+        $prepend = dirname(__DIR__) . '/fixtures/front-end/memory-limit-prepend.php';
+
+        foreach (['64M' => '1536M', '2G' => '2G', '-1' => '-1'] as $limit => $frontEnd) {
+            @unlink($log);
+            [$code, , $err] = $this->strain(['--no-progress'], $dir, ['STRAIN_TEST_MEMORY_LIMIT' => $log], "memory_limit=$limit
+auto_prepend_file=$prepend
+");
+
+            self::assertSame(0, $code, $err);
+            $seen = array_count_values(array_filter(explode("\n", (string) file_get_contents($log))));
+            ksort($seen);
+            self::assertSame(["strain $frontEnd" => 1, "strain-worker $limit" => 2], $seen, (string) $limit);
+        }
     }
 
     /** A fatal error of bin/strain itself ends the run with exit code 2 and names the error. */

@@ -235,6 +235,7 @@ register_shutdown_function(static function () use (&$finished, &$midLine, $pid, 
         . ($mode === 'record' ? RecordRun::EARLY_END_RECORD : RecordRun::EARLY_END_MUTATE)
         . ($finished ? ' (a fatal error after the tests ran).' : ' (exit() or a fatal error in the bootstrap, a test or the code it runs).')
         . ($fatal ? RecordRun::fatalErrorText($error) : '')
+        . ($fatal && RecordRun::outOfMemory($error['message']) ? ' ' . RecordRun::MEMORY_HINT : '')
         . "\n");
     register_shutdown_function(static function (): never {
         exit(2);
@@ -250,10 +251,7 @@ if (!is_file($projectDir . '/vendor/autoload.php')) {
 require $projectDir . '/vendor/autoload.php';
 
 $writeJson = static function (string $target, array $data, int $flags = 0) use ($say): void {
-    $tmp = $target . '.' . getmypid() . '.tmp';
-    $json = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | $flags);
-    if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $target)) {
-        @unlink($tmp);
+    if (!RecordRun::writeJson($target, $data, $flags)) {
         $say("Cannot write $target.\n");
         exit(2);
     }
@@ -368,12 +366,8 @@ try {
         $plan,
         static fn (int $processes): FallbackRecord => new FallbackRecord($cacheDir, $cacheDir . '/manifest.json', $projectDir, $phpunitXml, $adapter->major(), 'test', $processes, $randomSeed, $adapter->requiresCodeCoverage()),
         static function (array $recording) use ($cacheDir): void {
-            $target = $cacheDir . '/recording.json';
-            $tmp = $target . '.' . getmypid() . '.tmp';
-            $json = json_encode($recording, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-            if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $target)) {
-                @unlink($tmp);
-                throw new \RuntimeException("Cannot write $target.");
+            if (!RecordRun::writeJson($cacheDir . '/recording.json', $recording)) {
+                throw new \RuntimeException("Cannot write $cacheDir/recording.json.");
             }
         },
         static function (string $line) use (&$midLine, $say): void {

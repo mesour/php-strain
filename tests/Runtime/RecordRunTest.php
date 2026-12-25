@@ -41,6 +41,66 @@ final class RecordRunTest extends TestCase
         $this->removeDir($this->cache);
     }
 
+    /** writeJson() writes what json_encode() gives with the worker's flags, in pieces. */
+    public function testWriteJsonWritesWhatJsonEncodeGives(): void
+    {
+        $data = [
+            'tests' => [
+                'A\\B::test with data set "x/y"' => ['points' => [1, 2, 3], 'probes' => [], 'ms' => 1.5, 'depends' => ['é']],
+                '12' => ['points' => [], 'fallback' => null],
+                7 => [[]],
+            ],
+            'classes' => [],
+            'outsidePoints' => [4, 5],
+            'randomSeed' => 42,
+            'list' => [['a' => 1], [2, 3]],
+            'sparse' => [1 => 'one', 3 => 'three'],
+        ];
+        $file = $this->cache . '/data.json';
+        foreach ([0, JSON_FORCE_OBJECT] as $flags) {
+            foreach ([$data, [], [1, 2], [3 => [1]]] as $value) {
+                self::assertTrue(RecordRun::writeJson($file, $value, $flags));
+                self::assertSame(json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | $flags), file_get_contents($file));
+            }
+        }
+        self::assertSame(['data.json'], array_values(array_diff(scandir($this->cache), ['.', '..', 'cache', 'sources.txt', 'settings.json'])));
+
+        self::assertFalse(RecordRun::writeJson($this->cache . '/missing/data.json', $data));
+        try {
+            RecordRun::writeJson($file, ['tests' => ["\xff" => []]]);
+            self::fail('no JsonException');
+        } catch (\JsonException) {
+        }
+        // Neither leaves its temporary file behind; the file written before stays.
+        self::assertSame(['data.json'], array_values(array_diff(scandir($this->cache), ['.', '..', 'cache', 'sources.txt', 'settings.json'])));
+        self::assertSame(json_encode([3 => [1]], JSON_FORCE_OBJECT), file_get_contents($file));
+    }
+
+    /** The JSON of a large recording is never held whole: the peak stays far below that of json_encode(). */
+    public function testWriteJsonDoesNotHoldTheWholeJson(): void
+    {
+        $tests = [];
+        for ($i = 0; $i < 2000; $i++) {
+            $tests["Fixture\\T::test$i"] = ['points' => range($i, $i + 400), 'probes' => range(1, 50), 'ms' => 1.25];
+        }
+        $recording = ['tests' => $tests, 'outsidePoints' => []];
+        $file = $this->cache . '/recording.json';
+
+        memory_reset_peak_usage();
+        $base = memory_get_usage();
+        $json = json_encode($recording, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $whole = memory_get_peak_usage() - $base;
+        unset($json);
+
+        memory_reset_peak_usage();
+        $base = memory_get_usage();
+        self::assertTrue(RecordRun::writeJson($file, $recording));
+        $pieces = memory_get_peak_usage() - $base;
+
+        self::assertGreaterThan(2 * 1024 * 1024, $whole);
+        self::assertLessThan($whole / 10, $pieces, "whole: $whole, in pieces: $pieces");
+    }
+
     public function testRecordsPointsProbesAndDurationsPerTest(): void
     {
         $recording = $this->record('phpunit.xml');

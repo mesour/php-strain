@@ -21,14 +21,33 @@ if ($autoload === null) {
 }
 require $autoload;
 
+// This process reads the recording whole, which can need more memory than the tests: like Composer, it raises its own
+// memory_limit to $frontEndMemory when it is lower. The workers keep the project's (they read the ini files again).
+$frontEndMemory = '1536M';
+$limit = trim((string) ini_get('memory_limit'));
+$bytes = static fn (string $value): int => (int) $value * match (strtolower(substr($value, -1))) {
+    'g' => 1024 ** 3,
+    'm' => 1024 ** 2,
+    'k' => 1024,
+    default => 1,
+};
+if ($limit !== '-1' && $bytes($limit) < $bytes($frontEndMemory)) {
+    ini_set('memory_limit', $frontEndMemory);
+}
+unset($limit, $bytes);
+
 // A fatal error of this process (out of memory, an uncaught exception) ends it with exit code 2, as a failed step does,
 // rather than PHP's 255, and is named (what PHP prints of it depends on display_errors and log_errors). The class is
 // loaded now: out of memory, loading it then could fail.
 class_exists(Strain\Runtime\RecordRun::class);
-register_shutdown_function(static function (): void {
+register_shutdown_function(static function () use ($frontEndMemory): void {
     $error = error_get_last();
     if (Strain\Runtime\RecordRun::isFatal($error)) {
-        fwrite(STDERR, 'php-strain failed:' . Strain\Runtime\RecordRun::fatalErrorText($error) . "\n");
+        fwrite(STDERR, 'php-strain failed:' . Strain\Runtime\RecordRun::fatalErrorText($error)
+            . (Strain\Runtime\RecordRun::outOfMemory($error['message'])
+                ? " bin/strain raises its own memory_limit to $frontEndMemory when it is lower; give it more with php -d memory_limit=… vendor/bin/strain."
+                : '')
+            . "\n");
         exit(2);
     }
 });

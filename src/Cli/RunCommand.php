@@ -506,7 +506,9 @@ final class RunCommand
             return "$text It printed nothing on its standard output.\n";
         }
 
-        return "$text The end of its output:\n$tail\n";
+        $hint = RecordRun::outOfMemory($tail) ? RecordRun::MEMORY_HINT . "\n" : '';
+
+        return "$text The end of its output:\n$tail\n$hint";
     }
 
     /**
