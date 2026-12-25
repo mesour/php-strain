@@ -189,7 +189,7 @@ final class RunCommand
             // A shutdown function of the project may leave its own exit code after the worker named an early end.
             $early = self::endedEarly($err, RecordRun::EARLY_END_RECORD);
             if (!$early && self::saidNothing($code, $err)) {
-                ($this->write)(self::unnamedEnd('recording', $code, $out), true);
+                ($this->write)(self::unnamedEnd('recording', $code, $out, $err), true);
             }
 
             return $code === 3 && !$early ? 3 : 2;
@@ -296,7 +296,7 @@ final class RunCommand
             ($this->write)("The mutation run was ended by signal $signal\n", true);
         } elseif ($code !== 0 && self::saidNothing($code, $err)) {
             // Its standard streams are /dev/null: there is no output of it to show.
-            ($this->write)(self::unnamedEnd('mutation', $code, null), true);
+            ($this->write)(self::unnamedEnd('mutation', $code, null, $err), true);
             $code = 2;
         }
         $results = $code === 0 ? $this->readJson($cacheDir . '/results.json') : null;
@@ -492,21 +492,21 @@ final class RunCommand
 
     /**
      * The message of a worker of $step that ended with $code and said nothing of why, with the end of what it printed on
-     * its standard output, $output (null: not kept), at most OUTPUT_TAIL_LINES lines and OUTPUT_TAIL_BYTES bytes of it.
+     * its standard output, $output (null: not kept), at most OUTPUT_TAIL_LINES lines and OUTPUT_TAIL_BYTES bytes of it,
+     * and, when that or its stderr ($report, shown already) shows it ran out of memory, how to give the workers more.
      */
-    private static function unnamedEnd(string $step, int $code, ?string $output): string
+    private static function unnamedEnd(string $step, int $code, ?string $output, string $report): string
     {
         $text = sprintf('The %s run ended with exit code %d without a message of its own.', $step, $code);
-        if ($output === null) {
-            return "$text\n";
-        }
-        $lines = array_slice(explode("\n", rtrim($output, "\n")), -self::OUTPUT_TAIL_LINES);
+        $lines = array_slice(explode("\n", rtrim($output ?? '', "\n")), -self::OUTPUT_TAIL_LINES);
         $tail = substr(implode("\n", $lines), -self::OUTPUT_TAIL_BYTES);
-        if (trim($tail) === '') {
-            return "$text It printed nothing on its standard output.\n";
+        $hint = RecordRun::outOfMemory($tail) || RecordRun::outOfMemory($report) ? RecordRun::MEMORY_HINT . "\n" : '';
+        if ($output === null) {
+            return "$text\n$hint";
         }
-
-        $hint = RecordRun::outOfMemory($tail) ? RecordRun::MEMORY_HINT . "\n" : '';
+        if (trim($tail) === '') {
+            return "$text It printed nothing on its standard output.\n$hint";
+        }
 
         return "$text The end of its output:\n$tail\n$hint";
     }

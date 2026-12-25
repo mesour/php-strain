@@ -698,7 +698,7 @@ final class RunCommandTest extends TestCase
             self::assertMatchesRegularExpression(
                 '~^Recording run failed: the PHP process ended before the recording was complete \(a fatal error after the'
                     . ' tests ran\)\. Fatal error: Uncaught JsonException: Malformed UTF-8 characters, possibly incorrectly'
-                    . ' encoded in \S+/bin/strain-worker:\d+ in \S+/bin/strain-worker on line \d+\.$~m',
+                    . ' encoded in (\S+)\.php:(\d+) in \1\.php on line \2\.$~m',
                 $err,
                 $name,
             );
