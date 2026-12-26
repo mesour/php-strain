@@ -744,6 +744,10 @@ exit code 2. Some cases where this matters:
   because the compiled variants keep only the first line of every statement. Such an issue in PHPUnit's baseline
   file does not match, the test counts as warned, and the recording run fails with exit code 2. This never gives a
   wrong mutant state.
+- **Coverage metadata is not used.** Infection picks a mutant's tests from PHPUnit's code coverage, so `@covers`,
+  `#[CoversClass]` and `@codeCoverageIgnore` narrow them: a test that runs the code without declaring it is not used.
+  php-strain runs every test that reached the mutant, whatever it declares. On a project with such metadata it reports
+  mutants as `killed` that Infection reports as `escaped` or `uncovered`.
 - **State the warm-up leaves behind.** Every child starts with what the warm-up left in memory (static properties,
   singletons). A mutant whose code never runs because of it is decided again without the warm-up (see How a run works).
   A mutant whose code runs, but whose effect is hidden by a value computed before, can still be `escaped` where a new
