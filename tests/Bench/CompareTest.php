@@ -79,6 +79,30 @@ final class CompareTest extends TestCase
         );
     }
 
+    /** php-strain's printer writes `{$a->b}` in a string where the source, and Infection, have `$a->b`. */
+    public function testBracesAroundAnInterpolatedVariableDoNotKeepMutantsApart(): void
+    {
+        $report = static function (string $added): string {
+            $file = (string) tempnam(sys_get_temp_dir(), 'strain-compare-');
+            file_put_contents($file, json_encode(['killed' => [[
+                'mutator' => ['originalFilePath' => '/project/src/A.php', 'originalStartLine' => 3, 'mutatorName' => 'Concat'],
+                'diff' => "@@ @@\n-\$code = X . \"return \$entry->code;\" . Y;\n+$added",
+            ]]], JSON_THROW_ON_ERROR));
+
+            return $file;
+        };
+        $infection = $report('$code = "return $entry->code;" . X . Y;');
+        $strain = $report('$code = "return {$entry->code};" . X . Y;');
+        $other = $report('$code = X . Y . "return {$entry->code};";');
+
+        try {
+            self::assertStringContainsString("Common mutants: 1\n", $this->compare($infection, $strain)[1]);
+            self::assertStringContainsString("Common mutants: 0\n", $this->compare($infection, $other)[1]);
+        } finally {
+            array_map(unlink(...), [$infection, $strain, $other]);
+        }
+    }
+
     public function testUnreadableReportFails(): void
     {
         [$code] = $this->compare(self::FIXTURES . '/missing.json', self::FIXTURES . '/strain.json');

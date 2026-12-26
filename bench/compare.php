@@ -116,7 +116,7 @@ function normaliseDiff(string $diff): string
  * A pure removal or insertion next to equal code (`f(x); f(y);`) can be read at several places, so the
  * result lists each reading.
  *
- * $canonical also drops parentheses and writes number and constant string literals by their value, since
+ * $canonical also drops parentheses and the braces of `{$a->b}` in a string, and writes number and constant string literals by their value, since
  * a printer drops redundant parentheses and writes `1_000_000` as `1000000` and `"\0"` as `"\x00"`.
  *
  * @return list<array{key: string, before: list<string>, after: list<string>}>
@@ -222,8 +222,18 @@ function codeTokens(string $code, bool $canonical): array
         static fn (PhpToken $token): bool => !$token->isIgnorable(),
     ));
     $code = [];
+    $braces = []; // of the open braces, innermost last: whether it is the `{` of `{$` in a string
     foreach ($tokens as $i => $token) {
         $text = $token->text;
+        $interpolated = false;
+        if ($text === '{' || $token->id === T_DOLLAR_OPEN_CURLY_BRACES) {
+            $braces[] = $interpolated = $token->id === T_CURLY_OPEN;
+        } elseif ($text === '}') {
+            $interpolated = array_pop($braces) ?? false;
+        }
+        if ($canonical && $interpolated) {
+            continue;
+        }
         if ($text === ',' && in_array($tokens[$i + 1]->text ?? null, [')', ']'], true)) {
             continue;
         }

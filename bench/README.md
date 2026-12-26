@@ -169,7 +169,7 @@ prints how many pairs each step made:
    Hunks that change no token (blank lines dropped by Infection's reprint) are left out, and a pure
    removal or insertion next to equal code (`f(1); f(2); f(3);`) is tried at every place it can be read;
 3. **the same change of tokens without parentheses, literals by value** – as step 2, but without `(`
-   and `)` and with number and constant string literals written by their value, as a printer drops
+   and `)`, without the braces of `{$a->b}` in a string, and with number and constant string literals written by their value, as a printer drops
    redundant parentheses and writes `1_000_000` as `1000000` and `"\0"` as `"\x00"`.
 
 In steps 2 and 3 two mutants pair only when each is the other's only match among the mutants of the
