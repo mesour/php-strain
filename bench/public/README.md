@@ -30,7 +30,8 @@ In `<work>/results/<name>/`, and for the second run in its `repeat/`:
 ## Adding a library
 
 1. Add it to `libraries.json`: name, GitHub repository, tag, the tag's commit, `lock` (`own` when the library commits a
-   `composer.lock`, otherwise `ours`) and the environment its tests need. It needs an Infection configuration.
+   `composer.lock`, otherwise `ours`) and the environment its tests need. Without an
+   Infection configuration of its own it runs with the default mutators.
 2. With `ours`, run `prepare.sh --update-locks <work> <name>`, which stores `locks/<name>.lock`.
 3. `<work>/prepare/<name>.txt` ends with `ready`, or with `out:` and the reason. A library whose suite fails without
    network is out.

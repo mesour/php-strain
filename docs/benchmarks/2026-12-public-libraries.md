@@ -12,7 +12,8 @@ the same state.** Every difference has a class and a note in
   container limited to 3500 MB, without network. Infection's main process had `memory_limit=3000M`; the tests had 512M.
 - Infection's side is from the first run; php-strain ran again after the bugs below were fixed. Then both ran once more
   on the files with different states, which gives the column `repeat` of the tables.
-- The configuration is the library's own, reduced to `source`, `mutators`, `phpUnit`, `bootstrap` and `testFramework`.
+- The configuration is the library's own, reduced to `source`, `mutators`, `phpUnit`, `bootstrap` and `testFramework`;
+  money and math have none and ran with Infection's default mutators on `src`.
   Dropped: `timeout` (both use the default of 10 s), `staticAnalysisTool` (php-strain has none), `logs`, the minimum
   scores and `threads`.
 - [bench/public/README.md](../../bench/public/README.md) says how to run it again.
