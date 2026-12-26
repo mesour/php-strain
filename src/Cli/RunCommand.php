@@ -145,7 +145,7 @@ final class RunCommand
             return $this->fail("Cannot create the directory $cacheDir\n", 3);
         }
         // Nothing of an earlier run may be taken for this run's.
-        foreach (["$cacheDir/manifest.json", "$cacheDir/recording.json", "$cacheDir/results.json", "$cacheDir/fallback-mutants.json", "$cacheDir/unreached.json", "$cacheDir/cold-mutants.json", "$tmpDir/fallback.json"] as $stale) {
+        foreach (["$cacheDir/manifest.json", "$cacheDir/recording.json", "$cacheDir/results.json", "$cacheDir/fallback-mutants.json", "$cacheDir/cold-mutants.json", "$tmpDir/fallback.json"] as $stale) {
             if (!@unlink($stale) && file_exists($stale)) {
                 return $this->fail("Cannot remove $stale of an earlier run\n", 3);
             }
@@ -220,9 +220,9 @@ final class RunCommand
             return 3;
         }
 
-        // Mutants the tests passed without running, because of what the warm-up had left (a static cache, for example).
-        $decidedCold = 0;
-        if (($this->readJson($cacheDir . '/unreached.json') ?? []) !== []) {
+        // Mutants that escaped only because of what the warm-up had left (a static cache, for example).
+        $decidedCold = [];
+        if (!isset($flags['no-warm']) && in_array('escaped', $states, true)) {
             $states = $this->recheck([...$mutateArgs, '--recheck'], $cacheDir, $states, $decidedCold);
             if ($states === null) {
                 return 2;
@@ -238,7 +238,7 @@ final class RunCommand
         }
         $ignored = (int) ($manifest['ignored'] ?? 0);
         $skippedFiles = is_array($manifest['skippedFiles'] ?? null) ? $manifest['skippedFiles'] : [];
-        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations']), $ignored, $skippedFiles, count($inFallback ?? []), $decidedCold), false);
+        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations']), $ignored, $skippedFiles, count($inFallback ?? []), count($decidedCold)), false);
 
         $jsonPath = isset($options['log-json']) ? $this->absolute($cwd, $options['log-json']) : $config->jsonLogPath;
         if ($jsonPath !== null) {
@@ -264,7 +264,8 @@ final class RunCommand
             if ($cold === null) {
                 return $code === 3 ? 3 : 2;
             }
-            $different = array_keys(array_filter($states, static fn (string $state, int $id): bool => ($cold[$id] ?? null) !== $state, ARRAY_FILTER_USE_BOTH));
+            // A state the recheck gave is a cold one already, and may come from more tests than this run gives the mutant.
+            $different = array_keys(array_filter(array_diff_key($states, array_flip($decidedCold)), static fn (string $state, int $id): bool => ($cold[$id] ?? null) !== $state, ARRAY_FILTER_USE_BOTH));
             if ($different === []) {
                 ($this->write)("Warm and cold runs agree on every mutant.\n", false);
             } else {
@@ -332,14 +333,15 @@ final class RunCommand
     }
 
     /**
-     * Decides the mutants of unreached.json again in a worker that runs no warm-up, and returns all the states with the
-     * ones it changed, or null when the worker failed (said so). $decided gets how many it changed.
+     * Decides the mutants that escaped again in a worker that runs no warm-up, and returns all the states with the ones it
+     * changed, or null when the worker failed (said so). $decided gets the ids of those.
      *
      * @param list<string> $command
      * @param array<int, string> $states
+     * @param list<int> $decided
      * @return array<int, string>|null
      */
-    private function recheck(array $command, string $cacheDir, array $states, int &$decided): ?array
+    private function recheck(array $command, string $cacheDir, array $states, array &$decided): ?array
     {
         [$code, , $err, $signal] = $this->exec([...$command, '--report-fd=' . self::REPORT_FD], true, true);
         if ($signal !== null) {
@@ -356,7 +358,7 @@ final class RunCommand
 
             return null;
         }
-        $decided = count($ids);
+        $decided = $ids;
         foreach ($ids as $id) {
             $states[(int) $id] = (string) $results[$id];
         }

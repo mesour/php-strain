@@ -150,6 +150,8 @@ final class RunCommandTest extends TestCase
      * The warm-up fills static caches, so a child never runs the code that fills them: a mutant there is decided again in
      * a process where no test ran before (Rates, killed by its only test). A test that passes only after another one, which
      * it does not declare, fails there with no mutant too, and decides nothing (Labels, whose mutant no test detects).
+     * Code that runs and changes nothing any more is decided there too (Names), and so is code that runs once in a
+     * process, which the recording knows of its first test only while another test of the class detects it (Once).
      */
     public function testMutantsHiddenByAStaticCacheAreDecidedInAColdProcess(): void
     {
@@ -164,9 +166,12 @@ final class RunCommandTest extends TestCase
             self::assertSame(in_array('--check-warm', $options, true) ? 1 : 0, $code, $label . "\n" . $this->stderr);
             $report = json_decode((string) file_get_contents($this->tmp . '/report.json'), true, flags: JSON_THROW_ON_ERROR);
             $files = static fn (string $list): array => array_map(static fn (array $m): string => basename($m['mutator']['originalFilePath']), $report[$list]);
-            self::assertSame(['Rates.php'], $files('killed'), $label);
+            self::assertSame(['Names.php', 'Once.php', 'Rates.php'], $files('killed'), $label);
             self::assertSame(['Labels.php'], $files('escaped'), $label);
-            self::assertStringContainsString("Decided without the warm-up: 1 mutants\n", $this->stdout, $label);
+            self::assertStringContainsString("Decided without the warm-up: 3 mutants\n", $this->stdout, $label);
+            if ($code === 1) {
+                self::assertStringContainsString("1 mutant(s) differ between the warm and the cold run:\n", $this->stderr);
+            }
         }
 
         self::assertSame(0, $this->runCli(['--no-progress', '--no-warm'], $dir), $this->stderr);
@@ -976,8 +981,8 @@ auto_prepend_file=$prepend
         $this->shortCircuitProject($dir);
         unlink($dir . '/src/T.php');
         unlink($dir . '/tests/TTest.php');
-        file_put_contents($dir . '/infection.json', '{"source": {"directories": ["src"]}, "mutators": {"@default": false, "Plus": true}}');
-        foreach (['Rates', 'Labels'] as $class) {
+        file_put_contents($dir . '/infection.json', '{"source": {"directories": ["src"]}, "mutators": {"@default": false, "Plus": true, "Identical": true}}');
+        foreach (['Rates', 'Labels', 'Once'] as $class) {
             file_put_contents("$dir/src/$class.php", <<<PHP
                 <?php
 
@@ -1001,6 +1006,57 @@ auto_prepend_file=$prepend
                 }
                 PHP);
         }
+        file_put_contents($dir . '/src/Names.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Fixture;
+
+            final class Names
+            {
+                private static ?string $name = null;
+
+                public static function get(): string
+                {
+                    if (self::$name === null) {
+                        self::$name = 'a';
+                    }
+
+                    return self::$name;
+                }
+            }
+            PHP);
+        file_put_contents($dir . '/tests/OnceTest.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Fixture\Tests;
+
+            use Fixture\Names;
+            use Fixture\Once;
+            use PHPUnit\Framework\TestCase;
+
+            final class OnceTest extends TestCase
+            {
+                /** The first to ask, so the only one the recording sees computing the value. */
+                public function testIsANumber(): void
+                {
+                    self::assertIsInt(Once::get());
+                }
+
+                public function testValue(): void
+                {
+                    self::assertSame(3, Once::get());
+                }
+
+                public function testName(): void
+                {
+                    self::assertSame('a', Names::get());
+                }
+            }
+            PHP);
         file_put_contents($dir . '/tests/CacheTest.php', <<<'PHP'
             <?php
 

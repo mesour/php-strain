@@ -97,6 +97,44 @@ final class MutationPlan
         return ['decided' => $decided, 'toRun' => $toRun];
     }
 
+    /**
+     * The given mutants of toRun with every shared test of the classes their tests are of, for those that thereby get more
+     * tests. Code that runs once per process (a static cache, a singleton) is recorded for the first test that needs it
+     * only, though any later test of the class may be the one that detects a mutant there.
+     *
+     * @param list<array<string, mixed>> $toRun mutants of build()'s toRun
+     * @param array<string, mixed> $recording recording.json
+     * @return list<array<string, mixed>>
+     */
+    public static function withWholeClasses(array $toRun, array $recording, float $maxTimeout): array
+    {
+        $index = self::index($recording);
+        $testsOf = [];
+        foreach ($recording['tests'] ?? [] as $testId => $test) {
+            if (!isset($test['fallback'])) {
+                $testsOf[(string) ($test['class'] ?? '')][] = (string) $testId;
+            }
+        }
+        $groups = []; // the classes, joined => their group()
+        $wider = [];
+        foreach ($toRun as $mutant) {
+            $classes = array_column($mutant['classes'], 'class');
+            sort($classes);
+            $group = $groups[implode("\n", $classes)] ??= self::group(array_merge([], ...array_map(static fn (string $class): array => $testsOf[$class] ?? [], $classes)), $index, $recording);
+            if (self::countTests($group['classes']) > self::countTests($mutant['classes'])) {
+                $wider[] = ['classes' => $group['classes'], 'timeout' => self::timeout($group['ms'], $maxTimeout), 'recorded' => $group['ms'] / 1000] + $mutant;
+            }
+        }
+
+        return $wider;
+    }
+
+    /** @param list<array{class: string, tests: list<string>}> $classes */
+    private static function countTests(array $classes): int
+    {
+        return array_sum(array_map(static fn (array $class): int => count($class['tests']), $classes));
+    }
+
     private static function timeout(float $ms, float $maxTimeout): float
     {
         return min($maxTimeout, 5 * $ms / 1000 + 1.0);

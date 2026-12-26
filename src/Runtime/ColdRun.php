@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Strain\Runtime;
 
 /**
- * Decides again, in children of a process that ran no test, the mutants whose code never ran after the warm-up
- * (ForkRunner::unreached()): the warm-up had filled a static cache, say, and the tests used what it held.
+ * Decides again, in children of a process that ran no test, the mutants that escaped after the warm-up: it had filled a
+ * static cache, say, and the tests used what that held. First by their own tests, then, for those that still escape, by
+ * all tests of the classes of those tests (MutationPlan::withWholeClasses()). The two are apart because a test of the
+ * class that needs another class's test would void what the mutant's own tests found.
  *
  * Nothing checked the tests of such a mutant on their own in a cold process, and a test that needs another one without
  * declaring it fails there whatever the mutant. So the tests of every mutant that does not escape run once more with no
@@ -18,10 +20,13 @@ final class ColdRun
     /**
      * @param \Closure(list<array<string, mixed>>): array<int, string> $run runs mutants of a plan (MutationPlan's toRun)
      *        in cold children and gives their states (ForkRunner::run() without the warm-up)
+     * @param \Closure(list<array<string, mixed>>): list<array<string, mixed>> $widen gives those of the mutants that have
+     *        more tests to run, with them
      * @param int $firstFreeId an id above every mutant's: active, it switches nothing on
      */
     public function __construct(
         private readonly \Closure $run,
+        private readonly \Closure $widen,
         private readonly int $firstFreeId,
     ) {
     }
@@ -32,6 +37,21 @@ final class ColdRun
      */
     public function decide(array $toRun): array
     {
+        $states = $this->decideBy($toRun);
+        $left = array_values(array_filter($toRun, static fn (array $mutant): bool => !isset($states[$mutant['id']])));
+
+        return $states + $this->decideBy(($this->widen)($left));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $toRun
+     * @return array<int, string>
+     */
+    private function decideBy(array $toRun): array
+    {
+        if ($toRun === []) {
+            return [];
+        }
         // Their fallback tests, in processes of their own, let them escape already.
         $mutants = array_map(static fn (array $mutant): array => ['fallback' => [], 'fallbackTimeouts' => [], 'fallbackRecorded' => []] + $mutant, $toRun);
         $states = array_filter(($this->run)($mutants), static fn (string $state): bool => $state !== 'escaped');

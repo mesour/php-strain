@@ -43,7 +43,7 @@ use RuntimeException;
  * write it is ignored.
  *
  * Verdict protocol: before a child ends on purpose it writes one byte to a socket shared only
- * with the parent ('k' killed, 'e' escaped, 'u' escaped although the mutated code never ran, 'x' followed by a message: the tool itself failed; a
+ * with the parent ('k' killed, 'e' escaped, 'x' followed by a message: the tool itself failed; a
  * check's 'k' is followed by a JSON list of what did not pass, see checkFailures()) and
  * then kills itself with SIGKILL, skipping PHP's shutdown (exit with 1, 0 or 2 is only a fallback). A check's child
  * that PHP ends before (exit(), a fatal error) writes 'f' followed by a JSON object instead, in its shutdown: the test
@@ -75,7 +75,6 @@ final class ForkRunner
 {
     private const KILLED = 'k';
     private const ESCAPED = 'e';
-    private const UNREACHED = 'u';
     private const ERROR = 'x';
     private const ENDED = 'f';
 
@@ -138,9 +137,6 @@ final class ForkRunner
      */
     private array $ends = [];
 
-    /** @var array<int, true> ids of the mutants whose shared tests passed in their last child without running its code */
-    private array $unreached = [];
-
     /** How many tests moved because a check's process ended while they ran, in this run. */
     private int $processEnds = 0;
 
@@ -199,7 +195,6 @@ final class ForkRunner
         $this->trace = is_string($trace) && $trace !== '' ? ($trace[0] === '/' ? $trace : getcwd() . '/' . $trace) : null;
         $this->ended = [];
         $this->ends = [];
-        $this->unreached = [];
         $this->processEnds = 0;
 
         // Only fallback tests: the suite is not built here, it may not even be buildable (PhpUnitAdapter::build()).
@@ -370,9 +365,6 @@ final class ForkRunner
                 if ($open === []) {
                     foreach ($held as $id => [$state, $inFallback]) {
                         $results[$id] = $state;
-                        if ($state !== 'escaped') {
-                            unset($this->unreached[$id]); // killed by its fallback tests
-                        }
                         $onResult($id, $state, $inFallback);
                     }
                     $held = [];
@@ -396,21 +388,6 @@ final class ForkRunner
         }
 
         return $results;
-    }
-
-    /**
-     * The mutants of the last run() that escaped although their mutated code never ran in the child of their shared tests,
-     * where the recording had run it: what ran before the fork (the warm-up) left a result those tests used instead, such
-     * as a static cache. Their state says nothing about the mutant.
-     *
-     * @return list<int> ascending
-     */
-    public function unreached(): array
-    {
-        $ids = array_keys($this->unreached);
-        sort($ids);
-
-        return $ids;
     }
 
     /**
@@ -895,7 +872,7 @@ final class ForkRunner
             posix_kill(posix_getpid(), SIGKILL);
             exit(match ($verdictByte) {
                 self::KILLED => 1,
-                self::ESCAPED, self::UNREACHED => 0,
+                self::ESCAPED => 0,
                 default => 2,
             });
         };
@@ -919,7 +896,6 @@ final class ForkRunner
             // A check (id 0 or below) runs with no mutant active.
             $check = $mutant['id'] <= 0;
             M::$id = $check ? 0 : $mutant['id'];
-            M::$reached = false;
             // The test a check runs now; when PHP ends the process before a verdict (exit(), a fatal error), its shutdown
             // says which, and the fatal error (not in a process a test started: it is not this one).
             $current = null;
@@ -978,7 +954,7 @@ final class ForkRunner
 
             // A check names everything that did not pass, however long the list (see checkFailures()).
             $failures = [...$failures, ...$skipped];
-            $failures === [] ? $finish($check || M::$reached ? self::ESCAPED : self::UNREACHED) : $finish(self::KILLED, json_encode($failures, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+            $failures === [] ? $finish(self::ESCAPED) : $finish(self::KILLED, json_encode($failures, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
         } catch (\Throwable $e) {
             $finish(self::ERROR, get_class($e) . ': ' . $e->getMessage());
         }
@@ -1044,14 +1020,10 @@ final class ForkRunner
             $signal = $waited === $pid && pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : null;
             $this->traceEnd($child, $waited === $pid, $status, $usage);
 
-            unset($this->unreached[$child['id']]);
-            if ($byte === self::UNREACHED) {
-                $this->unreached[$child['id']] = true;
-            }
             $finished[$child['id']]['stage'] = null;
             $finished[$child['id']]['state'] = match (true) {
                 $byte === self::KILLED => 'killed',
-                $byte === self::ESCAPED, $byte === self::UNREACHED => 'escaped',
+                $byte === self::ESCAPED => 'escaped',
                 // -1: the child is gone without a status (already reaped elsewhere), so nothing more is known.
                 $waited !== $pid => 'error',
                 $signal === SIGALRM, $signal === SIGKILL && $deadlineKill => 'timeout',
@@ -1190,7 +1162,7 @@ final class ForkRunner
             }
             unset($this->live[$pid]);
         }
-        unset($this->ended[$id], $this->messages[$id], $this->ends[$id], $this->unreached[$id]);
+        unset($this->ended[$id], $this->messages[$id], $this->ends[$id]);
     }
 
     /** Kills and reaps every live child, so none is left behind as a zombie or an orphan. */

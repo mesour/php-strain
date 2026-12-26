@@ -408,8 +408,7 @@ final class SchemataRewriter
 
         $arms = [];
         foreach ($mutants as $id => $mutated) {
-            // The mark is true, so the arm gives the mutated expression.
-            $arms[] = new MatchArm([new Int_($id)], new Expr\Ternary($this->reachedMark(), $mutated, new Expr\ConstFetch(new Name('null'))));
+            $arms[] = new MatchArm([new Int_($id)], $mutated);
         }
         $arms[] = new MatchArm(null, $original);
 
@@ -858,16 +857,9 @@ final class SchemataRewriter
         return $mark;
     }
 
-    /** `M::$id === id && (M::$reached = true)`: the mutant is active, and is marked as reached then. */
     private function isActive(int $id): Expr
     {
-        return new Expr\BinaryOp\BooleanAnd(new Expr\BinaryOp\Identical($this->activeId(), new Int_($id)), $this->reachedMark());
-    }
-
-    /** `M::$reached = true`: the active mutant's code runs. */
-    private function reachedMark(): Expr
-    {
-        return new Expr\Assign(new Expr\StaticPropertyFetch(new FullyQualified(self::SWITCH_CLASS), 'reached'), new Expr\ConstFetch(new Name('true')));
+        return new Expr\BinaryOp\Identical($this->activeId(), new Int_($id));
     }
 
     private function activeId(): Expr
