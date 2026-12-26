@@ -56,7 +56,7 @@ Latest releases as of 2026-12-26, checked on GitHub:
 | `valinor` | `CuyZ/Valinor` | `2.8.1` | `4fbc7a331c46fcdee3125f2ede25c6188a26e182` | `^11.5` | `infection.json.dist` | its own |
 | `libphonenumber` | `giggsey/libphonenumber-for-php` | `9.0.46` | `656d778c295d086af87171ef2055712ece453852` | `^10.5.45` | `infection.json5` | ours |
 
-`math` needs `CALCULATOR` in the environment, or its bootstrap exits with 1. It runs with `CALCULATOR=Native`, the calculator written in PHP.
+`math` needs `CALCULATOR` in the environment, or its bootstrap exits with 1. It runs with `CALCULATOR=GMP`: with `Native`, the calculator written in PHP, its suite took 7.5 minutes instead of 4 seconds, and at a limit of 10 s most mutants would end as timeouts.
 
 ## File Structure
 
