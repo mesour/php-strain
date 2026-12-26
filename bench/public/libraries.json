@@ -1,0 +1,10 @@
+[
+    {"name": "constant-time", "repository": "paragonie/constant_time_encoding", "tag": "v3.1.5", "commit": "ceed38ba49d98b85808edfc4f04750ff61eb9739", "lock": "ours", "env": {}},
+    {"name": "money", "repository": "moneyphp/money", "tag": "v4.10.1", "commit": "bb4fb84b5c1183e9c9a1c801d8d90ba7104e7e7a", "lock": "ours", "env": {}},
+    {"name": "math", "repository": "brick/math", "tag": "1.0.0", "commit": "2effe05d2177c451b86c6a073196a4034c02f211", "lock": "ours", "env": {"CALCULATOR": "Native"}},
+    {"name": "ical", "repository": "markuspoerschke/iCal", "tag": "2.18.0", "commit": "3b5c4e1c8b1046a16dbfef40cb647b80acb45dec", "lock": "own", "env": {}},
+    {"name": "matcher", "repository": "coduo/php-matcher", "tag": "6.0.18", "commit": "c399b55955ce3186dba356b05571c5ca6cfa02c1", "lock": "ours", "env": {}},
+    {"name": "commonmark", "repository": "thephpleague/commonmark", "tag": "2.11.5", "commit": "e2a3df68b1ab87afda1929016432f63f9c429809", "lock": "ours", "env": {}},
+    {"name": "valinor", "repository": "CuyZ/Valinor", "tag": "2.8.1", "commit": "4fbc7a331c46fcdee3125f2ede25c6188a26e182", "lock": "own", "env": {}},
+    {"name": "libphonenumber", "repository": "giggsey/libphonenumber-for-php", "tag": "9.0.46", "commit": "656d778c295d086af87171ef2055712ece453852", "lock": "ours", "env": {}}
+]
