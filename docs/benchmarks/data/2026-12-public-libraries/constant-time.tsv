@@ -1,0 +1,24 @@
+file	line	mutator	infection	strain	repeat	class	note
+src/Base32.php	288	LogicalOr	escaped	killed	stable	infection	printed without parentheses, so another expression is tested
+src/Base32.php	329	BitwiseOr	escaped	killed	stable	infection	printed without parentheses, so another expression is tested
+src/Base32.php	329	BitwiseOr	escaped	killed	stable	infection	printed without parentheses, so another expression is tested
+src/Base32.php	329	BitwiseOr	escaped	killed	stable	infection	printed without parentheses, so another expression is tested
+src/Base32.php	329	BitwiseOr	escaped	killed	stable	infection	printed without parentheses, so another expression is tested
+src/Base32.php	329	BitwiseOr	escaped	killed	stable	infection	printed without parentheses, so another expression is tested
+src/Base32.php	329	BitwiseOr	escaped	killed	stable	infection	printed without parentheses, so another expression is tested
+src/Base32.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base32.php	85	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base32Hex.php	108	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base32Hex.php	46	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base32Hex.php	67	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base32Hex.php	88	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base64.php	185	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base64.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base64DotSlash.php	49	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base64DotSlash.php	76	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base64DotSlashOrdered.php	49	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base64DotSlashOrdered.php	73	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base64UrlSafe.php	50	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Base64UrlSafe.php	80	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Hex.php	122	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Hex.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it

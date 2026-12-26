@@ -1,0 +1,127 @@
+file	line	mutator	infection	strain	repeat	class	note
+src/Calculator/BcMathCalculator.php	101	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	113	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	211	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	219	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	41	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	57	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	63	BCMath	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Calculator/BcMathCalculator.php	67	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/BcMathCalculator.php	83	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	121	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	169	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	185	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	203	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	215	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	309	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	315	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	44	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	71	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Calculator/GmpCalculator.php	77	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/AggregateCurrencies.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/AggregateCurrencies.php	37	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/AggregateCurrencies.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/BitcoinCurrencies.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/BitcoinCurrencies.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/BitcoinCurrencies.php	34	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/BitcoinCurrencies.php	36	ArrayItemRemoval	uncovered	none	-	coverage	out-of-reach in php-strain: only code outside of tests runs it
+src/Currencies/CachedCurrencies.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/CachedCurrencies.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/CachedCurrencies.php	61	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/CryptoCurrencies.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/CryptoCurrencies.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/CryptoCurrencies.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/CurrencyList.php	34	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/CurrencyList.php	39	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/CurrencyList.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/ISOCurrencies.php	107	Concat	uncovered	none	-	coverage	out-of-reach in php-strain: only code outside of tests runs it
+src/Currencies/ISOCurrencies.php	107	ConcatOperandRemoval	uncovered	none	-	coverage	out-of-reach in php-strain: only code outside of tests runs it
+src/Currencies/ISOCurrencies.php	107	ConcatOperandRemoval	uncovered	none	-	coverage	out-of-reach in php-strain: only code outside of tests runs it
+src/Currencies/ISOCurrencies.php	109	IfNegation	uncovered	none	-	coverage	out-of-reach in php-strain: only code outside of tests runs it
+src/Currencies/ISOCurrencies.php	110	ReturnRemoval	uncovered	none	-	coverage	out-of-reach in php-strain: only code outside of tests runs it
+src/Currencies/ISOCurrencies.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/ISOCurrencies.php	40	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/ISOCurrencies.php	66	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Currencies/ISOCurrencies.php	90	Identical	killed	escaped	stable	documented	README, State shared by tests: a data provider fills the static value before a mutant is active
+src/Currency.php	68	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/CurrencyPair.php	97	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Exchange/ExchangerExchange.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Exchange/FixedExchange.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Exchange/IndirectExchange.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Exchange/IndirectExchange.php	59	TrueValue	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Exchange/IndirectExchange.php	62	ArrayItemRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Exchange/ReversedCurrenciesExchange.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Exchange/SwapExchange.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Formatter/AggregateMoneyFormatter.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Formatter/BitcoinMoneyFormatter.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Formatter/DecimalMoneyFormatter.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Formatter/IntlLocalizedDecimalFormatter.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Formatter/IntlMoneyFormatter.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Money.php	508	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Money.php	83	ReturnRemoval	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	109	Modulus	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	121	GreaterThanOrEqualTo	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	202	Concat	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	212	DecrementInteger	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	212	Minus	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	212	UnwrapSubstr	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	213	Minus	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	297	GreaterThanNegotiation	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	297	LogicalAndAllSubExprNegation	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	297	Plus	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	299	GreaterThanOrEqualTo	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	299	Plus	escaped	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	300	Minus	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	300	Plus	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	301	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	303	GreaterThan	uncovered	escaped	stable	coverage	README, Coverage metadata is not used
+src/Number.php	303	GreaterThanNegotiation	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	303	While_	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	305	CastInt	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	305	CastString	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	305	DecrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	305	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	305	Minus	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	305	Plus	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	307	GreaterThanOrEqualTo	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	307	GreaterThanOrEqualToNegotiation	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	308	DecrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	308	DecrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	308	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	308	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	308	Minus	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	310	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	311	Decrement	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	312	DecrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	312	Identical	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	313	Concat	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	313	ConcatOperandRemoval	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	313	ConcatOperandRemoval	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	316	DecrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	316	Identical	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	316	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	316	Minus	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	317	DecrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	317	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	317	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	317	Minus	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	318	Concat	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	318	ConcatOperandRemoval	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	318	ConcatOperandRemoval	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	320	DecrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	320	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	320	IncrementInteger	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	320	Minus	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/Number.php	323	Break_	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/PHPUnit/Comparator.php	42	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PHPUnit/Comparator.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Parser/AggregateMoneyParser.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Parser/BitcoinMoneyParser.php	30	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Parser/DecimalMoneyParser.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Parser/IntlLocalizedDecimalParser.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Parser/IntlMoneyParser.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/TellerFactory.php	620	CastInt	uncovered	escaped	stable	coverage	README, Coverage metadata is not used

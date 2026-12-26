@@ -1,0 +1,331 @@
+file	line	mutator	infection	strain	repeat	class	note
+src/Leniency.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Leniency.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Leniency.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Leniency/AbstractLeniency.php	47	FunctionCall	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/AbstractLeniency.php	47	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/AbstractLeniency.php	47	UnwrapStrReplace	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Leniency/ExactGrouping.php	31	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	31	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	31	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	31	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	31	LogicalOrAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	31	LogicalOrNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	31	LogicalOrSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	32	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	34	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	36	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	36	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/ExactGrouping.php	44	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/Possible.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Leniency/StrictGrouping.php	30	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Leniency/StrictGrouping.php	32	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	32	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	32	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	32	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	32	LogicalOrAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	32	LogicalOrNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	32	LogicalOrSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	33	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	35	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	37	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	37	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/StrictGrouping.php	45	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/Valid.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Leniency/Valid.php	27	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/Leniency/Valid.php	27	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/MultiFileMetadataSourceImpl.php	41	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/MultiFileMetadataSourceImpl.php	48	DecrementInteger	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/MultiFileMetadataSourceImpl.php	48	IncrementInteger	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/MultiFileMetadataSourceImpl.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/MultiFileMetadataSourceImpl.php	68	UnwrapStrToUpper	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/MultiFileMetadataSourceImpl.php	72	UnwrapUcFirst	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/NumberFormat.php	152	TrueValue	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/NumberFormat.php	174	MethodCallRemoval	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/NumberFormat.php	84	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneMetadata.php	106	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneMetadata.php	108	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneMetadata.php	116	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneMetadata.php	118	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneMetadata.php	66	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneMetadata.php	96	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneMetadata.php	98	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumber.php	345	Assignment	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumber.php	345	Concat	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumber.php	345	ConcatOperandRemoval	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumber.php	345	ConcatOperandRemoval	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumber.php	359	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumber.php	378	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberDesc.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberDesc.php	45	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberDesc.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberDesc.php	73	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberDesc.php	75	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberDesc.php	80	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatch.php	83	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	310	LogicalAnd	none	timeout	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	324	Plus	none	timeout	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	325	Decrement	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	339	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	339	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	339	MBString	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	358	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	358	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	358	LogicalOrAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	358	LogicalOrNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	358	PregMatchRemoveFlags	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	359	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	359	PregMatchRemoveFlags	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	380	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	387	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	387	IncrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	387	Plus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	387	UnwrapSubstr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	389	IfNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	390	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	408	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	410	Foreach_	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	412	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	414	GreaterThan	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	414	GreaterThanNegotiation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	414	LogicalAnd	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	414	LogicalAndAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	414	LogicalAndNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	414	LogicalAndSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	414	While_	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	415	IfNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	419	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	419	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	419	UnwrapSubstr	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	423	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	424	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	426	Decrement	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	427	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	431	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	431	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	433	CastInt	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	433	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	433	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	433	Plus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	434	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	435	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	437	Decrement	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	461	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	474	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	480	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	480	LogicalOrAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	480	LogicalOrNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	480	LogicalOrSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	480	LogicalOrSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	481	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	495	Plus	none	timeout	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	533	DecrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	533	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	533	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	533	IncrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	533	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	533	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	533	MBString	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	533	UnwrapSubstr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	543	LogicalAndNegation	none	timeout	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	544	Decrement	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	553	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	559	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	560	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	562	CastString	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	563	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	564	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	565	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	565	Plus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	571	Foreach_	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	574	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	575	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	576	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	576	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	580	Assignment	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	580	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	580	PlusEqual	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	581	DecrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	581	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	581	LessThan	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	581	LessThanNegotiation	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	581	LogicalAnd	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	581	LogicalAndAllSubExprNegation	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	581	LogicalAndNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	581	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	588	LogicalAnd	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	588	LogicalAndAllSubExprNegation	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	588	LogicalAndNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	588	LogicalAndSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	588	NotIdentical	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	588	TrueValue	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	589	DecrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	589	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	589	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	595	ReturnRemoval	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	596	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	596	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	596	Minus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	606	IfNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	607	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	607	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	610	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	616	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	624	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	629	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	629	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	629	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	629	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	629	Minus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	629	Minus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	629	Ternary	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	634	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	634	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	634	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	634	LogicalOrAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	634	LogicalOrNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	634	LogicalOrSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	637	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	637	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	642	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	642	For_	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	642	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	642	Minus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	643	GreaterThan	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	643	GreaterThanNegotiation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	643	GreaterThanOrEqualTo	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	643	GreaterThanOrEqualToNegotiation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	643	LogicalAnd	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	643	LogicalAndAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	643	LogicalAndNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	645	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	646	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	646	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	652	GreaterThanOrEqualTo	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	652	GreaterThanOrEqualToNegotiation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	652	LogicalAnd	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	652	LogicalAndAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	652	LogicalAndNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	652	LogicalAndSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	653	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	662	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	667	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	672	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	673	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	674	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	678	CastInt	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	678	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	678	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	678	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	678	Plus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	679	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	679	Minus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	679	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	691	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	697	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	699	IfNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	700	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	700	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	707	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	708	Foreach_	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	709	GreaterThan	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	709	GreaterThanNegotiation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	711	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	711	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	714	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	716	Continue_	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	721	IfNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	722	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	722	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	726	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	729	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	731	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	732	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	734	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	734	ReturnRemoval	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	738	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	738	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	738	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	738	Plus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	739	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	741	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	741	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	745	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	745	LogicalOr	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	745	LogicalOrAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	745	LogicalOrNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	746	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	748	LogicalAnd	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	748	LogicalAndAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	748	LogicalAndNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	748	LogicalAndSingleSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	749	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	750	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	750	IncrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	750	MBString	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	751	CastString	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	754	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	754	IncrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	754	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	754	Plus	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	754	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	757	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	772	DecrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	772	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	772	IncrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	772	IncrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	772	MBString	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	772	Plus	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	773	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	773	Identical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	773	LogicalOrAllSubExprNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	773	LogicalOrNegation	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	781	Coalesce	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	781	MBString	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	781	NotIdentical	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	784	FalseValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	784	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	796	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	796	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	814	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	814	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	819	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	819	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	830	TrueValue	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	833	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	837	LogicalNot	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	838	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	844	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	849	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	862	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	867	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	869	Identical	none	timeout	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	872	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberMatcher.php	874	DecrementInteger	none	escaped	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	875	DecrementInteger	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberMatcher.php	876	MethodCallRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/PhoneNumberUtil.php	1006	MBString	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/PhoneNumberUtil.php	1012	FalseValue	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/PhoneNumberUtil.php	1372	CastString	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/PhoneNumberUtil.php	1547	LogicalAndNegation	killed	timeout	stable	documented	README, How a run works: a mutant that loops; whether a test fails before one loops depends on their order
+src/PhoneNumberUtil.php	2148	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/PhoneNumberUtil.php	2148	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberUtil.php	2267	Identical	error	killed	changed	documented	README, Mutant states: a child that ends without a verdict is killed; changed in the second run: Infection
+src/PhoneNumberUtil.php	2836	Break_	killed	escaped	stable	documented	README, Warnings PHP gives while it compiles a mutant
+src/PhoneNumberUtil.php	2847	Break_	killed	escaped	stable	documented	README, Warnings PHP gives while it compiles a mutant
+src/PhoneNumberUtil.php	2864	Break_	killed	escaped	stable	documented	README, Warnings PHP gives while it compiles a mutant
+src/PhoneNumberUtil.php	385	MethodCallRemoval	killed	escaped	stable	documented	README, State shared by tests: a data provider fills the static value before a mutant is active
+src/PhoneNumberUtil.php	386	MethodCallRemoval	killed	escaped	stable	documented	README, State shared by tests: a data provider fills the static value before a mutant is active
+src/PhoneNumberUtil.php	387	MethodCallRemoval	killed	escaped	stable	documented	README, State shared by tests: a data provider fills the static value before a mutant is active
+src/PhoneNumberUtil.php	490	ProtectedVisibility	escaped	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/PhoneNumberUtil.php	490	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/PhoneNumberUtil.php	585	MethodCallRemoval	killed	escaped	stable	documented	README, State shared by tests: a data provider fills the static value before a mutant is active
+src/PhoneNumberUtil.php	938	GreaterThan	killed	escaped	changed	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced; changed in the second run: Infection
+src/PhoneNumberUtil.php	975	ReturnRemoval	none	killed	-	coverage	not in Infection's report: it skips mutants whose tests take longer than its 10 s limit
+src/RegexBasedMatcher.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/ShortNumberInfo.php	594	GreaterThan	killed	escaped	stable	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced
+src/ShortNumberInfo.php	83	ProtectedVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/ShortNumberInfo.php	83	ProtectedVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/ShortNumberInfo.php	91	UnwrapStrToUpper	killed	escaped	stable	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced
+src/geocoding/PhoneNumberOfflineGeocoder.php	98	ReturnRemoval	killed	escaped	stable	infection	the whole suite passes with this mutant in a plain PHPUnit run; cause in Infection not traced

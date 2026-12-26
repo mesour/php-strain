@@ -1,0 +1,701 @@
+file	line	mutator	infection	strain	repeat	class	note
+src/Cache/FileSystemCache.php	42	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/FileSystemCache.php	58	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/FileSystemCache.php	96	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/FileWatchingCache.php	41	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/FileWatchingCache.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/FileWatchingCache.php	85	Concat	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Cache/FileWatchingCache.php	85	ConcatOperandRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Cache/FileWatchingCache.php	90	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/KeySanitizerCache.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/KeySanitizerCache.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/KeySanitizerCache.php	37	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/RuntimeCache.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/RuntimeCache.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/RuntimeCache.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Cache/TypeFilesWatcher.php	137	ReturnRemoval	error	killed	changed	documented	endless recursion that ends at the time limit or out of memory, whichever comes first (three more php-strain runs: timeout); changed in the second run: php-strain
+src/Compiler/Library/NewAttributeNode.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Library/TypeAcceptNode.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/AnonymousClassNode.php	121	NotIdentical	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/AnonymousClassNode.php	122	ConcatOperandRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/AnonymousClassNode.php	93	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ArrayKeyAccessNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ArrayKeyAccessNode.php	24	ConcatOperandRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/ArrayNode.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/AssignNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/CallNode.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/CastNode.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ClassConstantNode.php	15	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ClassNameNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/CloneNode.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ClosureNode.php	39	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/DifferentNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/EqualsNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ForEachNode.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/FunctionCallNode.php	20	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/FunctionNameNode.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/FunctionNameNode.php	28	Concat	error	killed	changed	documented	README, Mutant states: a child that ends without a verdict is killed; changed in the second run: Infection
+src/Compiler/Native/FunctionNameNode.php	28	ConcatOperandRemoval	error	killed	changed	documented	README, Mutant states: a child that ends without a verdict is killed; changed in the second run: Infection
+src/Compiler/Native/GreaterOrEqualsToNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/GreaterThanNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/IfNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/InstanceOfNode.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/LessOrEqualsToNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/LessThanNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/LogicalAndNode.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/LogicalAndNode.php	33	NotIdentical	error	killed	changed	documented	README, Mutant states: a child that ends without a verdict is killed; changed in the second run: Infection
+src/Compiler/Native/LogicalOrNode.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/LogicalOrNode.php	33	NotIdentical	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/MatchNode.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/MethodCallNode.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/MethodNode.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/MethodNode.php	37	NotIdentical	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/MethodNode.php	38	Coalesce	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/NegateNode.php	15	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/NewClassNode.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ParameterDeclarationNode.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/PhpFileNode.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/PropertyDeclarationNode.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/PropertyNode.php	15	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ReturnNode.php	15	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ReturnNode.php	17	ConcatOperandRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/ReturnNode.php	17	Ternary	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/ShortClosureNode.php	34	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/StatementNode.php	15	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/StaticAccessNode.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/StaticMethodCallNode.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/TernaryNode.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ThrowNode.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ValueNode.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/ValueNode.php	35	Concat	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/ValueNode.php	35	ConcatOperandRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/ValueNode.php	35	ConcatOperandRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/ValueNode.php	38	NotIdentical	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Compiler/Native/VariableAccessNode.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/VariableNode.php	15	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/WrapNode.php	15	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Compiler/Native/YieldNode.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Attributes.php	112	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Attributes.php	96	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/FunctionsContainer.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/FunctionsContainer.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Methods.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Methods.php	58	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Parameters.php	100	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Parameters.php	84	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Properties.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Properties.php	57	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/CompiledClassDefinitionRepository.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/CompiledFunctionDefinitionRepository.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/CompiledFunctionDefinitionRepository.php	41	Concat	error	killed	changed	documented	README, Mutant states: a child that ends without a verdict is killed; changed in the second run: Infection
+src/Definition/Repository/Cache/CompiledFunctionDefinitionRepository.php	41	ConcatOperandRemoval	error	killed	changed	documented	README, Mutant states: a child that ends without a verdict is killed; changed in the second run: Infection
+src/Definition/Repository/Cache/Compiler/AttributesCompiler.php	19	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Definition/Repository/Cache/Compiler/AttributesCompiler.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/Compiler/AttributesCompiler.php	36	Foreach_	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Definition/Repository/Cache/Compiler/AttributesCompiler.php	36	Foreach_	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Definition/Repository/Cache/Compiler/ClassDefinitionCompiler.php	34	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Definition/Repository/Cache/Compiler/ClassDefinitionCompiler.php	34	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/Compiler/FunctionDefinitionCompiler.php	31	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Definition/Repository/Cache/Compiler/FunctionDefinitionCompiler.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/Compiler/MethodDefinitionCompiler.php	30	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Definition/Repository/Cache/Compiler/MethodDefinitionCompiler.php	30	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/Compiler/ParameterDefinitionCompiler.php	21	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Definition/Repository/Cache/Compiler/ParameterDefinitionCompiler.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/Compiler/PropertyDefinitionCompiler.php	19	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Definition/Repository/Cache/Compiler/PropertyDefinitionCompiler.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/InMemoryClassDefinitionRepository.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Cache/InMemoryFunctionDefinitionRepository.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Reflection/ReflectionAttributesRepository.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Reflection/ReflectionAttributesRepository.php	40	LogicalOr	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Definition/Repository/Reflection/ReflectionAttributesRepository.php	77	IfNegation	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Definition/Repository/Reflection/ReflectionAttributesRepository.php	82	LogicalOrAllSubExprNegation	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Definition/Repository/Reflection/ReflectionAttributesRepository.php	83	NotIdentical	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Definition/Repository/Reflection/ReflectionClassDefinitionRepository.php	71	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Definition/Repository/Reflection/ReflectionFunctionDefinitionRepository.php	42	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/ArgumentsMapperError.php	46	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/ArgumentsMapperError.php	51	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/ArgumentsMapperError.php	56	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/ConvertKeysToCamelCase.php	20	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/ConvertKeysToSnakeCase.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/MapArrayToList.php	80	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/MapKeysToCamelCase.php	64	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/MapKeysToSnakeCase.php	62	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/RestrictKeysToCamelCase.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/RestrictKeysToKebabCase.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/RestrictKeysToPascalCase.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Configurator/RestrictKeysToSnakeCase.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Arguments.php	100	LogicalAndNegation	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Mapper/Object/Arguments.php	100	LogicalAndSingleSubExprNegation	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Mapper/Object/Arguments.php	111	UnwrapArrayFilter	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Mapper/Object/Arguments.php	113	NotIdentical	error	killed	changed	documented	README, Mutant states: a child that ends without a verdict is killed; changed in the second run: Infection
+src/Mapper/Object/Arguments.php	116	Identical	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Mapper/Object/Arguments.php	147	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Arguments.php	155	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Arguments.php	94	IncrementInteger	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Mapper/Object/Exception/CannotFindObjectBuilder.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Exception/CannotFindObjectBuilder.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Exception/CannotParseToDateTime.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Exception/CannotParseToDateTime.php	40	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Exception/CannotParseToDateTime.php	45	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Factory/CircularDependencyDetectorObjectBuilderFactory.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Factory/ConstructorObjectBuilderFactory.php	53	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Factory/InMemoryObjectBuilderFactory.php	20	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Factory/ReflectionObjectBuilderFactory.php	13	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Factory/SortingObjectBuilderFactory.php	41	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/Factory/StrictTypesObjectBuilderFactory.php	20	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/FunctionObjectBuilder.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/FunctionObjectBuilder.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/FunctionObjectBuilder.php	61	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/MethodArguments.php	42	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/MethodObjectBuilder.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/MethodObjectBuilder.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/MethodObjectBuilder.php	39	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/NativeConstructorObjectBuilder.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/NativeConstructorObjectBuilder.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/NativeConstructorObjectBuilder.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/NativeEnumObjectBuilder.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/NativeEnumObjectBuilder.php	40	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/NativeEnumObjectBuilder.php	46	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/ReflectionObjectBuilder.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/ReflectionObjectBuilder.php	37	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Object/ReflectionObjectBuilder.php	58	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/Exception/InvalidJson.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/Exception/InvalidYaml.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/Exception/SourceNotIterable.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/FileSource.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/JsonSource.php	51	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/Modifier/CamelCaseKeys.php	62	Continue_	uncovered	none	-	coverage	in the report of one tool only
+src/Mapper/Source/Modifier/CamelCaseKeys.php	76	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/Modifier/PathMapping.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/Source.php	88	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Source/YamlSource.php	58	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/ArrayNodeBuilder.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/HttpRequestNodeBuilder.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/InterfaceNodeBuilder.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/KeyConverterNodeBuilder.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/ListNodeBuilder.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/MixedNodeBuilder.php	16	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/NullNodeBuilder.php	16	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/ObjectNodeBuilder.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/ScalarNodeBuilder.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/ShapedArrayNodeBuilder.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/TypeNodeBuilder.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/UndefinedObjectNodeBuilder.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/UnionNodeBuilder.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Builder/ValueConverterNodeBuilder.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/CannotResolveTypeFromUnion.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/CannotResolveTypeFromUnion.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/HttpRequestKeyCollision.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/HttpRequestKeyCollision.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/HttpRequestKeyCollision.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/InvalidArrayKey.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/InvalidArrayKey.php	36	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/InvalidArrayKey.php	41	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/InvalidListKey.php	30	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/InvalidListKey.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/InvalidListKey.php	40	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/InvalidNodeValue.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/InvalidNodeValue.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/KeysCollision.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/KeysCollision.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/KeysCollision.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/MissingNodeValue.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/MissingNodeValue.php	34	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/SourceIsEmptyArray.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/SourceIsEmptyArray.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/SourceIsEmptyList.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/SourceIsEmptyList.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/SourceIsNotNull.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/SourceIsNotNull.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/SourceMustBeIterable.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/SourceMustBeIterable.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/TooManyResolvedTypesFromUnion.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/UnexpectedKeyInSource.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Exception/UnexpectedKeyInSource.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/Formatter/AggregateMessageFormatter.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/Formatter/CallbackMessageFormatter.php	44	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/Formatter/LocaleMessageFormatter.php	15	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/Formatter/MessageMapFormatter.php	73	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/Formatter/TranslationMessageFormatter.php	84	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/MessageBuilder.php	140	NewObject	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Mapper/Tree/Message/MessageBuilder.php	140	NewObject	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Mapper/Tree/Message/MessageBuilder.php	169	NewObject	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Mapper/Tree/Message/MessageBuilder.php	169	NewObject	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Mapper/Tree/Message/Messages.php	105	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/Messages.php	97	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/NodeMessage.php	143	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/Tree/Message/NodeMessage.php	80	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/TypeArgumentsMapper.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/TypeTreeMapper.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/TypeTreeMapperError.php	47	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/TypeTreeMapperError.php	52	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Mapper/TypeTreeMapperError.php	57	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/MapperBuilder.php	811	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/MapperBuilder.php	811	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/ArrayNormalizer.php	30	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Configurator/IgnoreOnNormalization.php	57	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Configurator/IgnoreOnNormalization.php	88	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Configurator/NormalizeDateTimeFormat.php	77	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Configurator/NormalizeKeysToCamelCase.php	69	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Configurator/NormalizeKeysToKebabCase.php	70	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Configurator/NormalizeKeysToPascalCase.php	68	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Configurator/NormalizeKeysToSnakeCase.php	69	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Configurator/NormalizeToSingleValue.php	91	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/JsonNormalizer.php	113	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/StreamNormalizer.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/CompiledTransformer.php	61	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TransformerDefinition.php	70	LogicalAnd	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinition.php	70	LogicalAndNegation	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinition.php	70	LogicalNot	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinition.php	96	TrueValue	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinitionBuilder.php	113	MatchArmRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinitionBuilder.php	113	MatchArmRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinitionBuilder.php	113	MatchArmRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinitionBuilder.php	125	InstanceOf_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinitionBuilder.php	129	InstanceOf_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerDefinitionBuilder.php	76	InstanceOf_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TransformerRootNode.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TransformerRootNode.php	60	ArrayItemRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TypeFormatter/ClassFormatter.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/ClassFormatter.php	44	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/ClassFormatter.php	49	ReturnRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TypeFormatter/DateTimeFormatter.php	16	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/DateTimeFormatter.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/DateTimeZoneFormatter.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/DateTimeZoneFormatter.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/EnumFormatter.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/EnumFormatter.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/InterfaceFormatter.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/InterfaceFormatter.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/MixedFormatter.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/MixedFormatter.php	39	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/MixedFormatter.php	42	ReturnRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Normalizer/Transformer/Compiler/TypeFormatter/NullFormatter.php	16	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/NullFormatter.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/RegisteredTransformersFormatter.php	36	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/RegisteredTransformersFormatter.php	47	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/RegisteredTransformersFormatter.php	64	SpreadOneItem	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Normalizer/Transformer/Compiler/TypeFormatter/RegisteredTransformersFormatter.php	64	SpreadOneItem	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/RegisteredTransformersFormatter.php	83	SpreadOneItem	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Normalizer/Transformer/Compiler/TypeFormatter/RegisteredTransformersFormatter.php	83	SpreadOneItem	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/ScalarFormatter.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/ScalarFormatter.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/ShapedArrayFormatter.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/ShapedArrayFormatter.php	36	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/ShapedListFormatter.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/ShapedListFormatter.php	36	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/StdClassFormatter.php	20	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/StdClassFormatter.php	61	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/TraversableFormatter.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/TraversableFormatter.php	58	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/UnionFormatter.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/UnionFormatter.php	36	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/UnitEnumFormatter.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/UnitEnumFormatter.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/UnsureTypeFormatter.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/Compiler/TypeFormatter/UnsureTypeFormatter.php	39	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Normalizer/Transformer/RecursiveTransformer.php	41	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/CachedParser.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Factory/Specifications/AliasSpecification.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Factory/Specifications/ClassContextSpecification.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Factory/Specifications/ObjectSpecification.php	20	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/NativeLexer.php	64	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/SpecificationsLexer.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ArrayToken.php	264	LogicalAndAllSubExprNegation	none	killed	-	coverage	in the report of one tool only
+src/Type/Parser/Lexer/Token/ArrayToken.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ArrayToken.php	73	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/CallableToken.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/CallableToken.php	67	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ClassNameToken.php	59	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ClassNameToken.php	91	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ClassStringToken.php	20	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ClassStringToken.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ClosingBracketToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ClosingCurlyBracketToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ClosingParenthesisToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ClosingSquareBracketToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ColonToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/CommaToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/DoubleColonToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/EnumNameToken.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/EnumNameToken.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/FloatValueToken.php	16	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/FloatValueToken.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/IntegerToken.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/IntegerToken.php	74	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/IntegerValueToken.php	16	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/IntegerValueToken.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/IntersectionToken.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/IntersectionToken.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/KeyOfToken.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/KeyOfToken.php	60	LogicalOr	none	killed	-	coverage	in the report of one tool only
+src/Type/Parser/Lexer/Token/KeyOfToken.php	86	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/NullableToken.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/NullableToken.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ObjectToken.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ObjectToken.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/OpeningBracketToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/OpeningCurlyBracketToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/OpeningParenthesisToken.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/OpeningParenthesisToken.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/OpeningSquareBracketToken.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/OpeningSquareBracketToken.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/StringValueToken.php	17	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/StringValueToken.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/TripleDotsToken.php	14	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/TypeToken.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/TypeToken.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/UnionToken.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/UnionToken.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/VacantToken.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/VacantToken.php	36	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ValueOfToken.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/Lexer/Token/ValueOfToken.php	62	LogicalOr	none	killed	-	coverage	in the report of one tool only
+src/Type/Parser/Lexer/Token/ValueOfToken.php	82	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/LexingParser.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/UnresolvableTypeFinderParser.php	25	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Parser/VacantTypeAssignerParser.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	101	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	118	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	140	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	152	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	159	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	164	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	175	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	186	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	199	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayKeyType.php	45	ArrayItemRemoval	killed	none	-	coverage	in the report of one tool only
+src/Type/Types/ArrayKeyType.php	50	ArrayItemRemoval	killed	none	-	coverage	in the report of one tool only
+src/Type/Types/ArrayKeyType.php	55	ArrayItemRemoval	killed	none	-	coverage	in the report of one tool only
+src/Type/Types/ArrayKeyType.php	86	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	105	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	110	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	115	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	120	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	128	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	133	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	146	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	37	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	53	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	76	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ArrayType.php	94	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/BooleanValueType.php	27	TrueValue	killed	none	-	coverage	in the report of one tool only
+src/Type/Types/BooleanValueType.php	32	FalseValue	killed	none	-	coverage	in the report of one tool only
+src/Type/Types/BooleanValueType.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/BooleanValueType.php	40	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/BooleanValueType.php	45	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/BooleanValueType.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/BooleanValueType.php	55	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/BooleanValueType.php	63	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/BooleanValueType.php	68	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/BooleanValueType.php	73	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/CallableType.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/CallableType.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/CallableType.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/CallableType.php	75	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/CallableType.php	80	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/CallableType.php	88	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/CallableType.php	93	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/CallableType.php	98	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	129	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	141	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	163	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	168	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	173	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	178	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	73	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ClassStringType.php	77	Identical	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Type/Types/ClassStringType.php	78	Concat	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Type/Types/ClassStringType.php	78	ConcatOperandRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Type/Types/ClassStringType.php	78	ReturnRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Type/Types/ClassStringType.php	83	Foreach_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Type/Types/ClassStringType.php	84	InstanceOf_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Type/Types/ClassStringType.php	96	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/EnumType.php	107	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/EnumType.php	112	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/EnumType.php	117	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/EnumType.php	141	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/EnumType.php	158	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/EnumType.php	163	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/EnumType.php	89	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/FloatValueType.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/FloatValueType.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/FloatValueType.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/FloatValueType.php	36	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/FloatValueType.php	41	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/FloatValueType.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/FloatValueType.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/FloatValueType.php	59	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/GenericType.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/GenericType.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/GenericType.php	34	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/GenericType.php	39	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/GenericType.php	61	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/GenericType.php	66	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/GenericType.php	71	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerRangeType.php	111	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerRangeType.php	116	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerRangeType.php	40	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerRangeType.php	47	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerRangeType.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerRangeType.php	87	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerRangeType.php	92	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerValueType.php	21	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerValueType.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerValueType.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerValueType.php	36	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerValueType.php	41	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerValueType.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerValueType.php	54	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntegerValueType.php	62	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	37	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	42	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	47	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	64	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	79	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	84	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	92	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/InterfaceType.php	97	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	104	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	109	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	117	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	122	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	131	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	61	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	69	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	88	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IntersectionType.php	93	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	107	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	112	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	117	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	122	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	130	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	135	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	148	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	55	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	81	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/IterableType.php	96	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	100	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	105	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	110	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	115	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	120	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	125	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	132	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	69	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ListType.php	91	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/MixedType.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/MixedType.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/MixedType.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/MixedType.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/MixedType.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/MixedType.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeBooleanType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeBooleanType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeBooleanType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeBooleanType.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeBooleanType.php	48	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeBooleanType.php	55	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeBooleanType.php	60	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	100	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	30	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	35	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	40	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	45	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	67	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	82	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	87	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeClassType.php	95	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeFloatType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeFloatType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeFloatType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeFloatType.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeFloatType.php	48	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeFloatType.php	55	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeFloatType.php	60	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeIntegerType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeIntegerType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeIntegerType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeIntegerType.php	47	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeIntegerType.php	52	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeIntegerType.php	59	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeIntegerType.php	64	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeStringType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeStringType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeStringType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeStringType.php	47	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeStringType.php	52	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeStringType.php	59	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NativeStringType.php	64	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NegativeIntegerType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NegativeIntegerType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NegativeIntegerType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NegativeIntegerType.php	48	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NegativeIntegerType.php	53	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NegativeIntegerType.php	60	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NegativeIntegerType.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	106	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	111	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	116	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	121	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	129	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	134	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	147	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	31	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	51	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	77	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyArrayType.php	95	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	108	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	113	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	118	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	123	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	128	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	133	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	140	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	53	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	74	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyListType.php	99	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyStringType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyStringType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyStringType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyStringType.php	48	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyStringType.php	53	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyStringType.php	60	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonEmptyStringType.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonNegativeIntegerType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonNegativeIntegerType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonNegativeIntegerType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonNegativeIntegerType.php	48	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonNegativeIntegerType.php	53	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonNegativeIntegerType.php	60	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonNegativeIntegerType.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonPositiveIntegerType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonPositiveIntegerType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonPositiveIntegerType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonPositiveIntegerType.php	48	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonPositiveIntegerType.php	53	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonPositiveIntegerType.php	60	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NonPositiveIntegerType.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NullType.php	18	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NullType.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NullType.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NullType.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NullType.php	43	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NullType.php	48	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NumericStringType.php	23	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NumericStringType.php	28	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NumericStringType.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NumericStringType.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NumericStringType.php	55	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NumericStringType.php	62	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/NumericStringType.php	67	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/PositiveIntegerType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/PositiveIntegerType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/PositiveIntegerType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/PositiveIntegerType.php	48	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/PositiveIntegerType.php	53	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/PositiveIntegerType.php	60	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/PositiveIntegerType.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ScalarConcreteType.php	22	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ScalarConcreteType.php	27	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ScalarConcreteType.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ScalarConcreteType.php	42	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ScalarConcreteType.php	47	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ScalarConcreteType.php	52	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ScalarConcreteType.php	62	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	107	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	111	SpreadOneItem	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/ShapedArrayType.php	111	SpreadOneItem	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	149	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	202	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	219	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	230	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	247	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	252	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	283	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedArrayType.php	84	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	111	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	116	SpreadOneItem	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/ShapedListType.php	116	SpreadOneItem	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	148	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	200	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	217	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	228	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	245	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	250	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	284	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/ShapedListType.php	86	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	29	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	31	MatchArmRemoval	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	31	MatchArmRemoval	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	31	MatchArmRemoval	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	31	MatchArmRemoval	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	31	MatchArmRemoval	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	31	MatchArmRemoval	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	31	MatchArmRemoval	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	31	MatchArmRemoval	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	34	Concat	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	34	Concat	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	34	Concat	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	34	Concat	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	34	ConcatOperandRemoval	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	34	ConcatOperandRemoval	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	34	ConcatOperandRemoval	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	34	ConcatOperandRemoval	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Type/Types/StringValueType.php	45	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	55	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	60	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	70	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	75	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	83	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/StringValueType.php	88	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UndefinedObjectType.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UndefinedObjectType.php	24	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UndefinedObjectType.php	29	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UndefinedObjectType.php	39	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UndefinedObjectType.php	44	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UndefinedObjectType.php	49	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	108	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	122	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	127	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	132	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	137	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	158	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	171	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	76	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	86	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnionType.php	97	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnresolvableType.php	186	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnresolvableType.php	191	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnresolvableType.php	196	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnresolvableType.php	201	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnresolvableType.php	206	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnresolvableType.php	226	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Type/Types/UnresolvableType.php	231	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Utility/String/StringCutter.php	26	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/String/StringCutter.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Utility/String/StringFormatter.php	60	Foreach_	none	uncovered	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/String/StringFormatter.php	60	Foreach_	uncovered	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	52	IfNegation	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	52	IfNegation	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	56	Concat	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	56	Concat	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	56	Concat	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	56	Concat	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	56	ConcatOperandRemoval	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	56	ConcatOperandRemoval	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	56	ConcatOperandRemoval	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/Utility/ValueDumper.php	56	ConcatOperandRemoval	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired

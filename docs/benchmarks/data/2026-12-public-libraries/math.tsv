@@ -1,0 +1,89 @@
+file	line	mutator	infection	strain	repeat	class	note
+src/BigDecimal.php	1059	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	1071	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	1077	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	1086	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	1106	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	1112	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	1121	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	186	NotIdentical	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/BigDecimal.php	186	OneZeroFloat	uncovered	killed	stable	coverage	README, Coverage metadata is not used
+src/BigDecimal.php	861	LessThanNegotiation	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigDecimal.php	919	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	925	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigDecimal.php	930	InstanceOf_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigDecimal.php	934	InstanceOf_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigDecimal.php	937	ReturnRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigDecimal.php	943	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1080	LessThanNegotiation	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigInteger.php	1100	LessThanNegotiation	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigInteger.php	1201	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1206	InstanceOf_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigInteger.php	1207	ReturnRemoval	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigInteger.php	1213	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1219	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1225	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1231	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1237	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1243	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1255	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1354	PublicVisibility	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/BigInteger.php	1354	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	1368	IfNegation	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/BigInteger.php	1368	IfNegation	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/BigInteger.php	1369	IfNegation	killed	none	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/BigInteger.php	1369	IfNegation	none	killed	-	coverage	both tools have a mutant here, but their diffs were not paired
+src/BigInteger.php	1403	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigInteger.php	331	Identical	killed	escaped	stable	documented	README, State shared by tests: a data provider fills the static value before a mutant is active
+src/BigInteger.php	348	Identical	killed	escaped	stable	documented	README, State shared by tests: a data provider fills the static value before a mutant is active
+src/BigInteger.php	997	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigNumber.php	610	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigNumber.php	841	Throw_	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/BigRational.php	367	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	373	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	387	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	393	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	403	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	415	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	421	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	443	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	449	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/BigRational.php	480	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	26	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	32	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	44	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	56	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	65	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	85	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/BcMathCalculator.php	94	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	101	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	107	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	113	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	119	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	125	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	131	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	137	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	143	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	149	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	155	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	44	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	50	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	56	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	62	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	68	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	83	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/GmpCalculator.php	89	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	138	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	144	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	150	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	204	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	232	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	265	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	56	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	88	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/Calculator/NativeCalculator.php	94	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Internal/CalculatorRegistry.php	64	IfNegation	uncovered	escaped	stable	coverage	README, Coverage metadata is not used
+src/Internal/CalculatorRegistry.php	65	ReturnRemoval	uncovered	escaped	stable	coverage	README, Coverage metadata is not used

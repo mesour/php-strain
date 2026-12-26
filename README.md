@@ -12,8 +12,9 @@ It runs a mutant differently from Infection:
   to record which tests reach which mutant and how long they take. Then it builds the suite in one process, warms it
   up and forks that process once per mutant, with only that mutant switched on, running only the tests that reach it.
 
-The mutants, the scores and the JSON report follow Infection's definitions. Agreement of the states with Infection
-was measured on one module of one project only (see Performance). Some mutants are not run at all (see
+The mutants, the scores and the JSON report follow Infection's definitions. On seven public libraries, 98.9 % of the
+14,634 mutants both tools have got the same state (94.2 % to 99.8 % per library); every difference is listed in
+[docs/benchmarks/2026-12-public-libraries.md](docs/benchmarks/2026-12-public-libraries.md). Some mutants are not run at all (see
 Unsupported mutants), and Known limitations lists where the results can differ.
 
 ## Status
@@ -392,6 +393,8 @@ December 2026 against Infection 0.35.16 with the same `@default` mutators. The m
 Docker during the measurement. Infection ran in the most favourable of the set-ups tried (the differences between
 them were within noise): PCOV for its initial coverage run only, and no Xdebug. php-strain's times include
 compiling with a cold cache; Infection's include its initial coverage run. Nothing is claimed about other projects.
+**These times are from before every escaped mutant was decided again without the warm-up** (see How a run works), which
+makes a run longer: on public libraries single runs took up to two thirds longer. They have not been measured again.
 No whole-run memory or CPU totals were measured for either tool. The full report, in Czech, is
 [docs/benchmarks/2026-12-private-project.md](docs/benchmarks/2026-12-private-project.md).
 
@@ -751,9 +754,14 @@ exit code 2. Some cases where this matters:
   mutants as `killed` that Infection reports as `escaped` or `uncovered`.
 - **State shared by tests.** A mutant that escaped is decided again without the warm-up (see How a run works), but it can
   still be `escaped` where Infection says `killed`: when only a test that the recording did not see running it detects
-  it (looked for only in the class of a mutant's single recorded test), when its tests need another class's test that they do not declare, or when a data provider or the
-  bootstrap filled the static cache already, before any mutant is active. In the last case an isolated test's own
-  process does not help: what is reached outside of tests is not recorded for it (see the next items).
+  it (looked for only in the class of a mutant's single recorded test), when its tests need another class's test that
+  they do not declare, or when a data provider or the bootstrap filled the static cache already, before any mutant is
+  active. An example of the last: a provider calls `Zero::get()`, which keeps its result in a static variable, so a
+  mutant in the code that computes it never runs in a test. An isolated test's own process does not help there: what is
+  reached outside of tests is not recorded for it (see Code outside of tests).
+- **Warnings PHP gives while it compiles a mutant.** php-strain compiles a file once, with all its mutants, before any
+  test runs. A mutant whose only effect is such a warning (`break` → `continue` inside a `switch`) is `escaped`, where
+  Infection, which compiles it during the tests, reports `killed`.
 - **Orders that need a test run history** (`defects`, `duration`) follow PHPUnit's first run without a history. A
   project with a recorded history gets another order from PHPUnit itself.
 - **Children end without PHP's shutdown.** A child ends right after its verdict, so destructors of objects that

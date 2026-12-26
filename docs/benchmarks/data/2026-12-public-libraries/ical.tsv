@@ -1,0 +1,9 @@
+file	line	mutator	infection	strain	repeat	class	note
+src/Domain/Collection/EventsArray.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Domain/Collection/EventsArray.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Domain/Collection/EventsGenerator.php	33	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Domain/Collection/EventsGenerator.php	38	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Domain/Entity/TimeZone.php	46	Ternary	error	killed	stable	documented	README, Mutant states: a child that ends without a verdict is killed
+src/Domain/ValueObject/Date.php	19	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Presentation/Component.php	66	PublicVisibility	none	unsupported	-	coverage	unsupported in php-strain, and no mutant of Infection paired with it
+src/Presentation/ContentLine.php	30	GreaterThanNegotiation	timeout	killed	changed	infection	a loop that ends at the time limit or out of memory, whichever comes first; changed in the second run: Infection

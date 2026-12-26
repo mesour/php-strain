@@ -25,6 +25,7 @@ and compares their results mutant by mutant. Results for a private project (call
 - `fallback-run.sh <project copy> <infection.json5> <threads> <out dir> strain|steps|phases [options…]` – one
   php-strain run in a fresh container with its CPU time and memory, by step; `rusage.php` is its timing wrapper,
   `same-states.php` and `fallback-plan.php` read its outputs. See "Measuring the fallback run".
+- `public/` – the comparison of states on pinned public libraries, see `public/README.md`.
 
 ## Comparing two php-strain runs
 
