@@ -8,6 +8,7 @@ the same state.** Every difference has a class and a note in
 ## Conditions
 
 - php-strain at commit `4120867`, Infection 0.35.16 (phar), PHP 8.4 with PCOV (used by Infection's initial run only).
+  A later run at `16c1f24` gave every mutant of every library the same state.
 - Apple M4, Docker Desktop with 10 CPUs and 9.7 GiB, shared with other containers. So each tool had 4 processes and a
   container limited to 3500 MB, without network. Infection's main process had `memory_limit=3000M`; the tests had 512M.
 - Infection's side is from the first run; php-strain ran again after the bugs below were fixed. Then both ran once more
