@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: bench/public/verify.sh [--repeat] <work dir> <name>
 #
-# Runs Infection and php-strain once on a library prepared by prepare.sh, with 9 processes each, one after the other,
+# Runs Infection and php-strain once on a library prepared by prepare.sh, with 4 processes each (see VERIFY_THREADS),
+# one after the other,
 # and compares their reports with bench/compare.php. No times are reported: this is about the mutants' states.
 # Every tool runs in a new container without network, on a copy of the library that is thrown away with it.
 #
@@ -12,6 +13,10 @@
 # Environment:
 #   TOOLS           "infection strain" (default) or one of them; with strain alone, Infection's stored report is used
 #   VERIFY_TIMEOUT  seconds after which a tool is stopped (default 7200)
+#   VERIFY_THREADS  processes of each tool (default 4). A mutant that loops can take the whole memory_limit of 512M, in
+#                   every process at once: with more of them, raise VERIFY_MEMORY too
+#   VERIFY_MEMORY   memory of a tool's container (default 3500m), so that a run cannot starve the other containers
+#   VERIFY_STRAIN_ARGS  more php-strain options, e.g. --check-warm
 #   VERIFY_FILTER   comma-separated paths, given to both tools as --filter (default: every source file)
 #   VERIFY_OUT      where the results go (default <work dir>/results/<name>)
 #
@@ -33,6 +38,7 @@ library="$work/libraries/$name"
 tools="${TOOLS:-infection strain}"
 limit="${VERIFY_TIMEOUT:-7200}"
 filter="${VERIFY_FILTER:-}"
+threads="${VERIFY_THREADS:-4}"
 out="${VERIFY_OUT:-$work/results/$name}"
 
 for tool in $tools; do
@@ -73,16 +79,18 @@ container="strain-verify-$name-$$"
 trap 'docker rm -f "$container" > /dev/null 2>&1 || true' EXIT
 trap 'exit 1' INT TERM
 
-inner='cp -a /library/. /project && cd /project || exit 1
+# Infection's own process gets more memory (libphonenumber's report did not fit in 1536M); the processes that run tests
+# keep the ini file's limit in both tools. /work is on disk: Infection's coverage of a large suite would fill the memory.
+inner='mkdir /work && cp -a /library/. /project && cd /project || exit 1
 filter=(); if [ -n "$FILTER" ]; then filter=("--filter=$FILTER"); fi
 if [ "$TOOL" = infection ]; then
-    timeout --kill-after=30 "$LIMIT" php /infection.phar --configuration=strain-bench.json5 --threads=9 --no-progress \
+    timeout --kill-after=30 "$LIMIT" php -d memory_limit=3000M /infection.phar --configuration=strain-bench.json5 --threads=$THREADS --no-progress \
         --no-interaction --logger-json=/out/infection.json --with-uncovered \
         --initial-tests-php-options="-d pcov.enabled=1" "${filter[@]}" > /out/infection.log 2>&1
     code=$?
 else
-    timeout --kill-after=30 "$LIMIT" php /strain/bin/strain --configuration=strain-bench.json5 --threads=9 \
-        --tmp-dir=/work/strain --log-json=/out/strain.json --no-progress --show-fallback "${filter[@]}" > /out/strain.log 2>&1
+    timeout --kill-after=30 "$LIMIT" php /strain/bin/strain --configuration=strain-bench.json5 --threads=$THREADS \
+        --tmp-dir=/work/strain --log-json=/out/strain.json --no-progress --show-fallback $STRAIN_ARGS "${filter[@]}" > /out/strain.log 2>&1
     code=$?
     cp /work/strain/cache/manifest.json /work/strain/fallback.json /out/ 2>/dev/null
 fi
@@ -91,13 +99,15 @@ echo "$code" > "/out/$TOOL.exit"'
 rm -f "$out/compare.txt" "$out/differences.tsv"
 failed=0
 for tool in $tools; do
+    echo "$threads" > "$out/$tool.threads"
     rm -f "$out/$tool.json" "$out/$tool.log" "$out/$tool.exit"
     if [ "$tool" = strain ]; then
         rm -f "$out/manifest.json" "$out/fallback.json"
         git -C "$repo" rev-parse HEAD > "$out/commit.txt"
     fi
-    docker run --rm --name "$container" --network none --tmpfs /work ${env[@]+"${env[@]}"} \
+    docker run --rm --name "$container" --network none --memory "${VERIFY_MEMORY:-3500m}" --memory-swap "${VERIFY_MEMORY:-3500m}" ${env[@]+"${env[@]}"} \
         -e TOOL="$tool" -e LIMIT="$limit" -e FILTER="$filter" \
+        -e THREADS="$threads" -e STRAIN_ARGS="${VERIFY_STRAIN_ARGS:-}" \
         -v "$library":/library:ro -v "$repo":/strain:ro -v "$work/infection.phar":/infection.phar:ro -v "$out":/out \
         "$image" bash -c "$inner" || true
     code="$(cat "$out/$tool.exit" 2>/dev/null || echo none)"
