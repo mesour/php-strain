@@ -394,7 +394,7 @@ Docker during the measurement. Infection ran in the most favourable of the set-u
 them were within noise): PCOV for its initial coverage run only, and no Xdebug. php-strain's times include
 compiling with a cold cache; Infection's include its initial coverage run. Nothing is claimed about other projects.
 **These times are from before every escaped mutant was decided again without the warm-up** (see How a run works), which
-makes a run longer: on public libraries single runs took up to two thirds longer. They have not been measured again.
+makes a run longer. By how much against these times is not known: they have not been measured again.
 No whole-run memory or CPU totals were measured for either tool. The full report, in Czech, is
 [docs/benchmarks/2026-12-private-project.md](docs/benchmarks/2026-12-private-project.md).
 

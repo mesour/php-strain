@@ -103,16 +103,22 @@ final class MutationPlan
      * for the first test that needs it only, though any later test of the class may be the one that detects a mutant there.
      * Code recorded for several tests runs for each test that needs it.
      *
+     * Tests this process did not build are left out (a data provider can name a data set differently in each process), and
+     * so is a mutant whose class takes the whole limit already: with no mutant active it would not end in time either, so
+     * nothing it gives could count.
+     *
      * @param list<array<string, mixed>> $toRun mutants of build()'s toRun
      * @param array<string, mixed> $recording recording.json
+     * @param array<string, list<string>> $built class => test ids of this process's suite (PhpUnitAdapter::build())
      * @return list<array<string, mixed>>
      */
-    public static function withWholeClasses(array $toRun, array $recording, float $maxTimeout): array
+    public static function withWholeClasses(array $toRun, array $recording, float $maxTimeout, array $built): array
     {
+        $known = array_fill_keys(array_merge([], ...array_values($built)), true);
         $index = self::index($recording);
         $testsOf = [];
         foreach ($recording['tests'] ?? [] as $testId => $test) {
-            if (!isset($test['fallback'])) {
+            if (!isset($test['fallback']) && isset($known[(string) $testId])) {
                 $testsOf[(string) ($test['class'] ?? '')][] = (string) $testId;
             }
         }
@@ -127,7 +133,9 @@ final class MutationPlan
             $classes = array_column($mutant['classes'], 'class');
             sort($classes);
             $group = $groups[implode("\n", $classes)] ??= self::group(array_merge([], ...array_map(static fn (string $class): array => $testsOf[$class] ?? [], $classes)), $index, $recording);
-            if (self::countTests($group['classes']) > self::countTests($mutant['classes'])) {
+            // group() adds the tests these depend on, built or not.
+            $unbuilt = array_diff_key(array_flip(array_merge([], ...array_column($group['classes'], 'tests'))), $known);
+            if ($unbuilt === [] && $group['ms'] / 1000 < $maxTimeout && self::countTests($group['classes']) > self::countTests($mutant['classes'])) {
                 $wider[] = ['classes' => $group['classes'], 'timeout' => self::timeout($group['ms'], $maxTimeout), 'recorded' => $group['ms'] / 1000] + $mutant;
             }
         }

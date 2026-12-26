@@ -401,13 +401,33 @@ final class MutationPlanTest extends TestCase
             'C::two' => $test('C', 100.0, ['depends' => ['C::one']]),
             'C::three' => $test('C', 100.0),
         ], 'classes' => []];
+        $built = ['A' => ['A::one', 'A::two', 'A::isolated'], 'B' => ['B::only'], 'C' => ['C::one', 'C::two', 'C::three']];
         $mutant = static fn (int $id, string $class, string ...$tests): array => ['id' => $id, 'timeout' => 1.5, 'recorded' => 0.1, 'classes' => [['class' => $class, 'tests' => $tests]]];
 
-        $wider = MutationPlan::withWholeClasses([$mutant(1, 'A', 'A::one'), $mutant(2, 'B', 'B::only'), $mutant(3, 'C', 'C::one', 'C::two'), $mutant(4, 'C', 'C::one', 'C::three')], $recording, 10.0);
+        $wider = MutationPlan::withWholeClasses([$mutant(1, 'A', 'A::one'), $mutant(2, 'B', 'B::only'), $mutant(3, 'C', 'C::one', 'C::two'), $mutant(4, 'C', 'C::one', 'C::three')], $recording, 10.0, $built);
 
         self::assertSame([1, 3], array_column($wider, 'id'), 'B has no more tests, and two tests run the code of the last mutant');
         self::assertSame([['class' => 'A', 'tests' => ['A::one', 'A::two']]], $wider[0]['classes']);
         self::assertEqualsWithDelta(0.4, $wider[0]['recorded'], 1e-9);
         self::assertEqualsWithDelta(3.0, $wider[0]['timeout'], 1e-9);
+    }
+
+    /** A data set can have another name in every process, and a class can take longer than any limit. */
+    public function testWholeClassesLeaveOutTestsNotBuiltAndClassesThatCannotEndInTime(): void
+    {
+        $test = static fn (float $ms, array $depends = []): array => ['class' => 'A', 'ms' => $ms, 'points' => [], 'probes' => [], 'depends' => $depends];
+        $recording = ['tests' => [
+            'A::one' => $test(100.0),
+            'A::two' => $test(300.0),
+            'A::random with data set "x1"' => $test(100.0),
+        ], 'classes' => []];
+        $mutants = [['id' => 1, 'timeout' => 1.5, 'recorded' => 0.1, 'classes' => [['class' => 'A', 'tests' => ['A::one']]]]];
+        $built = ['A' => ['A::one', 'A::two', 'A::random with data set "x2"']];
+
+        self::assertSame([['class' => 'A', 'tests' => ['A::one', 'A::two']]], MutationPlan::withWholeClasses($mutants, $recording, 10.0, $built)[0]['classes']);
+        self::assertSame([], MutationPlan::withWholeClasses($mutants, $recording, 0.4, $built), 'the tests alone take the whole limit');
+
+        $recording['tests']['A::two']['depends'] = ['A::random with data set "x1"'];
+        self::assertSame([], MutationPlan::withWholeClasses($mutants, $recording, 10.0, $built), 'a test needs one that is not there');
     }
 }

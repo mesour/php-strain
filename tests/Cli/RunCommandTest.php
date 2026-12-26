@@ -151,7 +151,8 @@ final class RunCommandTest extends TestCase
      * a process where no test ran before (Rates, killed by its only test). A test that passes only after another one, which
      * it does not declare, fails there with no mutant too, and decides nothing (Labels, whose mutant no test detects).
      * Code that runs and changes nothing any more is decided there too (Names), and so is code that runs once in a
-     * process, which the recording knows of its first test only while another test of the class detects it (Once).
+     * process, which the recording knows of its first test only while another test of the class detects it (Once). A test
+     * of that class whose data set has another name in every process cannot be run again, and is left out.
      */
     public function testMutantsHiddenByAStaticCacheAreDecidedInAColdProcess(): void
     {
@@ -1036,6 +1037,7 @@ auto_prepend_file=$prepend
 
             use Fixture\Names;
             use Fixture\Once;
+            use PHPUnit\Framework\Attributes\DataProvider;
             use PHPUnit\Framework\TestCase;
 
             final class OnceTest extends TestCase
@@ -1049,6 +1051,17 @@ auto_prepend_file=$prepend
                 public function testValue(): void
                 {
                     self::assertSame(3, Once::get());
+                }
+
+                public static function randomNames(): array
+                {
+                    return ['set ' . bin2hex(random_bytes(8)) => [1]];
+                }
+
+                #[DataProvider('randomNames')]
+                public function testRandomName(int $one): void
+                {
+                    self::assertSame(1, $one);
                 }
 
                 public function testName(): void

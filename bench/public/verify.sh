@@ -77,7 +77,7 @@ while IFS= read -r pair; do if [ -n "$pair" ]; then env+=(-e "$pair"); fi; done 
 
 container="strain-verify-$name-$$"
 trap 'docker rm -f "$container" > /dev/null 2>&1 || true' EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' INT TERM # at once: the containers run in the background, as bash waits for a foreground command first
 
 # Infection's own process gets more memory (libphonenumber's report did not fit in 1536M); the processes that run tests
 # keep the ini file's limit in both tools. /work is on disk: Infection's coverage of a large suite would fill the memory.
@@ -109,7 +109,8 @@ for tool in $tools; do
         -e TOOL="$tool" -e LIMIT="$limit" -e FILTER="$filter" \
         -e THREADS="$threads" -e STRAIN_ARGS="${VERIFY_STRAIN_ARGS:-}" \
         -v "$library":/library:ro -v "$repo":/strain:ro -v "$work/infection.phar":/infection.phar:ro -v "$out":/out \
-        "$image" bash -c "$inner" || true
+        "$image" bash -c "$inner" &
+    wait $! || true
     code="$(cat "$out/$tool.exit" 2>/dev/null || echo none)"
     case "$code" in
         0) echo "$name $tool: finished";;

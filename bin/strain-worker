@@ -384,7 +384,7 @@ try {
         $results = $readJson($cacheDir . '/results.json') ?? throw new \RuntimeException("Cannot read $cacheDir/results.json.");
         $states = (new ColdRun(
             static fn (array $toRun): array => $runner->run($toRun, static function (): void {}),
-            static fn (array $toRun): array => MutationPlan::withWholeClasses($toRun, $recording, (float) $timeout),
+            static fn (array $toRun): array => $toRun === [] ? [] : MutationPlan::withWholeClasses($toRun, $recording, (float) $timeout, $adapter->build()),
             max([0, ...array_column($manifest['mutants'], 'id')]) + 1,
         ))->decide(array_values(array_filter($plan['toRun'], static fn (array $mutant): bool => ($results[$mutant['id']] ?? null) === 'escaped' && $mutant['classes'] !== [])));
         $adapter->finish();

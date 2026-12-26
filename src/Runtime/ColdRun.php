@@ -33,7 +33,7 @@ final class ColdRun
 
     /**
      * @param list<array{id: int, timeout: float, classes: list<array{class: string, tests: list<string>}>}> $toRun
-     * @return array<int, string> id => state of the mutants whose state is not `escaped`
+     * @return array<int, string> id => state of the mutants `killed` or `timeout` there (an `error` is a lost verdict)
      */
     public function decide(array $toRun): array
     {
@@ -54,7 +54,7 @@ final class ColdRun
         }
         // Their fallback tests, in processes of their own, let them escape already.
         $mutants = array_map(static fn (array $mutant): array => ['fallback' => [], 'fallbackTimeouts' => [], 'fallbackRecorded' => []] + $mutant, $toRun);
-        $states = array_filter(($this->run)($mutants), static fn (string $state): bool => $state !== 'escaped');
+        $states = array_filter(($this->run)($mutants), static fn (string $state): bool => in_array($state, ['killed', 'timeout'], true));
 
         $selections = []; // the tests, serialized => [the id they run under with no mutant, …]
         $nulls = [];
