@@ -4,9 +4,12 @@
 declare(strict_types=1);
 
 // Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class] [--fallback-all] [--fallback=PATTERN]...
-//        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]
+//        strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm|--recheck] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]
 // record writes <cacheDir>/recording.json; mutate writes <cacheDir>/results.json with a state for every mutant, and
-// before it <cacheDir>/fallback-mutants.json, the ids of the mutants a fallback run decided (ascending).
+// before it <cacheDir>/fallback-mutants.json, the ids of the mutants a fallback run decided (ascending), and
+// <cacheDir>/unreached.json, the ids of those that escaped although their code never ran after the warm-up (ascending;
+// see ForkRunner::unreached()). mutate --recheck, run after it, decides those again without the warm-up (ColdRun),
+// writes the states that changed into results.json and their ids into <cacheDir>/cold-mutants.json.
 // record runs the tests the shared process cannot run (PhpUnitAdapter::fallbackTests()) through the project's own PHPUnit
 // after the others, --jobs processes at a time, one per test or, with --fallback-record=class, one per class (see
 // FallbackRecord); their entries in the recording carry the reason (`fallback`), and the tests that take no part (PHPT)
@@ -31,6 +34,7 @@ declare(strict_types=1);
 // Exit codes: 0 ok, 2 baseline tests failed, bad usage or a failed run, 3 environment or test suite unsupported.
 
 use Strain\Runtime\BaselineFailed;
+use Strain\Runtime\ColdRun;
 use Strain\Runtime\FallbackCommand;
 use Strain\Runtime\FallbackRecord;
 use Strain\Runtime\FallbackRunner;
@@ -66,7 +70,7 @@ foreach (array_slice($argv, 2) as $arg) {
 }
 
 // Options of each mode: true = needs a value (--name=value), false = a bare flag.
-$allowed = ['record' => ['jobs' => true, 'fallback-record' => true, 'fallback-all' => false, 'fallback' => true], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'precise' => false, 'no-progress' => false, 'report-fd' => true]][$mode] ?? null;
+$allowed = ['record' => ['jobs' => true, 'fallback-record' => true, 'fallback-all' => false, 'fallback' => true], 'mutate' => ['jobs' => true, 'timeout' => true, 'warm-max-test' => true, 'null-timeout' => true, 'no-warm' => false, 'recheck' => false, 'precise' => false, 'no-progress' => false, 'report-fd' => true]][$mode] ?? null;
 $optionsValid = $allowed !== null;
 foreach ($options as $name => $value) {
     $optionsValid = $optionsValid && isset($allowed[$name]) && $allowed[$name] === ($value !== null);
@@ -118,12 +122,13 @@ $timeout = filter_var($options['timeout'] ?? '10', FILTER_VALIDATE_FLOAT);
 $warmMaxTest = isset($options['warm-max-test']) ? filter_var($options['warm-max-test'], FILTER_VALIDATE_FLOAT) : null;
 // Time limit of every run with no mutant active (each check); only tests set it, otherwise it comes from the recording.
 $nullTimeout = isset($options['null-timeout']) ? filter_var($options['null-timeout'], FILTER_VALIDATE_FLOAT) : null;
-if (!$optionsValid || count($positional) !== 3 || $jobs === false || $timeout === false || $timeout <= 0
+$recheck = array_key_exists('recheck', $options);
+if (!$optionsValid || count($positional) !== 3 || ($recheck && array_key_exists('no-warm', $options)) || $jobs === false || $timeout === false || $timeout <= 0
     || !in_array($granularity, ['test', 'class'], true)
     || $warmMaxTest === false || ($warmMaxTest !== null && $warmMaxTest <= 0)
     || $nullTimeout === false || ($nullTimeout !== null && $nullTimeout <= 0)) {
     $say("Usage: strain-worker record <projectDir> <phpunitXml> <cacheDir> [--jobs=N] [--fallback-record=test|class] [--fallback-all] [--fallback=PATTERN]...\n"
-        . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]\n");
+        . "       strain-worker mutate <projectDir> <phpunitXml> <cacheDir> --jobs=N [--no-warm|--recheck] [--precise] [--timeout=S] [--no-progress] [--warm-max-test=S] [--null-timeout=S] [--report-fd=N]\n");
     exit(2);
 }
 
@@ -345,7 +350,7 @@ $progress = !array_key_exists('no-progress', $options);
 $marks = ['killed' => '.', 'escaped' => 'M', 'timeout' => 'T', 'error' => 'E'];
 try {
     $plan = MutationPlan::build($manifest['mutants'], $recording, array_key_exists('precise', $options), (float) $timeout);
-    $warm = !array_key_exists('no-warm', $options);
+    $warm = !array_key_exists('no-warm', $options) && !$recheck;
     $warmUpTests = WarmUpPlan::select($recording, $warmMaxTest ?? WarmUpPlan::MAX_TEST_SECONDS);
     // Without the warm-up nothing is checked.
     $checks = $warm ? WarmUpPlan::checks($recording, $plan['toRun'], $warmUpTests) : [];
@@ -376,6 +381,20 @@ try {
         },
     );
     $runner = new ForkRunner($adapter, $jobs, $warm, $warmUpTests, $checks, $fallbackRunner, $reassignment);
+    if ($recheck) {
+        $again = array_flip($readJson($cacheDir . '/unreached.json') ?? throw new \RuntimeException("Cannot read $cacheDir/unreached.json."));
+        $results = $readJson($cacheDir . '/results.json') ?? throw new \RuntimeException("Cannot read $cacheDir/results.json.");
+        $states = (new ColdRun(
+            static fn (array $toRun): array => $runner->run($toRun, static function (): void {}),
+            max([0, ...array_column($manifest['mutants'], 'id')]) + 1,
+        ))->decide(array_values(array_filter($plan['toRun'], static fn (array $mutant): bool => isset($again[$mutant['id']]) && $mutant['classes'] !== [])));
+        $adapter->finish();
+        $finished = true;
+        SourceInterceptor::disable();
+        $writeJson($cacheDir . '/cold-mutants.json', array_keys($states));
+        $writeJson($cacheDir . '/results.json', array_replace($results, $states), JSON_FORCE_OBJECT);
+        exit(0);
+    }
     $inFallback = [];
     $ran = $runner->run($plan['toRun'], static function (int $id, string $state, bool $decidedInFallback) use ($progress, $marks, &$midLine, &$inFallback, $say): void {
         if ($decidedInFallback) {
@@ -408,6 +427,7 @@ ksort($results);
 sort($inFallback);
 // Before the results, which say that the run is complete.
 $writeJson($cacheDir . '/fallback-mutants.json', $inFallback);
+$writeJson($cacheDir . '/unreached.json', $warm ? $runner->unreached() : []);
 // An object even when the ids happen to form a list.
 $writeJson($cacheDir . '/results.json', $results, JSON_FORCE_OBJECT);
 exit(0);

@@ -145,7 +145,7 @@ final class RunCommand
             return $this->fail("Cannot create the directory $cacheDir\n", 3);
         }
         // Nothing of an earlier run may be taken for this run's.
-        foreach (["$cacheDir/manifest.json", "$cacheDir/recording.json", "$cacheDir/results.json", "$cacheDir/fallback-mutants.json", "$tmpDir/fallback.json"] as $stale) {
+        foreach (["$cacheDir/manifest.json", "$cacheDir/recording.json", "$cacheDir/results.json", "$cacheDir/fallback-mutants.json", "$cacheDir/unreached.json", "$cacheDir/cold-mutants.json", "$tmpDir/fallback.json"] as $stale) {
             if (!@unlink($stale) && file_exists($stale)) {
                 return $this->fail("Cannot remove $stale of an earlier run\n", 3);
             }
@@ -220,6 +220,15 @@ final class RunCommand
             return 3;
         }
 
+        // Mutants the tests passed without running, because of what the warm-up had left (a static cache, for example).
+        $decidedCold = 0;
+        if (($this->readJson($cacheDir . '/unreached.json') ?? []) !== []) {
+            $states = $this->recheck([...$mutateArgs, '--recheck'], $cacheDir, $states, $decidedCold);
+            if ($states === null) {
+                return 2;
+            }
+        }
+
         $mutants = $manifest['mutants'];
         $scores = Scores::from($states);
         try {
@@ -229,7 +238,7 @@ final class RunCommand
         }
         $ignored = (int) ($manifest['ignored'] ?? 0);
         $skippedFiles = is_array($manifest['skippedFiles'] ?? null) ? $manifest['skippedFiles'] : [];
-        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations']), $ignored, $skippedFiles, count($inFallback ?? [])), false);
+        ($this->write)(ConsoleReport::render($mutants, $states, $scores, $preciseScores, isset($flags['show-mutations']), $ignored, $skippedFiles, count($inFallback ?? []), $decidedCold), false);
 
         $jsonPath = isset($options['log-json']) ? $this->absolute($cwd, $options['log-json']) : $config->jsonLogPath;
         if ($jsonPath !== null) {
@@ -318,6 +327,39 @@ final class RunCommand
             $states[(int) $id] = $state;
         }
         ksort($states);
+
+        return $states;
+    }
+
+    /**
+     * Decides the mutants of unreached.json again in a worker that runs no warm-up, and returns all the states with the
+     * ones it changed, or null when the worker failed (said so). $decided gets how many it changed.
+     *
+     * @param list<string> $command
+     * @param array<int, string> $states
+     * @return array<int, string>|null
+     */
+    private function recheck(array $command, string $cacheDir, array $states, int &$decided): ?array
+    {
+        [$code, , $err, $signal] = $this->exec([...$command, '--report-fd=' . self::REPORT_FD], true, true);
+        if ($signal !== null) {
+            ($this->write)("The mutation run without the warm-up was ended by signal $signal\n", true);
+
+            return null;
+        }
+        $results = $code === 0 ? $this->readJson($cacheDir . '/results.json') : null;
+        $ids = $code === 0 ? $this->readJson($cacheDir . '/cold-mutants.json') : null;
+        if ($results === null || $ids === null || self::endedEarly($err, RecordRun::EARLY_END_MUTATE)) {
+            if (trim($err) === '') {
+                ($this->write)($code === 0 ? "The mutation run without the warm-up wrote no results.\n" : self::unnamedEnd('mutation', $code, null, $err), true);
+            }
+
+            return null;
+        }
+        $decided = count($ids);
+        foreach ($ids as $id) {
+            $states[(int) $id] = (string) $results[$id];
+        }
 
         return $states;
     }

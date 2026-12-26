@@ -146,6 +146,33 @@ final class RunCommandTest extends TestCase
         self::assertStringContainsString('agree', $this->stdout);
     }
 
+    /**
+     * The warm-up fills static caches, so a child never runs the code that fills them: a mutant there is decided again in
+     * a process where no test ran before (Rates, killed by its only test). A test that passes only after another one, which
+     * it does not declare, fails there with no mutant too, and decides nothing (Labels, whose mutant no test detects).
+     */
+    public function testMutantsHiddenByAStaticCacheAreDecidedInAColdProcess(): void
+    {
+        $dir = $this->tmp . '/static-cache';
+        $this->staticCacheProject($dir);
+
+        foreach ([['--threads=1'], ['--threads=3'], ['--threads=3', '--precise'], ['--threads=3', '--check-warm']] as $options) {
+            $label = implode(' ', $options);
+            $code = $this->runCli(['--no-progress', '--log-json=' . $this->tmp . '/report.json', ...$options], $dir);
+
+            // The cold run of --check-warm runs Labels' test alone, which fails with no mutant: the difference it is for.
+            self::assertSame(in_array('--check-warm', $options, true) ? 1 : 0, $code, $label . "\n" . $this->stderr);
+            $report = json_decode((string) file_get_contents($this->tmp . '/report.json'), true, flags: JSON_THROW_ON_ERROR);
+            $files = static fn (string $list): array => array_map(static fn (array $m): string => basename($m['mutator']['originalFilePath']), $report[$list]);
+            self::assertSame(['Rates.php'], $files('killed'), $label);
+            self::assertSame(['Labels.php'], $files('escaped'), $label);
+            self::assertStringContainsString("Decided without the warm-up: 1 mutants\n", $this->stdout, $label);
+        }
+
+        self::assertSame(0, $this->runCli(['--no-progress', '--no-warm'], $dir), $this->stderr);
+        self::assertStringNotContainsString('Decided without the warm-up', $this->stdout);
+    }
+
     public function testMutantsIgnoredBySourceCodeRegexAreNotRunAndAreCounted(): void
     {
         $dir = $this->tmp . '/project';
@@ -941,6 +968,73 @@ auto_prepend_file=$prepend
         self::assertSame(1, preg_match('/(\d+) not covered/', $summary, $m));
 
         return (int) $m[1];
+    }
+
+    /** A project with two classes that keep what they computed in a static property, one Plus mutant in each. */
+    private function staticCacheProject(string $dir): void
+    {
+        $this->shortCircuitProject($dir);
+        unlink($dir . '/src/T.php');
+        unlink($dir . '/tests/TTest.php');
+        file_put_contents($dir . '/infection.json', '{"source": {"directories": ["src"]}, "mutators": {"@default": false, "Plus": true}}');
+        foreach (['Rates', 'Labels'] as $class) {
+            file_put_contents("$dir/src/$class.php", <<<PHP
+                <?php
+
+                declare(strict_types=1);
+
+                namespace Fixture;
+
+                final class $class
+                {
+                    private static ?int \$value = null;
+
+                    public static function get(): int
+                    {
+                        return self::\$value ??= self::compute(2, 1);
+                    }
+
+                    private static function compute(int \$a, int \$b): int
+                    {
+                        return \$a + \$b;
+                    }
+                }
+                PHP);
+        }
+        file_put_contents($dir . '/tests/CacheTest.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Fixture\Tests;
+
+            use Fixture\Labels;
+            use Fixture\Rates;
+            use PHPUnit\Framework\TestCase;
+
+            final class CacheTest extends TestCase
+            {
+                private static bool $ready = false;
+
+                public function testRate(): void
+                {
+                    self::assertSame(3, Rates::get());
+                }
+
+                public function testSetsUp(): void
+                {
+                    self::$ready = true;
+                    self::assertTrue(self::$ready);
+                }
+
+                /** Needs testSetsUp() and does not say so; it does not look at the label. */
+                public function testLabel(): void
+                {
+                    self::assertTrue(self::$ready);
+                    self::assertIsInt(Labels::get());
+                }
+            }
+            PHP);
     }
 
     /** A project whose only test leaves the unevaluated branches of one statement uncovered. */

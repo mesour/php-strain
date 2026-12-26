@@ -69,6 +69,7 @@ final class SchemataRewriterTest extends TestCase
 
     protected function tearDown(): void
     {
+        M::$reached = false;
         M::$id = 0;
         M::take();
     }
@@ -133,6 +134,36 @@ final class SchemataRewriterTest extends TestCase
             $checked++;
         }
         self::assertGreaterThan(5, $checked);
+    }
+
+    /** The mutate variant says that the active mutant ran exactly where the record variant says it was reached. */
+    #[DataProvider('fixtures')]
+    public function testActiveMutantIsMarkedAsReachedWhereTheRecordingReachesIt(string $code): void
+    {
+        $r = (new SchemataRewriter())->rewrite('/x/F.php', $code, $this->sites($code), 1);
+        $mutate = $this->load($r->mutateCode);
+        $record = $this->load($r->recordCode);
+        $seen = [];
+        foreach (self::INPUTS as $in) {
+            M::$id = 0;
+            M::$reached = false;
+            self::outcome(static fn () => $mutate::f(...$in));
+            self::assertFalse(M::$reached, 'no mutant is active');
+            M::take();
+            self::outcome(static fn () => $record::f(...$in));
+            $hits = M::take()['hits'];
+            foreach ($r->mutants as $m) {
+                if ($m->state !== 'ok') {
+                    continue;
+                }
+                M::$id = $m->id;
+                M::$reached = false;
+                self::outcome(static fn () => $mutate::f(...$in));
+                self::assertSame(in_array($m->id, $hits, true), M::$reached, "{$m->mutator} on line {$m->line}");
+                $seen[(int) M::$reached] = true;
+            }
+        }
+        self::assertArrayHasKey(1, $seen);
     }
 
     public function testDefaultParameterValueIsUnsupportedAndCodeUntouched(): void

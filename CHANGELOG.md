@@ -27,6 +27,9 @@ Nothing has been released yet; this section describes the tool as it stands, as 
   and is recorded in a PHPUnit process of its own, which `recording.json` keeps. Every mutant whose tests change is decided again, and no state is
   reported before every check has ended. A moved test that does not pass in its own process either ends the run with
   exit code 2.
+- A mutant that escaped although its code never ran after the warm-up (a static cache the warm-up filled, for example) is
+  decided again by its tests in a process where no test ran before; the state counts only when those tests pass there
+  with no mutant. The summary counts the states that changed that way.
 - With two or more threads, a mutant that timed out although its recorded tests fit in its limit is re-run once,
   alone, at the end.
 - The mutation phase reuses the recording run's random-order seed.

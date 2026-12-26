@@ -12,6 +12,9 @@ final class M
 {
     public static int $id = 0;
 
+    /** Set by the mutate variant when it runs the code of the active mutant; ForkRunner's children start with false. */
+    public static bool $reached = false;
+
     /**
      * What the record variant reached: key N > 0 is a hit of mutant N (value false, so a write
      * of it can sit in a condition), key -P is probe P (value true). Left untyped on purpose:

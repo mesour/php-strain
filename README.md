@@ -184,6 +184,11 @@ Baseline tests failed:
      1 s, but at most `timeout` (10 s by default). The limit is enforced with an alarm in whole seconds.
    - With two or more threads, a mutant that timed out although its tests fit in the limit runs once more at the
      end, alone. Only that second result is reported.
+   - The warm-up can hide a mutant: a static cache it filled means that the code which fills it never runs again. A
+     mutant that escaped although its code never ran in its child is decided once more, by its tests in a process where
+     no test ran before. When it does not escape there, the same tests run there with no mutant too, and only when they
+     pass does that state count. The summary says how many states changed that way (`Decided without the warm-up: N
+     mutants`).
    - Fallback tests (tests the shared process cannot run, see below) come after the others: only a mutant that its
      other tests let escape runs them, one PHPUnit process per test class, one class after another, until a test
      fails.
@@ -739,6 +744,10 @@ exit code 2. Some cases where this matters:
   because the compiled variants keep only the first line of every statement. Such an issue in PHPUnit's baseline
   file does not match, the test counts as warned, and the recording run fails with exit code 2. This never gives a
   wrong mutant state.
+- **State the warm-up leaves behind.** Every child starts with what the warm-up left in memory (static properties,
+  singletons). A mutant whose code never runs because of it is decided again without the warm-up (see How a run works).
+  A mutant whose code runs, but whose effect is hidden by a value computed before, can still be `escaped` where a new
+  process would kill it. `--check-warm` finds such mutants.
 - **Orders that need a test run history** (`defects`, `duration`) follow PHPUnit's first run without a history. A
   project with a recorded history gets another order from PHPUnit itself.
 - **Children end without PHP's shutdown.** A child ends right after its verdict, so destructors of objects that
