@@ -6,9 +6,9 @@ namespace Strain\Runtime;
 
 /**
  * Decides again, in children of a process that ran no test, the mutants that escaped after the warm-up: it had filled a
- * static cache, say, and the tests used what that held. First by their own tests, then, for those that still escape, by
- * all tests of the classes of those tests (MutationPlan::withWholeClasses()). The two are apart because a test of the
- * class that needs another class's test would void what the mutant's own tests found.
+ * static cache, say, and the tests used what that held. First by their own tests, then, for those that still escape and
+ * that only one test runs, by all tests of its class (MutationPlan::withWholeClasses()). The two are apart because a
+ * test of the class that needs another class's test would void what the mutant's own tests found.
  *
  * Nothing checked the tests of such a mutant on their own in a cold process, and a test that needs another one without
  * declaring it fails there whatever the mutant. So the tests of every mutant that does not escape run once more with no

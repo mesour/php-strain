@@ -28,8 +28,8 @@ Nothing has been released yet; this section describes the tool as it stands, as 
   reported before every check has ended. A moved test that does not pass in its own process either ends the run with
   exit code 2.
 - A mutant that escaped is decided again in a process where no test ran before, as the warm-up can hide it (a static
-  cache it filled, for example): by its own tests, then by all tests of their classes. The state counts only when those
-  tests pass there with no mutant. The summary counts the states that changed that way.
+  cache it filled, for example): by its own tests, then, when only one test runs it, by all tests of its class. The
+  state counts only when those tests pass there with no mutant. The summary counts the states that changed that way.
 - With two or more threads, a mutant that timed out although its recorded tests fit in its limit is re-run once,
   alone, at the end.
 - The mutation phase reuses the recording run's random-order seed.

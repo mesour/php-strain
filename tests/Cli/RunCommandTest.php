@@ -780,7 +780,7 @@ auto_prepend_file=$prepend
             self::assertSame(0, $code, $err);
             $seen = array_count_values(array_filter(explode("\n", (string) file_get_contents($log))));
             ksort($seen);
-            self::assertSame(["strain $frontEnd" => 1, "strain-worker $limit" => 2], $seen, (string) $limit);
+            self::assertSame(["strain $frontEnd" => 1, "strain-worker $limit" => 3], $seen, (string) $limit);
         }
     }
 

@@ -186,8 +186,8 @@ Baseline tests failed:
      end, alone. Only that second result is reported.
    - The warm-up can hide a mutant: a static cache it filled means that the code which fills it never runs again, or
      changes nothing any more. So every mutant that escaped is decided once more in a process where no test ran before:
-     by its own tests, and when it escapes there too, by all tests of their classes, since code that runs once per
-     process is recorded for the first test that needs it only. When it does not escape, the same tests run there with
+     by its own tests, and when it escapes there too and only one test runs it, by all tests of that test's class, since
+     code that runs once per process is recorded for the first test that needs it only. When it does not escape, the same tests run there with
      no mutant too, and only when they pass does that state count. The summary says how many states changed that way
      (`Decided without the warm-up: N mutants`). `--no-warm` leaves this step out.
    - Fallback tests (tests the shared process cannot run, see below) come after the others: only a mutant that its
@@ -750,8 +750,8 @@ exit code 2. Some cases where this matters:
   php-strain runs every test that reached the mutant, whatever it declares. On a project with such metadata it reports
   mutants as `killed` that Infection reports as `escaped` or `uncovered`.
 - **State shared by tests.** A mutant that escaped is decided again without the warm-up (see How a run works), but it can
-  still be `escaped` where Infection says `killed`: when only a test of a class none of whose tests was recorded for the
-  mutant detects it, when its tests need another class's test that they do not declare, or when a data provider or the
+  still be `escaped` where Infection says `killed`: when only a test that the recording did not see running it detects
+  it (looked for only in the class of a mutant's single recorded test), when its tests need another class's test that they do not declare, or when a data provider or the
   bootstrap filled the static cache already, before any mutant is active. In the last case an isolated test's own
   process does not help: what is reached outside of tests is not recorded for it (see the next items).
 - **Orders that need a test run history** (`defects`, `duration`) follow PHPUnit's first run without a history. A

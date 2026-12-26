@@ -391,18 +391,21 @@ final class MutationPlanTest extends TestCase
     /** Code that runs once per process is recorded for its first test only; fallback tests never run in a child. */
     public function testWholeClassesAddTheSharedTestsOfTheMutantsClasses(): void
     {
-        $test = static fn (string $class, float $ms, array $more = []): array => ['class' => $class, 'ms' => $ms, 'points' => [], 'probes' => [], 'depends' => []] + $more;
+        $test = static fn (string $class, float $ms, array $more = []): array => $more + ['class' => $class, 'ms' => $ms, 'points' => [], 'probes' => [], 'depends' => []];
         $recording = ['tests' => [
             'A::one' => $test('A', 100.0),
             'A::two' => $test('A', 300.0),
             'A::isolated' => $test('A', 100.0, ['fallback' => 'process isolation']),
             'B::only' => $test('B', 100.0),
+            'C::one' => $test('C', 100.0),
+            'C::two' => $test('C', 100.0, ['depends' => ['C::one']]),
+            'C::three' => $test('C', 100.0),
         ], 'classes' => []];
-        $mutant = static fn (int $id, string $class, string $test): array => ['id' => $id, 'timeout' => 1.5, 'recorded' => 0.1, 'classes' => [['class' => $class, 'tests' => [$test]]]];
+        $mutant = static fn (int $id, string $class, string ...$tests): array => ['id' => $id, 'timeout' => 1.5, 'recorded' => 0.1, 'classes' => [['class' => $class, 'tests' => $tests]]];
 
-        $wider = MutationPlan::withWholeClasses([$mutant(1, 'A', 'A::one'), $mutant(2, 'B', 'B::only')], $recording, 10.0);
+        $wider = MutationPlan::withWholeClasses([$mutant(1, 'A', 'A::one'), $mutant(2, 'B', 'B::only'), $mutant(3, 'C', 'C::one', 'C::two'), $mutant(4, 'C', 'C::one', 'C::three')], $recording, 10.0);
 
-        self::assertSame([1], array_column($wider, 'id'), 'the mutant of B has no more tests to run');
+        self::assertSame([1, 3], array_column($wider, 'id'), 'B has no more tests, and two tests run the code of the last mutant');
         self::assertSame([['class' => 'A', 'tests' => ['A::one', 'A::two']]], $wider[0]['classes']);
         self::assertEqualsWithDelta(0.4, $wider[0]['recorded'], 1e-9);
         self::assertEqualsWithDelta(3.0, $wider[0]['timeout'], 1e-9);

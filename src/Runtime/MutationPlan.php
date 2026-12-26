@@ -98,9 +98,10 @@ final class MutationPlan
     }
 
     /**
-     * The given mutants of toRun with every shared test of the classes their tests are of, for those that thereby get more
-     * tests. Code that runs once per process (a static cache, a singleton) is recorded for the first test that needs it
-     * only, though any later test of the class may be the one that detects a mutant there.
+     * The given mutants of toRun that one test only runs (the tests it depends on aside), with every shared test of the
+     * classes instead, where that is more tests. Code that runs once per process (a static cache, a singleton) is recorded
+     * for the first test that needs it only, though any later test of the class may be the one that detects a mutant there.
+     * Code recorded for several tests runs for each test that needs it.
      *
      * @param list<array<string, mixed>> $toRun mutants of build()'s toRun
      * @param array<string, mixed> $recording recording.json
@@ -118,6 +119,11 @@ final class MutationPlan
         $groups = []; // the classes, joined => their group()
         $wider = [];
         foreach ($toRun as $mutant) {
+            $tests = array_merge([], ...array_column($mutant['classes'], 'tests'));
+            $dependencies = array_merge([], ...array_map(static fn (string $id): array => $index['depends'][$id] ?? [], $tests));
+            if (count(array_diff($tests, $dependencies)) !== 1) {
+                continue;
+            }
             $classes = array_column($mutant['classes'], 'class');
             sort($classes);
             $group = $groups[implode("\n", $classes)] ??= self::group(array_merge([], ...array_map(static fn (string $class): array => $testsOf[$class] ?? [], $classes)), $index, $recording);
