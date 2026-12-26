@@ -387,4 +387,24 @@ final class MutationPlanTest extends TestCase
         self::assertSame([1 => 'uncovered'], $plan['decided']);
         self::assertSame([2], array_column($plan['toRun'], 'id'));
     }
+
+    /** Code that runs once per process is recorded for its first test only; fallback tests never run in a child. */
+    public function testWholeClassesAddTheSharedTestsOfTheMutantsClasses(): void
+    {
+        $test = static fn (string $class, float $ms, array $more = []): array => ['class' => $class, 'ms' => $ms, 'points' => [], 'probes' => [], 'depends' => []] + $more;
+        $recording = ['tests' => [
+            'A::one' => $test('A', 100.0),
+            'A::two' => $test('A', 300.0),
+            'A::isolated' => $test('A', 100.0, ['fallback' => 'process isolation']),
+            'B::only' => $test('B', 100.0),
+        ], 'classes' => []];
+        $mutant = static fn (int $id, string $class, string $test): array => ['id' => $id, 'timeout' => 1.5, 'recorded' => 0.1, 'classes' => [['class' => $class, 'tests' => [$test]]]];
+
+        $wider = MutationPlan::withWholeClasses([$mutant(1, 'A', 'A::one'), $mutant(2, 'B', 'B::only')], $recording, 10.0);
+
+        self::assertSame([1], array_column($wider, 'id'), 'the mutant of B has no more tests to run');
+        self::assertSame([['class' => 'A', 'tests' => ['A::one', 'A::two']]], $wider[0]['classes']);
+        self::assertEqualsWithDelta(0.4, $wider[0]['recorded'], 1e-9);
+        self::assertEqualsWithDelta(3.0, $wider[0]['timeout'], 1e-9);
+    }
 }
