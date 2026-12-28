@@ -1434,6 +1434,37 @@ final class ForkRunnerTest extends TestCase
         self::assertSame(1, self::runsOf($dir, $plus));
     }
 
+    /** A mutant that had the processor for its whole limit was not held up by what ran beside it: no re-run. */
+    public function testMutantThatUsedItsLimitAsCpuTimeIsNotRerun(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        // The limit is a little over 1 s and the alarm comes at 2 s, so half of a processor is enough, also on a loaded host.
+        [$code, $err, $dir] = $this->runRerun('busy', [$plus], ['--jobs=4', '--no-progress', '--timeout=10']);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('timeout', $this->results()[$plus]);
+        self::assertSame(1, self::runsOf($dir, $plus));
+    }
+
+    /**
+     * Load can also make the same work take more CPU time. Where the limit leaves the tests little room (the cap cut it),
+     * a mutant that used all of it as CPU time may be such a case and runs once more.
+     */
+    public function testMutantThatUsedItsLimitAsCpuTimeIsRerunWhenItsTestsNeedMuchOfIt(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        $slower = static function (array $recording): array {
+            $recording['tests']['Fixture\TestsRerun\RerunTest::testAdd']['ms'] = 500.0;
+
+            return $recording;
+        };
+        [$code, $err, $dir] = $this->runRerun('busy', [$plus], ['--jobs=4', '--no-progress', '--timeout=1'], $slower);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('timeout', $this->results()[$plus]);
+        self::assertSame(2, self::runsOf($dir, $plus));
+    }
+
     /** A re-run starts only when no other child is alive, and no child starts beside it. */
     public function testNoOtherChildIsAliveDuringARerun(): void
     {

@@ -32,6 +32,7 @@ Nothing has been released yet; this section describes the tool as it stands, as 
   state counts only when those tests pass there with no mutant. The summary counts the states that changed that way.
 - With two or more threads, a mutant that timed out although its recorded tests fit in its limit is re-run once,
   alone, at the end.
+  A mutant that had the processor for its whole limit, as an endless loop does, is not re-run.
 - The mutation phase reuses the recording run's random-order seed.
 
 #### Command line and configuration

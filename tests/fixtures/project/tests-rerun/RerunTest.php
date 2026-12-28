@@ -17,6 +17,7 @@ use PHPUnit\Framework\TestCase;
  * The mutants listed in FIXTURE_RERUN_IDS act by FIXTURE_RERUN_MODE:
  * - once: loop until killed on their first run, run normally on a re-run;
  * - always: loop until killed on every run;
+ * - busy: as always, but the loop keeps the processor busy (the others sleep in theirs);
  * - fail-rerun: loop on their first run; a re-run reports a failure of the tool itself over the verdict socket;
  * - check-fail: loop on their first run. Each run with no mutant active waits (at most 20 s, then passes) until
  *   FIXTURE_RERUN_MUTANTS mutants have counted a run and been reaped by the worker, then fails.
@@ -88,9 +89,11 @@ final class RerunTest extends TestCase
             }
             posix_kill(getmypid(), SIGKILL);
         }
-        if (!$rerun || $mode === 'always') {
+        if (!$rerun || $mode === 'always' || $mode === 'busy') {
             while (true) {
-                usleep(10_000);
+                if ($mode !== 'busy') {
+                    usleep(10_000);
+                }
             }
         }
     }

@@ -452,13 +452,15 @@ whole suite, because Infection never finished:
   out-of-memory killer.
 - The report gives a lower bound of 1.69×, against php-strain's 1,390.44 s (the median of three runs). Both
   figures are from the code before the cheaper recording run was added.
-- Two runs of php-strain with the current behaviour (including the re-run of timed-out mutants) took 966.15 s
+- Two later runs of php-strain, with the re-run of every timed-out mutant that fits in its limit, took 966.15 s
   and 1,021.16 s. Dividing the time of Infection's second, unfinished run (2,356.94 s) by
   these gives 2.3–2.4×. This ratio was computed for this README and is not in the report. It is a lower bound,
   because Infection did not finish, and the runs were taken on different days under different load.
 
 **Cost of re-running timed-out mutants**, on the full suite with 9 processes:
 
+- These figures are from before a mutant that used its limit as CPU time was no longer re-run, which leaves out most
+  endless loops.
 - In the two measured runs, the mutation phase grew by about 124–172 s. About 100 s of that are the re-runs (104 s and
   99 s), mostly 41 real endless loops that waited for a 2 s alarm twice. The rest of the growth is unexplained.
 - Those two runs could show neither a benefit nor its absence, because the state of the first attempt was not
@@ -853,7 +855,10 @@ exit code 2. Some cases where this matters:
   - nothing is re-run with `--threads=1`;
   - a mutant whose tests alone were recorded as longer than its limit (tests over the cap) is not re-run and stays
     `timeout`;
-  - the re-runs run one after another, so a real endless loop waits for its limit twice.
+  - a mutant that used at least 90 % of its limit as CPU time, and three times what its tests were recorded to take, is
+    not re-run and stays `timeout`: nothing held it up. Most endless loops are like that;
+  - the re-runs run one after another, so an endless loop that is re-run (one that sleeps, or one on a heavily loaded
+    machine) waits for its limit twice.
 
   For the measured cost and benefit, see Performance.
 - **Mutants near their time limit.** The limit comes from the recorded test times, so a mutant whose tests run

@@ -35,7 +35,8 @@ use RuntimeException;
  * more, a mutant that timed out while its recorded time fits in its timeout is not reported then: it runs once
  * more, with the same timeout, in a new child started the same way, when no mutant is left to start and no child
  * (mutant or check) is alive, one at a time, and only that run is reported, whatever its state. A mutant whose
- * tests alone were recorded as longer than its timeout, or one without a recorded time, is never re-run.
+ * tests alone were recorded as longer than its timeout, or one without a recorded time, is never re-run, and neither is
+ * one that used its timeout as CPU time, an endless loop mostly: nothing held it up (see rerunsAlone()).
  *
  * A measurement aid, not a feature: when the environment variable STRAIN_TRACE names a file, the parent appends one
  * JSON line for every fallback run of a mutant, every re-run, every first attempt of a mutant's shared tests that timed
@@ -93,6 +94,15 @@ final class ForkRunner
     /** Wait while a child has closed its socket but cannot be reaped yet (it is still exiting). */
     private const EXITING_WAIT_SECONDS = 0.002;
 
+    /** Share of its timeout a timed-out child must have used as CPU time to count as not held up by its siblings. */
+    private const BUSY_SHARE = 0.9;
+
+    /**
+     * And how many times its recorded time: load also makes the same work take more CPU time (a slower core, shared
+     * caches), and a timeout cut by the cap can be close to what the tests need.
+     */
+    private const BUSY_FACTOR = 3.0;
+
     /** Most bytes of a child's failure message the parent keeps. */
     private const MAX_MESSAGE_BYTES = 4096;
 
@@ -120,7 +130,7 @@ final class ForkRunner
     private ?string $trace = null;
 
     /**
-     * mutant id => how its last child ended, kept only while tracing, from reap() until trace() takes it
+     * mutant id => how its last child ended, from reap() until the run has dealt with that end
      *
      * @var array<int, array{wall: float, cpu: float, maxrss: int, endedBy: string, alive: int}>
      */
@@ -301,6 +311,7 @@ final class ForkRunner
                             // The stages after a re-run one run for the first time.
                             $this->trace($mutant, $stage, ($rerun[$id] ?? null) === ($stage ?? -1) ? 2 : 1, $state, $queue);
                         }
+                        unset($this->ended[$id]);
                         if ($queue) {
                             $reruns[] = [$id, $stage];
                             continue;
@@ -468,8 +479,10 @@ final class ForkRunner
 
     /**
      * Whether a mutant whose stage (null: its shared tests, n: its fallback class n) ended in $state on its first run runs
-     * that stage once more alone: it timed out, other children could have run beside it, and the stage's tests fit in its
-     * timeout as recorded.
+     * that stage once more alone: it timed out, other children could have run beside it, the stage's tests fit in its
+     * timeout as recorded, and it did not have the processor for (almost) all of its timeout. One that did, and used far
+     * more CPU time than its tests need, would time out alone too. The CPU time is of the child and the processes it waited
+     * for, so one that was waiting for a process of its own counts as held up.
      *
      * @param array{id: int, timeout: float, recorded?: float, classes: list<array{class: string, tests: list<string>}>, fallbackTimeouts?: list<float>, fallbackRecorded?: list<float>} $mutant
      */
@@ -479,7 +492,11 @@ final class ForkRunner
             ? [$mutant['recorded'] ?? null, $mutant['timeout']]
             : [$mutant['fallbackRecorded'][$stage] ?? null, $mutant['fallbackTimeouts'][$stage]];
 
-        return $state === 'timeout' && $this->jobs >= 2 && $recorded !== null && $recorded < $timeout;
+        if ($state !== 'timeout' || $this->jobs < 2 || $recorded === null || $recorded >= $timeout) {
+            return false;
+        }
+
+        return ($this->ended[$mutant['id']]['cpu'] ?? 0.0) < max(self::BUSY_SHARE * $timeout, self::BUSY_FACTOR * $recorded);
     }
 
     /**
@@ -501,7 +518,6 @@ final class ForkRunner
     private function trace(array $mutant, ?int $stage, int $attempt, string $state, bool $queued): void
     {
         $ended = $this->ended[$mutant['id']] ?? null;
-        unset($this->ended[$mutant['id']]);
         if ($ended === null || $this->trace === null) {
             return;
         }
@@ -970,8 +986,7 @@ final class ForkRunner
         foreach ($this->live as $pid => $child) {
             $status = 0;
             $usage = [];
-            // The resource usage only while tracing: wait4() in place of waitpid(), no extra system call either way.
-            $waited = $this->trace === null ? pcntl_waitpid($pid, $status, WNOHANG) : pcntl_waitpid($pid, $status, WNOHANG, $usage);
+            $waited = pcntl_waitpid($pid, $status, WNOHANG, $usage);
             if ($waited === 0) {
                 continue;
             }
@@ -1037,14 +1052,14 @@ final class ForkRunner
     }
 
     /**
-     * Keeps how a mutant's child (or fallback run) ended for trace(), while tracing.
+     * Keeps how a mutant's child (or fallback run) ended for rerunsAlone() and trace().
      *
      * @param array{id: int, deadlineKill: bool, started: float, alive: int} $child
      * @param array<string, int> $usage
      */
     private function traceEnd(array $child, bool $waited, int $status, array $usage): void
     {
-        if ($this->trace === null || $child['id'] <= 0) {
+        if ($child['id'] <= 0) {
             return;
         }
         $signal = $waited && pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : null;
