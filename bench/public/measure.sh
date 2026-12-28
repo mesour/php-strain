@@ -87,6 +87,8 @@ for run in $(seq 1 "${RUNS:-3}"); do
         [ "$code" = 0 ] || failed=1
         awk -v t="$tool" -v r="$run" -v c="$code" -v w="$wall" -v u="$cpu" -v p="$peak" -v o=$((sum / (samples > 0 ? samples : 1))) \
             'BEGIN { printf "%s\t%s\t%s\t%.1f\t%.1f\t%d\t%d\n", t, r, c, w / 1000, u / 1000, p, o }' | tee -a "$out/runs.tsv"
+        # Without this run there are no medians, so the remaining runs would be of no use.
+        if [ "$failed" = 1 ]; then break 2; fi
     done
 done
 if [ "$failed" = 1 ]; then echo "$name, $threads processes: a run failed, see the logs in $out; no medians" >&2; exit 1; fi

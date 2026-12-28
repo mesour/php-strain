@@ -387,15 +387,45 @@ On the benchmark project, 12 % of all mutants (9,291 of 77,489) were unsupported
 Everything in this section but its last part is about the shared process. The fallback run is much slower, see
 **The fallback run** at the end of the section.
 
-Only one measurement exists: one private project (a PHP 8.4 application tested with PHPUnit 11.5.53), measured in
+php-strain is not faster everywhere, and by how much depends on the project: from about 21× faster on a module of one
+private project to 1.37× slower on a public library.
+
+### Public libraries
+
+Seven public libraries, measured in December 2026 at commit `9f2683e` against Infection 0.35.16: medians of three
+alternating runs, wall time. The machine was an Apple M4 laptop with Docker Desktop (10 CPUs, 9.7 GiB).
+
+| library | processes | Infection | php-strain | php-strain is |
+|---|---|---|---|---|
+| paragonie/constant_time_encoding | 4 | 48.5 s | 66.5 s | **1.37× slower** |
+| paragonie/constant_time_encoding * | 1 | 192.1 s | 119.2 s | 1.6× faster |
+| moneyphp/money * | 4 | 20.2 s | 4.7 s | 4.3× faster |
+| moneyphp/money * | 1 | 46.9 s | 9.0 s | 5.2× faster |
+| brick/math | 4 | 270.7 s | 49.9 s | 5.4× faster |
+| markuspoerschke/iCal | 4 | 8.2 s | 3.1 s | 2.6× faster |
+| markuspoerschke/iCal | 1 | 25.1 s | 4.3 s | 5.8× faster |
+| coduo/php-matcher * | 4 | 35.4 s | 21.6 s | 1.6× faster |
+| coduo/php-matcher * | 1 | 111.2 s | 70.7 s | 1.6× faster |
+| CuyZ/Valinor | 4 | 217.4 s | 107.2 s | 2.0× faster |
+| giggsey/libphonenumber-for-php | 4 | 348.1 s | 392.3 s | **1.13× slower** |
+
+- Rows with \* were measured while other containers ran on the machine, so they are less certain.
+- The tools did not do the same work: php-strain does not run the mutants it does not support, between 76 and 1,263
+  per library.
+- CPU time, peak memory, every single run and the conditions are in
+  [docs/benchmarks/2026-12-public-libraries.md](docs/benchmarks/2026-12-public-libraries.md#performance).
+
+### One private project
+
+The rest of this section is about one private project (a PHP 8.4 application tested with PHPUnit 11.5.53), measured in
 December 2026 against Infection 0.35.16 with the same `@default` mutators. The machine was a laptop (Apple M4,
 10 cores) running Docker Desktop, with a VM of 10 CPUs and 9.7 GiB. Other containers were running on the same
 Docker during the measurement. Infection ran in the most favourable of the set-ups tried (the differences between
 them were within noise): PCOV for its initial coverage run only, and no Xdebug. php-strain's times include
 compiling with a cold cache; Infection's include its initial coverage run. Nothing is claimed about other projects.
-**These times are from before every escaped mutant was decided again without the warm-up** (see How a run works), which
+**The times of this project are from before every escaped mutant was decided again without the warm-up** (see How a run works), which
 makes a run longer. By how much against these times is not known: they have not been measured again.
-No whole-run memory or CPU totals were measured for either tool. The full report, in Czech, is
+No whole-run memory or CPU totals were measured for either tool here. The full report, in Czech, is
 [docs/benchmarks/2026-12-private-project.md](docs/benchmarks/2026-12-private-project.md).
 
 **One module: 65 source files, 299 tests.** Each tool ran three times, alternating, each run in a fresh container.

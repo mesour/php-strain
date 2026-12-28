@@ -1,7 +1,7 @@
 # Validation on public libraries
 
-Compares the state php-strain and Infection give every mutant, on public libraries pinned in `libraries.json`. No times
-are measured here. The results are in `docs/benchmarks/2026-12-public-libraries.md`.
+Compares the state php-strain and Infection give every mutant, on public libraries pinned in `libraries.json`, and
+measures the time, CPU and memory both need. The results are in `docs/benchmarks/2026-12-public-libraries.md`.
 
 ## Running it
 
@@ -15,6 +15,15 @@ Run one library at a time and nothing else beside it: a loaded machine makes mut
 php-strain, `TOOLS=strain bench/public/verify.sh <work> <name>` compares a new run with Infection's stored report.
 php-strain must have no uncommitted change in `src`, `bin` or `composer.lock`. The other options are in the headers of
 the two scripts.
+
+## Measuring
+
+    bench/public/measure.sh <work> <name> <threads>    # three alternating runs of each tool, prints the medians
+
+It writes `runs.tsv` (one line per run, with the load of other containers) and the logs to
+`<work>/measure/<name>-<threads>/`. Stop other containers first: load changes the ratio between the tools, not only the
+times. Infection needs up to 3500 MB per run on the large libraries; when the Docker machine runs out of memory, the
+kernel may kill it, or a process of another container. A failed run (exit code 137 when killed) ends the measurement.
 
 ## Output
 
