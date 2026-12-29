@@ -184,7 +184,7 @@ Baseline tests failed:
    - A mutant's time limit is five times the recorded time of its tests and their classes' own overhead, plus
      1 s, but at most `timeout` (10 s by default). The limit is enforced with an alarm in whole seconds.
    - With two or more threads, a mutant that timed out although its tests fit in the limit runs once more at the
-     end, alone. Only that second result is reported.
+     end, alone, unless it had the processor for its whole limit. Only that second result is reported.
    - The warm-up can hide a mutant: a static cache it filled means that the code which fills it never runs again, or
      changes nothing any more. So every mutant that escaped is decided once more in a process where no test ran before:
      by its own tests, and when it escapes there too and only one test runs it, by all tests of that test's class, since
@@ -388,16 +388,17 @@ Everything in this section but its last part is about the shared process. The fa
 **The fallback run** at the end of the section.
 
 php-strain is not faster everywhere, and by how much depends on the project: from about 21× faster on a module of one
-private project to 1.37× slower on a public library.
+private project to no faster than Infection on one public library.
 
 ### Public libraries
 
-Seven public libraries, measured in December 2026 at commit `9f2683e` against Infection 0.35.16: medians of three
-alternating runs, wall time. The machine was an Apple M4 laptop with Docker Desktop (10 CPUs, 9.7 GiB).
+Seven public libraries, measured in December 2026 against Infection 0.35.16: medians of three alternating runs, wall
+time. Rows with † are at commit `5815335`, the others at `9f2683e`, before timed-out mutants were re-run less often.
+The machine was an Apple M4 laptop with Docker Desktop (10 CPUs, 9.7 GiB).
 
 | library | processes | Infection | php-strain | php-strain is |
 |---|---|---|---|---|
-| paragonie/constant_time_encoding | 4 | 48.5 s | 66.5 s | **1.37× slower** |
+| paragonie/constant_time_encoding † | 4 | 48.7 s | 34.7 s | 1.4× faster |
 | paragonie/constant_time_encoding * | 1 | 192.1 s | 119.2 s | 1.6× faster |
 | moneyphp/money * | 4 | 20.2 s | 4.7 s | 4.3× faster |
 | moneyphp/money * | 1 | 46.9 s | 9.0 s | 5.2× faster |
@@ -406,8 +407,8 @@ alternating runs, wall time. The machine was an Apple M4 laptop with Docker Desk
 | markuspoerschke/iCal | 1 | 25.1 s | 4.3 s | 5.8× faster |
 | coduo/php-matcher * | 4 | 35.4 s | 21.6 s | 1.6× faster |
 | coduo/php-matcher * | 1 | 111.2 s | 70.7 s | 1.6× faster |
-| CuyZ/Valinor | 4 | 217.4 s | 107.2 s | 2.0× faster |
-| giggsey/libphonenumber-for-php | 4 | 348.1 s | 392.3 s | **1.13× slower** |
+| CuyZ/Valinor † | 4 | 222.4 s | 92.3 s | 2.4× faster |
+| giggsey/libphonenumber-for-php † | 4 | 345.9 s | 349.5 s | **1.01× slower** |
 
 - Rows with \* were measured while other containers ran on the machine, so they are less certain.
 - The tools did not do the same work: php-strain does not run the mutants it does not support, between 76 and 1,263
@@ -857,7 +858,8 @@ exit code 2. Some cases where this matters:
     `timeout`;
   - a mutant that used at least 90 % of its limit (in whole seconds, rounded up) as CPU time, and three times what its
     tests were recorded to take, is not re-run and stays `timeout`: nothing held it up. Most endless loops are like
-    that;
+    that. Now and then one is not: a mutant that would just finish alone, for example by running out of memory, can stay
+    `timeout` instead of `killed`, as other processes make the same work take more CPU time. Both count as detected;
   - the re-runs run one after another, so an endless loop that is re-run (one that sleeps, or one on a heavily loaded
     machine) waits for its limit twice.
 

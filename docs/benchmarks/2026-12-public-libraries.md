@@ -88,17 +88,21 @@ two thirds (php-matcher) longer, libphonenumber 29 %.
 
 ## Performance
 
-Measured on 2026-12-28 with `bench/public/measure.sh`, php-strain at commit `9f2683e` (its `src` and `bin` are those of
-`16c1f24`): three runs of each tool, alternating, each in a new container. The tables give the median and, in
-brackets, the three runs in order. Every single run is in
+Measured on 2026-12-28 and 29 with `bench/public/measure.sh`: three runs of each tool, alternating, each in a new
+container. The tables give the median and, in brackets, the three runs in order. Every single run is in
 [performance.tsv](data/2026-12-public-libraries/performance.tsv).
 
-**Wall time in seconds.** The last column is php-strain against Infection. **php-strain was slower on libphonenumber
-and, with 4 processes, on constant_time_encoding.**
+**Rows with †** are php-strain at commit `5815335`, the others at `9f2683e`. In between, only the rule for re-running a
+timed-out mutant changed, see [What the re-run rule changed](#what-the-re-run-rule-changed). It matters with two or more
+processes and where mutants time out: of the rows without †, that is math only (5 timeouts), whose php-strain time may
+now be lower.
+
+**Wall time in seconds.** The last column is php-strain against Infection. **On libphonenumber php-strain was not
+faster.**
 
 | library | processes | Infection | php-strain | php-strain is |
 |---|---|---|---|---|
-| constant_time_encoding | 4 | **48.5** (47.6 / 49.7 / 48.5) | **66.5** (66.5 / 66.4 / 66.6) | **1.37× slower** |
+| constant_time_encoding † | 4 | **48.7** (50.2 / 48.5 / 48.7) | **34.7** (34.7 / 35.5 / 34.4) | 1.4× faster |
 | constant_time_encoding * | 1 | **192.1** (194.9 / 192.1 / 177.8) | **119.2** (118.8 / 119.2 / 120.7) | 1.6× faster |
 | money * | 4 | **20.2** (21.8 / 20.2 / 16.6) | **4.7** (4.7 / 5.5 / 4.4) | 4.3× faster |
 | money * | 1 | **46.9** (47.2 / 46.7 / 46.9) | **9.0** (9.4 / 8.9 / 9.0) | 5.2× faster |
@@ -107,14 +111,14 @@ and, with 4 processes, on constant_time_encoding.**
 | iCal | 1 | **25.1** (25.1 / 25.1 / 25.4) | **4.3** (4.3 / 4.4 / 4.3) | 5.8× faster |
 | php-matcher * | 4 | **35.4** (32.5 / 35.4 / 39.5) | **21.6** (21.6 / 21.6 / 24.0) | 1.6× faster |
 | php-matcher * | 1 | **111.2** (111.2 / 109.4 / 113.0) | **70.7** (70.7 / 84.8 / 64.7) | 1.6× faster |
-| Valinor | 4 | **217.4** (217.4 / 225.8 / 179.2) | **107.2** (107.2 / 108.7 / 105.5) | 2.0× faster |
-| libphonenumber | 4 | **348.1** (381.9 / 348.1 / 339.1) | **392.3** (392.3 / 392.6 / 389.0) | **1.13× slower** |
+| Valinor † | 4 | **222.4** (225.6 / 183.7 / 222.4) | **92.3** (92.2 / 92.3 / 93.3) | 2.4× faster |
+| libphonenumber † | 4 | **345.9** (345.9 / 391.6 / 340.8) | **349.5** (349.5 / 351.2 / 347.7) | **1.01× slower** |
 
 **CPU time in seconds and peak memory in MiB,** both of the whole container.
 
 | library | processes | Infection CPU | php-strain CPU | Infection memory | php-strain memory |
 |---|---|---|---|---|---|
-| constant_time_encoding | 4 | **188.4** (185.3 / 193.5 / 188.4) | **160.4** (160.4 / 160.0 / 161.0) | **745** (753 / 718 / 745) | **356** (357 / 354 / 356) |
+| constant_time_encoding † | 4 | **189.1** (194.4 / 188.3 / 189.1) | **128.9** (128.9 / 132.4 / 128.0) | **742** (821 / 742 / 741) | **354** (354 / 352 / 354) |
 | constant_time_encoding * | 1 | **197.3** (199.9 / 197.3 / 183.5) | **119.2** (118.6 / 119.2 / 120.4) | **534** (503 / 534 / 537) | **258** (258 / 258 / 265) |
 | money * | 4 | **64.8** (68.7 / 64.8 / 58.4) | **11.5** (11.5 / 13.2 / 11.2) | **1,691** (1,691 / 1,612 / 1,796) | **1,168** (1,168 / 1,155 / 1,287) |
 | money * | 1 | **48.4** (48.9 / 48.4 / 48.4) | **8.9** (9.3 / 8.8 / 8.9) | **861** (861 / 861 / 837) | **775** (686 / 799 / 775) |
@@ -123,23 +127,47 @@ and, with 4 processes, on constant_time_encoding.**
 | iCal | 1 | **25.6** (25.6 / 25.5 / 25.9) | **4.2** (4.2 / 4.3 / 4.2) | **860** (860 / 860 / 860) | **810** (810 / 810 / 809) |
 | php-matcher * | 4 | **130.7** (119.3 / 130.7 / 146.7) | **71.3** (71.3 / 70.2 / 79.6) | **835** (857 / 835 / 827) | **943** (943 / 943 / 934) |
 | php-matcher * | 1 | **113.2** (113.2 / 110.8 / 113.4) | **69.9** (69.9 / 81.0 / 64.3) | **738** (734 / 749 / 738) | **542** (535 / 558 / 542) |
-| Valinor | 4 | **814.8** (814.8 / 846.4 / 667.7) | **319.0** (319.0 / 323.4 / 312.5) | **3,500** (3,500 / 3,500 / 3,500) | **1,702** (1,778 / 1,632 / 1,702) |
-| libphonenumber | 4 | **1,216.2** (1,363.8 / 1,216.2 / 1,212.3) | **1,242.7** (1,244.2 / 1,242.7 / 1,228.9) | **3,499** (3,500 / 3,317 / 3,499) | **1,625** (1,625 / 1,616 / 1,680) |
+| Valinor † | 4 | **832.3** (844.5 / 685.2 / 832.3) | **300.3** (300.3 / 300.3 / 303.3) | **3,500** (3,500 / 3,500 / 3,500) | **1,741** (1,695 / 1,741 / 1,753) |
+| libphonenumber † | 4 | **1,239.1** (1,239.1 / 1,393.4 / 1,208.9) | **1,202.5** (1,202.5 / 1,207.8 / 1,194.4) | **3,312** (3,149 / 3,312 / 3,341) | **1,557** (1,557 / 1,574 / 1,426) |
 
 - **The tools do not do the same work.** php-strain does not run the mutants it does not support (column `unsupported`
   above), and that is part of its lead. Infection's time includes its initial coverage run, php-strain's its recording
   run and compiling with an empty cache.
 - **Rows with \*** were measured while other containers ran on the same machine, the others with those containers
-  stopped (only short-lived ones still ran, during the first Infection run on math). Load changes the ratio, not only the times: with the containers running, constant_time_encoding with 4
+  stopped (only short-lived ones still ran, during the first Infection run on math; during the rows with †, idle
+  databases that took at most 7 % of a core). Load changes the ratio, not only the times: with the containers running, constant_time_encoding with 4
   processes took 88.2 s in Infection and 89.1 s in php-strain. So the rows with \* are less certain. The load of every
   run is in `performance.tsv`.
 - **Peak memory** is the cgroup's `memory.peak`. It includes the page cache and cannot exceed the container's limit of
-  3500 MiB, which Infection reached on Valinor and libphonenumber; its real need there is not known.
+  3500 MiB, which Infection reached in every run on Valinor and in some on libphonenumber; its real need there is not
+  known.
 - The first attempts on math, Valinor and libphonenumber, with the other containers running, are not in the tables.
   The machine ran out of memory and the kernel killed Infection in 8 of its 10 runs there, with 4 and with 2 processes.
   That says nothing about Infection on a machine with enough memory.
 - The validation above used 4 processes, and so does this. 9 processes, as in the measurement of the private project,
   did not fit into the memory. One process was measured on the four small libraries only, because of the time it takes.
 - php-strain's totals of killed, escaped, timed out and not covered mutants were those of the table above in every
-  run. Infection's differed by a few mutants between runs on Valinor and libphonenumber. On libphonenumber it skipped
-  at most 1 mutant for lack of time, not 289 as in the validation, which ran under load.
+  run, but for one mutant of Valinor (next section). Infection's differed by a few mutants between runs on Valinor and
+  libphonenumber. On libphonenumber it skipped at most 1 mutant for lack of time, not 289 as in the validation, which
+  ran under load.
+
+### What the re-run rule changed
+
+The first measurement found php-strain slower on two libraries. Part of the reason: it ran every timed-out mutant that
+fits in its limit once more, alone, one after another. Most of them loop endlessly and only waited for their limit
+twice. Since `5815335` a mutant that had the processor for (almost) its whole limit is not re-run.
+
+| library, 4 processes | php-strain `9f2683e` | php-strain `5815335` | Infection, both measurements |
+|---|---|---|---|
+| constant_time_encoding | 66.5 s | 34.7 s | 48.5 s, 48.7 s |
+| Valinor | 107.2 s | 92.3 s | 217.4 s, 222.4 s |
+| libphonenumber | 392.3 s | 349.5 s | 348.1 s, 345.9 s |
+
+- **One mutant of Valinor changed from `killed` to `timeout`.** It recurses until it runs out of memory: alone after
+  1.7 s, beside three other processes not within its limit of 2 s, although it has the processor all the time. Both
+  states count as detected, so the scores are the same.
+- What still costs time on libphonenumber is deciding every escaped mutant again without the warm-up: 155 s of a
+  traced run of 506 s at the older version, on a loaded machine. That corrected 102 states.
+- `performance.tsv` also has a measurement of all seven libraries at `9263ceb`, an earlier form of the rule (rows `some`
+  in the column of other containers). Other containers took up to 4.5 cores during it, and Infection skipped 268
+  mutants of libphonenumber in one run, so it is not used here.
