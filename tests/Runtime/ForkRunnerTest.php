@@ -1438,12 +1438,31 @@ final class ForkRunnerTest extends TestCase
     public function testMutantThatUsedItsLimitAsCpuTimeIsNotRerun(): void
     {
         $plus = $this->mutantOn('return $a + $b;', 'Plus');
-        // The limit is a little over 1 s and the alarm comes at 2 s, so half of a processor is enough, also on a loaded host.
-        [$code, $err, $dir] = $this->runRerun('busy', [$plus], ['--jobs=4', '--no-progress', '--timeout=10']);
+        $trace = $this->cache . '/trace.jsonl';
+        // The limit is a little over 1 s and the alarm comes at 2 s.
+        [$code, $err, $dir] = $this->runRerun('busy', [$plus], ['--jobs=2', '--no-progress', '--timeout=10'], env: ['STRAIN_TRACE' => $trace]);
 
         self::assertSame(0, $code, $err);
         self::assertSame('timeout', $this->results()[$plus]);
+        if (self::traceOf($trace, $plus)[0]['cpu'] < 1.8) {
+            self::markTestSkipped('the machine is too loaded: the mutant did not get a processor for its whole limit');
+        }
         self::assertSame(1, self::runsOf($dir, $plus));
+    }
+
+    /**
+     * The alarm comes at the limit rounded up to a whole second, so a mutant that used its limit as CPU time but not the
+     * time until the alarm was held up: alone it gets further.
+     */
+    public function testMutantThatUsedItsLimitButNotTheTimeUntilItsAlarmIsRerun(): void
+    {
+        $plus = $this->mutantOn('return $a + $b;', 'Plus');
+        // The limit is a little over 1 s, the alarm comes at 2 s, and the mutant uses 1.3 s.
+        [$code, $err, $dir] = $this->runRerun('partly-busy', [$plus], ['--jobs=4', '--no-progress', '--timeout=10']);
+
+        self::assertSame(0, $code, $err);
+        self::assertSame('timeout', $this->results()[$plus]);
+        self::assertSame(2, self::runsOf($dir, $plus));
     }
 
     /**

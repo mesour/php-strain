@@ -18,6 +18,7 @@ use PHPUnit\Framework\TestCase;
  * - once: loop until killed on their first run, run normally on a re-run;
  * - always: loop until killed on every run;
  * - busy: as always, but the loop keeps the processor busy (the others sleep in theirs);
+ * - partly-busy: as always, but the first 1.3 s of CPU time keep the processor busy;
  * - fail-rerun: loop on their first run; a re-run reports a failure of the tool itself over the verdict socket;
  * - check-fail: loop on their first run. Each run with no mutant active waits (at most 20 s, then passes) until
  *   FIXTURE_RERUN_MUTANTS mutants have counted a run and been reaped by the worker, then fails.
@@ -89,7 +90,12 @@ final class RerunTest extends TestCase
             }
             posix_kill(getmypid(), SIGKILL);
         }
-        if (!$rerun || $mode === 'always' || $mode === 'busy') {
+        if ($mode === 'partly-busy') {
+            $cpu = static fn (): float => array_sum(array_map(static fn (string $of): float => getrusage()["ru_$of.tv_sec"] + getrusage()["ru_$of.tv_usec"] / 1e6, ['utime', 'stime']));
+            while ($cpu() < 1.3) {
+            }
+        }
+        if (!$rerun || in_array($mode, ['always', 'busy', 'partly-busy'], true)) {
             while (true) {
                 if ($mode !== 'busy') {
                     usleep(10_000);

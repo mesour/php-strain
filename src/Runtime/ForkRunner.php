@@ -36,7 +36,7 @@ use RuntimeException;
  * more, with the same timeout, in a new child started the same way, when no mutant is left to start and no child
  * (mutant or check) is alive, one at a time, and only that run is reported, whatever its state. A mutant whose
  * tests alone were recorded as longer than its timeout, or one without a recorded time, is never re-run, and neither is
- * one that used its timeout as CPU time, an endless loop mostly: nothing held it up (see rerunsAlone()).
+ * one that used the time until its alarm as CPU time, an endless loop mostly: nothing held it up (see rerunsAlone()).
  *
  * A measurement aid, not a feature: when the environment variable STRAIN_TRACE names a file, the parent appends one
  * JSON line for every fallback run of a mutant, every re-run, every first attempt of a mutant's shared tests that timed
@@ -94,7 +94,7 @@ final class ForkRunner
     /** Wait while a child has closed its socket but cannot be reaped yet (it is still exiting). */
     private const EXITING_WAIT_SECONDS = 0.002;
 
-    /** Share of its timeout a timed-out child must have used as CPU time to count as not held up by its siblings. */
+    /** Share of the time until its alarm a timed-out child must have used as CPU time to count as not held up. */
     private const BUSY_SHARE = 0.9;
 
     /**
@@ -477,10 +477,16 @@ final class ForkRunner
         return ['id' => 0, 'timeout' => $timeout, 'classes' => $classes, 'alone' => null];
     }
 
+    /** The whole seconds after which a child with this timeout ends: an alarm knows no fractions. */
+    private static function alarmSeconds(float $timeout): int
+    {
+        return max(1, (int) ceil($timeout));
+    }
+
     /**
      * Whether a mutant whose stage (null: its shared tests, n: its fallback class n) ended in $state on its first run runs
      * that stage once more alone: it timed out, other children could have run beside it, the stage's tests fit in its
-     * timeout as recorded, and it did not have the processor for (almost) all of its timeout. One that did, and used far
+     * timeout as recorded, and it did not have the processor for (almost) all of the time until its alarm. One that did, and used far
      * more CPU time than its tests need, would time out alone too. The CPU time is of the child and the processes it waited
      * for, so one that was waiting for a process of its own counts as held up.
      *
@@ -496,7 +502,7 @@ final class ForkRunner
             return false;
         }
 
-        return ($this->ended[$mutant['id']]['cpu'] ?? 0.0) < max(self::BUSY_SHARE * $timeout, self::BUSY_FACTOR * $recorded);
+        return ($this->ended[$mutant['id']]['cpu'] ?? 0.0) < max(self::BUSY_SHARE * self::alarmSeconds($timeout), self::BUSY_FACTOR * $recorded);
     }
 
     /**
@@ -566,7 +572,7 @@ final class ForkRunner
     private function spawnFallback(array $mutant, int $stage): void
     {
         $alive = count($this->live);
-        $limit = max(1, (int) ceil($mutant['fallbackTimeouts'][$stage]));
+        $limit = self::alarmSeconds($mutant['fallbackTimeouts'][$stage]);
         // Taken before the fork: the run's own alarm, counted from its start, comes after this deadline.
         $now = self::now();
         ['pid' => $pid, 'job' => $job] = $this->fallback?->start($mutant['id'], $mutant['fallback'][$stage], $limit)
@@ -926,7 +932,7 @@ final class ForkRunner
                     @fwrite($verdict, self::ENDED . json_encode($end, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES));
                 });
             }
-            pcntl_alarm(max(1, (int) ceil($mutant['timeout'])));
+            pcntl_alarm(self::alarmSeconds($mutant['timeout']));
 
             // A check runs everything and names every test that did not pass; a mutant stops at the first failure.
             // Every test a check runs passed in the recording run: a test that failed or warned there refused the

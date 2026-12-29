@@ -855,8 +855,9 @@ exit code 2. Some cases where this matters:
   - nothing is re-run with `--threads=1`;
   - a mutant whose tests alone were recorded as longer than its limit (tests over the cap) is not re-run and stays
     `timeout`;
-  - a mutant that used at least 90 % of its limit as CPU time, and three times what its tests were recorded to take, is
-    not re-run and stays `timeout`: nothing held it up. Most endless loops are like that;
+  - a mutant that used at least 90 % of its limit (in whole seconds, rounded up) as CPU time, and three times what its
+    tests were recorded to take, is not re-run and stays `timeout`: nothing held it up. Most endless loops are like
+    that;
   - the re-runs run one after another, so an endless loop that is re-run (one that sleeps, or one on a heavily loaded
     machine) waits for its limit twice.
 
